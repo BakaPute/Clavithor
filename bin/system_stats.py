@@ -92,6 +92,18 @@ def _write_via_logind(path: str, value: str) -> bool:
     return res.returncode == 0
 
 
+def _desktop_brightness(output: str, pct: int) -> bool | None:
+    """Desktop Mode: Plasma owns the brightness, so ask it. None outside Desktop Mode."""
+    if os.environ.get("RATATOSKR_DESKTOP") != "1":
+        return None
+    try:
+        res = subprocess.run(["kscreen-doctor", f"output.{output}.brightness.{pct}"], capture_output=True,
+                             text=True, timeout=5.0, env=dict(os.environ, QT_QPA_PLATFORM="wayland"))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
+
+
 def _wpctl_env() -> dict[str, str]:
     env = os.environ.copy()
     if "XDG_RUNTIME_DIR" not in env:
@@ -419,6 +431,11 @@ class HardwareStats:
 
     def set_top_brightness(self, pct: int) -> int:
         target = max(1, min(100, int(pct)))
+        done = _desktop_brightness("DSI-2", target)
+        if done is not None:
+            self.last_write_ok, self.last_error = done, "" if done else "kscreen-doctor (haut)"
+            self._last_sample_time = 0.0
+            return target
         max_b = _read_int(f"{TOP_BACKLIGHT_PATH}/max_brightness", 4096)
         val = round(target * max_b / 100)
         _write_str(f"{TOP_BACKLIGHT_PATH}/brightness", str(val))
@@ -432,6 +449,12 @@ class HardwareStats:
     def set_bottom_brightness(self, pct: int, persist: bool = True, minimum: int = 1) -> int:
         """Write the bottom backlight. persist=False leaves Armada's saved level alone (idle dimming)."""
         target = max(minimum, min(100, int(pct)))
+        done = _desktop_brightness("DSI-1", target)
+        if done is not None:
+            self.last_write_ok, self.last_error = done, "" if done else "kscreen-doctor (bas)"
+            self.bottom_saved = True
+            self._last_sample_time = 0.0
+            return target
         max_b = _read_int(f"{BOTTOM_BACKLIGHT_PATH}/max_brightness", 255)
         val = max(1, round(target * max_b / 100))
         ok = _write_str(f"{BOTTOM_BACKLIGHT_PATH}/brightness", str(val))
