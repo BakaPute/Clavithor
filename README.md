@@ -17,7 +17,8 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 - **Clavier AZERTY français** complet, avec AltGr, chiffres, accents et flèches.
 - **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
-- **Réglages** : vitesse du pointeur, couleur, défilement naturel, délais d'extinction.
+- **Tableau de bord** : processeur, puce graphique, images par seconde, mémoire, batterie, stockage et températures. C'est la première page au réveil après un démarrage.
+- **Réglages** : pointeur, gestes, couleur, délais d'extinction, stylet, pavé PS.
 - **Écran économe** : éteint au démarrage de la console, puis après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
 - **Mode jeu et mode bureau**, avec le même fonctionnement.
 - **Contrôle à distance (IPKVM)** : les deux écrans et le son dans le navigateur de ton PC. [Mode d'emploi](#contrôle-à-distance-ipkvm).
@@ -27,14 +28,14 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 | <img src="docs/images/trackpad.png" width="400" alt="Pavé tactile"> | <img src="docs/images/split.png" width="400" alt="Pavé et clavier"> |
 | **Accès rapide** | **Réglages** |
 | <img src="docs/images/quick.png" width="400" alt="Accès rapide"> | <img src="docs/images/settings.png" width="400" alt="Réglages"> |
-| **Contrôle à distance** | |
-| <img src="docs/images/ipkvm.png" width="400" alt="Contrôle à distance"> | |
+| **Contrôle à distance** | **Tableau de bord** |
+| <img src="docs/images/ipkvm.png" width="400" alt="Contrôle à distance"> | <img src="docs/images/dashboard.png" width="400" alt="Tableau de bord"> |
 
 *Captures générées par le programme, avec des valeurs d'exemple.*
 
 ## Contrôle à distance (IPKVM)
 
-1. Sur l'écran du bas : **Réglages → Contrôle à distance → Activer**. La première fois, un petit module de capture est téléchargé (internet requis).
+1. Sur l'écran du bas : onglet **IPKVM → Activer**. La première fois, un petit module de capture est téléchargé (internet requis).
 2. Sur un PC du même réseau, ouvre l'adresse affichée (`https://…:8443`). Le navigateur signale un certificat inconnu, fabriqué par ta Thor : accepte-le.
 3. Tape le code à 6 chiffres affiché sur la Thor.
 

@@ -15,6 +15,7 @@ from typing import Callable
 import cairo
 
 import atomic_json
+import dash_stats
 import kvm_control
 import pen_mode as pm
 import thor_app as core
@@ -24,7 +25,7 @@ W, H = core.SCREEN_WIDTH, core.SCREEN_HEIGHT
 TOP_H, NAV_Y = 84.0, 968.0
 M = 14.0
 
-core.MODES = tuple(core.MODES) + ("quick", "kvm")  # before ThorApp() loads the saved mode
+core.MODES = tuple(core.MODES) + ("dash", "quick", "kvm")  # before ThorApp() loads the saved mode
 
 ACCENTS = {"Cyan": (0.20, 0.80, 0.90), "Violet": (0.66, 0.52, 0.98), "Vert": (0.30, 0.85, 0.55),
            "Ambre": (0.98, 0.70, 0.25), "Rose": (0.98, 0.45, 0.62)}
@@ -49,7 +50,13 @@ QUICK = (
     ("Précédent", (PREV,)), ("Lecture", (PLAY,)), ("Suivant", (NEXT,)), ("Entrée", (ENTER,)),
 )
 CHIPS = ("Menu Steam", "Menu rapide", "Échap", "Alt + Tab", "Entrée")
-TABS = (("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"), ("quick", "Accès rapide"), ("settings", "Réglages"))
+TABS = (("dash", "Infos"), ("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"), ("quick", "Accès"),
+        ("kvm", "IPKVM"), ("settings", "Réglages"))
+DASH_CHOICES = (60, 300, 900, 0)
+ICONS = {"Menu Steam": "steam", "Menu rapide": "dots", "Overlay": "layers", "Capture": "camera", "Échap": "esc",
+         "Alt + Tab": "windows", "Plein écran": "full", "Fermer": "close", "Copier": "copy", "Coller": "paste",
+         "Tout choisir": "select", "Annuler": "undo", "Précédent": "prev", "Lecture": "play", "Suivant": "next", "Entrée": "enter"}
+RED, AMBER, GREEN = (0.95, 0.42, 0.40), (0.95, 0.68, 0.30), (0.33, 0.83, 0.55)
 
 
 def duration(s: int) -> str:
@@ -71,6 +78,7 @@ class Widget:
     label: str = ""
     action: Callable | None = None  # button/toggle/choice: (); slider: (fraction); hold: "left" | "right"
     value: object = None            # callable giving the fraction, the on/off state or the text to show
+    icon: str = ""
 
     def has(self, px, py):
         return self.x <= px <= self.x + self.w and self.y <= py <= self.y + self.h
@@ -106,13 +114,196 @@ def arrow(cr, code, cx, cy, color, size=15.0):
     cr.fill()
 
 
+def icon(cr, name, cx, cy, color, size=30.0):
+    """Icônes au trait, dessinées : la police de la Thor n'a pas de pictogrammes."""
+    u = size / 24.0
+    cr.save()
+    cr.translate(cx - 12 * u, cy - 12 * u)
+    cr.scale(u, u)
+    cr.set_source_rgb(*color)
+    cr.set_line_width(1.9)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+
+    def path(*points, close=False):
+        cr.new_sub_path()
+        cr.move_to(*points[0])
+        for point in points[1:]:
+            cr.line_to(*point)
+        if close:
+            cr.close_path()
+
+    def box(x, y, w, h, r=2.0):
+        rrect(cr, x, y, w, h, r)
+
+    def circle(x, y, r):
+        cr.new_sub_path()
+        cr.arc(x, y, r, 0, 2 * math.pi)
+
+    if name == "dash":
+        for x, y, h in ((3, 3, 10), (14, 3, 6), (3, 16, 5), (14, 12, 9)):
+            box(x, y, 7, h)
+    elif name == "trackpad":
+        box(3, 4, 18, 16, 3)
+        path((3, 15), (21, 15))
+        path((12, 15), (12, 20))
+    elif name == "keyboard":
+        box(2, 6, 20, 12, 3)
+        for x in (6, 10, 14, 18):
+            path((x, 10), (x + 0.1, 10))
+        path((7, 14), (17, 14))
+    elif name == "split":
+        box(3, 3, 18, 8)
+        box(3, 14, 18, 7)
+        path((7, 17.5), (17, 17.5))
+    elif name == "quick":
+        path((13, 2), (4, 14), (11, 14), (10, 22), (20, 9), (13, 9), close=True)
+    elif name == "kvm":
+        box(2, 4, 20, 13)
+        path((8, 21), (16, 21))
+        path((12, 17), (12, 21))
+    elif name == "settings":
+        for y, x in ((7, 15), (17, 8)):
+            path((3, y), (x - 3, y))
+            path((x + 3, y), (21, y))
+            circle(x, y, 2.6)
+    elif name == "power":
+        cr.new_sub_path()
+        cr.arc(12, 13, 8, math.radians(-55), math.radians(235))
+        path((12, 3), (12, 11))
+    elif name == "hide":
+        path((3, 12), (7, 7), (12, 5.5), (17, 7), (21, 12), (17, 17), (12, 18.5), (7, 17), close=True)
+        path((4, 21), (20, 3))
+    elif name == "steam":
+        circle(12, 12, 9)
+        circle(15, 9, 3)
+        path((3.5, 14), (9, 16), (13, 11))
+    elif name == "dots":
+        for x in (5, 12, 19):
+            circle(x, 12, 1.4)
+    elif name == "layers":
+        path((12, 3), (21, 8), (12, 13), (3, 8), close=True)
+        path((3, 13), (12, 18), (21, 13))
+    elif name == "camera":
+        box(3, 7, 18, 13, 3)
+        circle(12, 13.5, 3.5)
+        path((8, 7), (10, 4), (14, 4), (16, 7))
+    elif name == "esc":
+        path((10, 4), (4, 4), (4, 20), (10, 20))
+        path((9, 12), (21, 12))
+        path((13, 8), (9, 12), (13, 16))
+    elif name == "windows":
+        box(3, 3, 13, 11)
+        box(8, 10, 13, 11)
+    elif name == "full":
+        for a, b, c in (((4, 9), (4, 4), (9, 4)), ((15, 4), (20, 4), (20, 9)), ((20, 15), (20, 20), (15, 20)), ((9, 20), (4, 20), (4, 15))):
+            path(a, b, c)
+    elif name == "close":
+        path((6, 6), (18, 18))
+        path((18, 6), (6, 18))
+    elif name == "copy":
+        box(8, 8, 12, 13)
+        path((16, 4), (4, 4), (4, 16))
+    elif name == "paste":
+        box(5, 5, 14, 16)
+        box(9, 3, 6, 4, 1)
+        path((9, 13), (15, 13))
+    elif name == "select":
+        cr.set_dash([3, 3])
+        box(3, 3, 18, 18, 3)
+        cr.stroke()
+        cr.set_dash([])
+        path((8, 12), (11, 15), (16, 9))
+    elif name == "undo":
+        path((8, 5), (4, 9), (8, 13))
+        cr.move_to(4, 9)
+        cr.line_to(14, 9)
+        cr.curve_to(22, 9, 22, 19, 14, 19)
+        cr.line_to(10, 19)
+    elif name == "play":
+        path((7, 4), (19, 12), (7, 20), close=True)
+    elif name == "prev":
+        path((19, 5), (9, 12), (19, 19), close=True)
+        path((5, 5), (5, 19))
+    elif name == "next":
+        path((5, 5), (15, 12), (5, 19), close=True)
+        path((19, 5), (19, 19))
+    elif name == "enter":
+        path((20, 5), (20, 14), (5, 14))
+        path((9, 10), (5, 14), (9, 18))
+    elif name == "volume":
+        path((3, 9), (7, 9), (12, 5), (12, 19), (7, 15), (3, 15), close=True)
+        cr.new_sub_path()
+        cr.arc(13, 12, 5, -0.9, 0.9)
+        cr.new_sub_path()
+        cr.arc(13, 12, 9, -0.9, 0.9)
+    elif name in ("top", "bottom"):
+        box(3, 3, 18, 8)
+        box(6, 14, 12, 7)
+        cr.stroke()
+        rrect(cr, *((3, 3, 18, 8) if name == "top" else (6, 14, 12, 7)), 2)
+        cr.fill()
+    cr.stroke()
+    cr.restore()
+
+
+def card(cr, x, y, w, h, title="", r=22.0):
+    rrect(cr, x, y, w, h, r)
+    cr.set_source_rgb(*CARD)
+    cr.fill()
+    if title:
+        text(cr, title, x + 22, y + 30, 21, SUB, "l")
+
+
+def bar(cr, x, y, w, h, fraction, color):
+    for width, ink in ((w, LINE), (max(h, w * min(1.0, max(0.0, fraction))) if fraction > 0 else 0, color)):
+        if width:
+            rrect(cr, x, y, width, h, h / 2)
+            cr.set_source_rgb(*ink)
+            cr.fill()
+
+
+def graph(cr, x, y, w, h, values, top, color, fill=True):
+    """Courbe des dernières secondes ; les trous (mesure absente) restent des trous."""
+    step = w / (dash_stats.HISTORY - 1)
+    start = x + w - step * (len(values) - 1)
+    runs, run = [], []
+    for i, v in enumerate(values):
+        if v is None:
+            run = []
+            continue
+        if not run:
+            runs.append(run)
+        run.append((start + i * step, y + h - h * min(1.0, max(0.0, v / top))))
+    for points in runs:
+        if fill and len(points) > 1:
+            cr.move_to(points[0][0], y + h)
+            for point in points:
+                cr.line_to(*point)
+            cr.line_to(points[-1][0], y + h)
+            cr.close_path()
+            cr.set_source_rgba(*color, 0.14)
+            cr.fill()
+        cr.move_to(*points[0])
+        for point in points:
+            cr.line_to(*point)
+        cr.set_source_rgb(*color)
+        cr.set_line_width(2.5)
+        cr.stroke()
+
+
+def heat(temp):
+    return RED if temp >= 80 else AMBER if temp >= 70 else TXT
+
+
 # Créé au premier réveil de l'écran. En mémoire vive : au démarrage de la console il n'existe pas.
 AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "clavithor-awake")
 
 
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
-        self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "natural_scroll": False}
+        self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False}
+        self.dash = dash_stats.DashStats()
         self.notice, self.notice_until = "", 0.0
         self._confirm: tuple[str, float] = ("", 0.0)
         self._pressed: dict[int, str] = {}
@@ -130,6 +321,9 @@ class ModernApp(core.ThorApp):
         if kvm_control.wanted():  # activé avant le changement de mode
             self.kvm.start()
         self.screen_off = asleep  # console tout juste allumée : écran noir jusqu'au premier toucher
+        if asleep and self.mode != "ps":
+            self.mode = "dash"  # et ce premier toucher ouvre le tableau de bord
+        self.dash.source = self.stats.get_stats
         self._started = True
 
     def _wake_screen(self) -> None:
@@ -162,7 +356,8 @@ class ModernApp(core.ThorApp):
         return ACCENTS.get(self.prefs["accent"], ACCENTS["Cyan"])
 
     def _update_screen_off(self, now: float) -> None:
-        limit = self.prefs["hide_s"] if self.ui_hidden else self.prefs["blank_s"]
+        page = "hide_s" if self.ui_hidden else "dash_s" if self.mode == "dash" else "blank_s"
+        limit = self.prefs[page]
         if not self._update_screen_off_allowed():
             return  # le code doit rester lisible pendant qu'on le tape sur le PC
         if limit and not self.screen_off and not self._touch_owner and now - self.last_event_time >= limit:
@@ -190,7 +385,17 @@ class ModernApp(core.ThorApp):
     def _update_screen_off_allowed(self) -> bool:
         return not (self.mode == "kvm" and self.kvm.running and not self.kvm.info.get("connected"))
 
+    def _on_stats_tick(self) -> bool:
+        keep = super()._on_stats_tick()
+        self._watch_dash()
+        return keep
+
+    def _watch_dash(self) -> None:
+        """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
+        self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
+
     def cleanup(self) -> None:
+        self.dash.set_active(False)
         self.kvm.stop(forget=False)
         super().cleanup()
 
@@ -223,17 +428,14 @@ class ModernApp(core.ThorApp):
     def widgets(self) -> list[Widget]:
         if self.ui_hidden:
             return [Widget("show", *core.OPEN_BUTTON, "button", "Afficher", lambda: self.set_ui_hidden(False))]
-        out = [Widget("off", 884, 12, 160, 60, "button", "Éteindre", self.blank_now),
-               Widget("hide", 1056, 12, 170, 60, "button", "Masquer", lambda: self.set_ui_hidden(True))]
+        out = [Widget("off", 1010, 12, 106, 60, "button", "", self.blank_now, icon="power"),
+               Widget("hide", 1124, 12, 102, 60, "button", "", lambda: self.set_ui_hidden(True), icon="hide")]
         if self.mode == "ps":
-            return out + [Widget("leave_ps", 700, 12, 172, 60, "button", "Quitter PS", lambda: self.set_mode("trackpad"))]
-        if self.kvm.running and self.mode != "kvm":
-            label = "● Distant" if self.kvm.info.get("connected") else "Distant"
-            out.append(Widget("kvm_flag", 742, 12, 130, 60, "button", label, lambda: self.set_mode("kvm", restart_hint=False)))
-        tw = (W - M * 6) / 5
+            return out + [Widget("leave_ps", 820, 12, 176, 60, "button", "Quitter PS", lambda: self.set_mode("trackpad"))]
+        tw = (W - M * (len(TABS) + 1)) / len(TABS)
         for i, (mode, label) in enumerate(TABS):
             out.append(Widget("tab_" + mode, M + i * (tw + M), NAV_Y + 8, tw, 96, "tab", label,
-                              lambda m=mode: self.set_mode(m, restart_hint=False), lambda m=mode: self.mode == m))
+                              lambda m=mode: self.set_mode(m, restart_hint=False), lambda m=mode: self.mode == m, mode))
         if self.mode == "trackpad":
             cw = (W - M * 6) / 5
             out += [Widget("chip_" + n, M + i * (cw + M), 94, cw, 72, "button", n, lambda n=n: self.shortcut(n))
@@ -242,58 +444,68 @@ class ModernApp(core.ThorApp):
             out += [Widget("left", M, 858, half, 100, "hold", "Clic gauche", "left"),
                     Widget("right", M * 2 + half, 858, half, 100, "hold", "Clic droit", "right")]
         elif self.mode == "quick":
-            qw, qh = (W - M * 5) / 4, 112.0
-            out += [Widget("q_" + n, M + (i % 4) * (qw + M), 96 + (i // 4) * (qh + M), qw, qh, "button", n,
-                           lambda n=n: self.shortcut(n)) for i, (n, _) in enumerate(QUICK)]
-            for i, (which, label, key) in enumerate((("vol", "Volume", "vol_pct"), ("top", "Luminosité haut", "top_bright_pct"),
-                                                     ("bot", "Luminosité bas", "bot_bright_pct"))):
-                out.append(Widget("sl_" + which, M, 612 + i * 118, 1016, 104, "slider", label,
+            qw, qh = (W - M * 5) / 4, 116.0
+            out += [Widget("q_" + n, M + (i % 4) * (qw + M), 96 + (i // 4) * (qh + M), qw, qh, "key", n,
+                           lambda n=n: self.shortcut(n), icon=ICONS[n]) for i, (n, _) in enumerate(QUICK)]
+            for i, (which, label, key, pic) in enumerate((("vol", "Volume", "vol_pct", "volume"),
+                                                          ("top", "Luminosité haut", "top_bright_pct", "top"),
+                                                          ("bot", "Luminosité bas", "bot_bright_pct", "bottom"))):
+                out.append(Widget("sl_" + which, M, 620 + i * 116, 1030 if which == "vol" else W - 2 * M, 104, "slider", label,
                                   lambda f, which=which: self.set_level(which, f),
-                                  lambda key=key: self.stats.get_stats().get(key, 0) / 100))
-            out.append(Widget("mute", 1044, 612, 182, 104, "toggle", "Muet", self.stats.toggle_mute,
+                                  lambda key=key: self.stats.get_stats().get(key, 0) / 100, pic))
+            out.append(Widget("mute", 1058, 620, 168, 104, "toggle", "Muet", self.stats.toggle_mute,
                               lambda: bool(self.stats.get_stats().get("vol_muted"))))
         elif self.mode == "settings":
             out += self._settings_widgets()
-            out.append(Widget("open_kvm", M, 850, W - 2 * M, 104, "button", "Contrôle à distance (IPKVM)  ›",
-                              lambda: self.set_mode("kvm", restart_hint=False)))
         elif self.mode == "kvm":
-            out.append(Widget("kvm_toggle", M, 730, W - 2 * M, 130, "button",
-                              "Désactiver" if self.kvm.running else "Activer le contrôle à distance", self._toggle_kvm))
-            out.append(Widget("kvm_back", M, 874, W - 2 * M, 80, "button", "Retour aux réglages",
-                              lambda: self.set_mode("settings", restart_hint=False)))
+            running = self.kvm.running
+            out.append(Widget("kvm_toggle", 320, 830, 600, 118, "danger" if running else "primary",
+                              "Désactiver" if running else "Activer le contrôle à distance", self._toggle_kvm,
+                              icon="power"))
+        elif self.mode == "dash":
+            out.append(Widget("dash_kvm", 832, 708, 394, 246, "area", "", lambda: self.set_mode("kvm", restart_hint=False)))
         return out
 
     def _settings_widgets(self) -> list[Widget]:
         g = self.gesture
+        lw = 606.0
         out = [
-            Widget("sens", M, 96, W - 2 * M, 100, "slider", "Vitesse du pointeur",
+            Widget("sens", M + 10, 138, lw - 20, 96, "slider", "Vitesse du pointeur",
                    lambda f: g.set_settings(sensitivity=SENS_MIN * (SENS_MAX / SENS_MIN) ** f),
                    lambda: math.log(g.sensitivity / SENS_MIN) / math.log(SENS_MAX / SENS_MIN)),
-            Widget("scroll", M, 208, W - 2 * M, 100, "slider", "Vitesse du défilement",
+            Widget("scroll", M + 10, 240, lw - 20, 96, "slider", "Vitesse du défilement",
                    lambda f: g.set_settings(scroll_speed=1 + round(f * 4)), lambda: (g.scroll_speed - 1) / 4),
         ]
-        cw, ch = (W - M * 4) / 3, 118.0
         toggles = (
             ("Toucher = clic", lambda: g.tap_to_click, lambda: self.setting(tap_to_click=not g.tap_to_click)),
             ("Défilement naturel", lambda: self.prefs["natural_scroll"], lambda: self.pref("natural_scroll", not self.prefs["natural_scroll"])),
-            ("Inertie", lambda: g.glide_enabled, lambda: self.setting(glide=not g.glide_enabled)),
+            ("Inertie du curseur", lambda: g.glide_enabled, lambda: self.setting(glide=not g.glide_enabled)),
             ("Vibrations", lambda: self.haptics.enabled, self._flip_haptics),
-            ("Clic droit 2 doigts", lambda: g.two_finger_right_click, lambda: self.setting(two_finger_right_click=not g.two_finger_right_click)),
-            ("Clic milieu 3 doigts", lambda: g.three_finger_middle_click, lambda: self.setting(three_finger_middle_click=not g.three_finger_middle_click)),
+            ("Clic droit à 2 doigts", lambda: g.two_finger_right_click, lambda: self.setting(two_finger_right_click=not g.two_finger_right_click)),
+            ("Clic droit par appui long", lambda: g.long_press_right_click, lambda: self.setting(long_press_right_click=not g.long_press_right_click)),
+            ("Clic milieu à 3 doigts", lambda: g.three_finger_middle_click, lambda: self.setting(three_finger_middle_click=not g.three_finger_middle_click)),
+            ("Balayages à 3 doigts", lambda: g.three_finger_swipe_enabled, lambda: self.setting(three_finger_swipe_enabled=not g.three_finger_swipe_enabled)),
         )
         for i, (label, state, flip) in enumerate(toggles):
-            out.append(Widget(f"t{i}", M + (i % 3) * (cw + M), 322 + (i // 3) * (ch + M), cw, ch, "toggle", label, flip, state))
+            out.append(Widget(f"t{i}", M + 10, 344 + i * 76, lw - 20, 72, "switch", label, flip, state))
         choices = (
             ("Extinction auto", lambda: duration(self.prefs["blank_s"]), lambda: self.pref("blank_s", after(BLANK_CHOICES, self.prefs["blank_s"]))),
             ("Extinction si masqué", lambda: duration(self.prefs["hide_s"]), lambda: self.pref("hide_s", after(HIDE_CHOICES, self.prefs["hide_s"]))),
+            ("Extinction des infos", lambda: duration(self.prefs["dash_s"]), lambda: self.pref("dash_s", after(DASH_CHOICES, self.prefs["dash_s"]))),
+            ("Suivre l'atténuation du haut", lambda: "Oui" if self.mirror_cfg["mirror_dim"] else "Non", self._flip_mirror),
             ("Couleur", lambda: self.prefs["accent"], lambda: self.pref("accent", after(tuple(ACCENTS), self.prefs["accent"]))),
-            ("Répétition touches", self._repeat_name, self._next_repeat),
+            ("Répétition des touches", self._repeat_name, self._next_repeat),
             ("Mode stylet", lambda: {"off": "Non", "pen": "Oui", "pen_plus": "Oui +"}[self.pen_mode], lambda: self.set_pen_mode(pm.cycle(self.pen_mode))),
-            ("Suivre l'atténuation", lambda: "Oui" if self.mirror_cfg["mirror_dim"] else "Non", self._flip_mirror),
+            ("Pavé PS avec Chiaki", lambda: "Auto" if self.ps_cfg["ps_mode_auto"] else "Non", self._flip_ps),
         )
+        x = M * 2 + lw
         for i, (label, shown, step) in enumerate(choices):
-            out.append(Widget(f"c{i}", M + (i % 3) * (cw + M), 586 + (i // 3) * (ch + M), cw, ch, "choice", label, step, shown))
+            out.append(Widget(f"c{i}", x + 10, 138 + i * 102, W - x - M - 20, 92, "choice", label, step, shown))
         return out
+
+    def _flip_ps(self) -> None:
+        self.ps_cfg["ps_mode_auto"] = not self.ps_cfg["ps_mode_auto"]
+        self.save_config()
 
     def _flip_haptics(self) -> None:
         self.haptics.enabled = not self.haptics.enabled
@@ -369,6 +581,7 @@ class ModernApp(core.ThorApp):
     def _paint(self, cr: cairo.Context) -> bool:
         cr.set_source_rgb(0, 0, 0)
         cr.paint()
+        self._watch_dash()
         if self.screen_off:
             return True
         now = time.monotonic()
@@ -389,10 +602,15 @@ class ModernApp(core.ThorApp):
                 self._draw_ps(cr)
             elif self.mode == "kvm":
                 self._draw_kvm(cr)
+            elif self.mode == "dash":
+                self._draw_dash(cr)
+            elif self.mode == "settings":
+                card(cr, M, 92, 606, 866, "POINTEUR ET GESTES")
+                card(cr, M * 2 + 606, 92, W - 606 - M * 3, 866, "ÉCRAN ET CLAVIER")
         for w in widgets:
             self._draw_widget(cr, w)
         if not self.ui_hidden and now < self.notice_until:
-            rrect(cr, 240, 88, 760, 56)
+            rrect(cr, 240, 88, 760, 56, 28)
             cr.set_source_rgb(*CARD_HI)
             cr.fill()
             text(cr, self.notice, W / 2, 116, 26, self.accent, max_w=720)
@@ -405,40 +623,185 @@ class ModernApp(core.ThorApp):
         st = self.stats.get_stats()
         text(cr, time.strftime("%H:%M"), 24, 42, 44, TXT, "l")
         bat = st.get("bat_cap", 0)
-        text(cr, f"Batterie {bat} %", 190, 28, 24, (0.95, 0.45, 0.40) if bat <= 20 else TXT, "l")
+        level = RED if bat <= 20 else GREEN
+        rrect(cr, 190, 28, 58, 28, 7)
+        cr.set_source_rgb(*SUB)
+        cr.set_line_width(2)
+        cr.stroke()
+        cr.rectangle(250, 36, 4, 12)
+        cr.fill()
+        if bat > 0:
+            rrect(cr, 194, 32, max(6, 50 * min(100, bat) / 100), 20, 4)
+            cr.set_source_rgb(*level)
+            cr.fill()
+        text(cr, f"{bat} %", 266, 42, 28, RED if bat <= 20 else TXT, "l")
         watts = st.get("bat_watts")
-        text(cr, f"{st.get('bat_status', '')}" if watts is None else f"{abs(watts):.1f} W", 190, 58, 20, SUB, "l", False)
-        for i, (label, key) in enumerate((("CPU", "cpu_temp"), ("GPU", "gpu_temp"))):
-            v = st.get(key) or 0
-            text(cr, f"{label} {v:.0f} °C", 430 + i * 170, 42, 24, (0.95, 0.55, 0.35) if v >= 80 else SUB, "l")
+        text(cr, f"{st.get('bat_status', '')}" if watts is None else f"{abs(watts):.1f} W", 362, 42, 21, SUB, "l", False)
+        if self.mode != "dash":  # le tableau de bord les montre déjà
+            for i, (label, key) in enumerate((("CPU", "cpu_temp"), ("GPU", "gpu_temp"))):
+                v = st.get(key) or 0
+                text(cr, f"{label} {v:.0f} °C", 480 + i * 150, 42, 23, heat(v) if v >= 70 else SUB, "l")
         if not self.stats.last_write_ok:
             self.say("Écriture refusée : " + (self.stats.last_error or "luminosité"), 1.0)
         elif not self.stats.bottom_saved:
             self.say("Luminosité bas non mémorisée : Armada va la remettre", 1.0)
 
-    def _draw_kvm(self, cr) -> None:
-        info, mid = self.kvm.info, W / 2
-        rrect(cr, M, 100, W - 2 * M, 610, 24)
-        cr.set_source_rgb(*CARD)
-        cr.fill()
-        if not self.kvm.running:
-            text(cr, "Contrôle à distance désactivé", mid, 260, 40, TXT)
-            text(cr, "Vois les deux écrans et pilote la Thor depuis le navigateur de ton PC.", mid, 350, 27, SUB, bold=False, max_w=W - 100)
-            text(cr, "Même réseau Wi-Fi uniquement, protégé par un code.", mid, 400, 27, SUB, bold=False)
-            if info.get("error"):
-                text(cr, info["error"], mid, 500, 27, (0.95, 0.55, 0.35), max_w=W - 100)
-        elif not info.get("url"):
-            text(cr, info.get("progress") or "Démarrage…", mid, 390, 36, TXT, max_w=W - 100)
+    def _draw_dash(self, cr) -> None:
+        st, d, past, accent = self.stats.get_stats(), self.dash.data, self.dash.history, self.accent
+        cw = (W - M * 4) / 3
+        columns = [M + i * (cw + M) for i in range(3)]
+
+        def big(x, y, value, unit, color=TXT):
+            text(cr, value, x + 22, y, 76, color, "l")
+            cr.set_font_size(76)
+            text(cr, unit, x + 30 + cr.text_extents(value).x_advance, y + 16, 26, SUB, "l")
+
+        # processeur
+        x, y = columns[0], 92
+        card(cr, x, y, cw, 356, "PROCESSEUR")
+        temp = st.get("cpu_temp") or 0
+        text(cr, f"{temp:.0f} °C", x + cw - 22, y + 30, 26, heat(temp), "r")
+        big(x, y + 100, f"{st.get('cpu_load', 0)}", "%")
+        text(cr, f"{st.get('cpu_ghz', 0):.1f} GHz", x + cw - 22, y + 116, 22, SUB, "r", False)
+        graph(cr, x + 22, y + 150, cw - 44, 90, list(past["cpu_load"]), 100, accent)
+        cores = d.get("cores") or []
+        if cores:
+            step = (cw - 44) / len(cores)
+            for i, load in enumerate(cores):
+                left = x + 22 + i * step
+                for height, ink in ((70, LINE), (max(5, 70 * load / 100), accent)):
+                    rrect(cr, left + 3, y + 266 + 70 - height, step - 6, height, 4)
+                    cr.set_source_rgb(*ink)
+                    cr.fill()
+
+        # puce graphique
+        x = columns[1]
+        card(cr, x, y, cw, 356, "GRAPHIQUE")
+        temp = st.get("gpu_temp") or 0
+        text(cr, f"{temp:.0f} °C", x + cw - 22, y + 30, 26, heat(temp), "r")
+        load, mhz, top = d.get("gpu_load"), st.get("gpu_mhz", 0), d.get("gpu_max_mhz")
+        if load is None:
+            big(x, y + 100, f"{mhz}", "MHz")
+            share = mhz / top if top else 0.0
         else:
-            text(cr, "Sur ton PC, ouvre", mid, 170, 28, SUB, bold=False)
-            text(cr, info["url"], mid, 240, 58, self.accent, max_w=W - 100)
-            text(cr, "Code", mid, 350, 28, SUB, bold=False)
-            text(cr, f"{info['code'][:3]} {info['code'][3:]}", mid, 450, 120, TXT)
-            state = "Quelqu'un est connecté" if info.get("connected") else "En attente de connexion"
-            text(cr, state, mid, 570, 32, self.accent if info.get("connected") else SUB)
-            text(cr, "Le navigateur signale un certificat inconnu : c'est normal, continue.", mid, 635, 23, SUB, bold=False, max_w=W - 100)
-            if info.get("error"):
-                text(cr, info["error"], mid, 680, 23, (0.95, 0.55, 0.35), max_w=W - 100)
+            big(x, y + 100, f"{load}", "%")
+            text(cr, f"{mhz} MHz", x + cw - 22, y + 116, 22, SUB, "r", False)
+            share = load / 100
+        graph(cr, x + 22, y + 150, cw - 44, 140, list(past["gpu_load"]), 100, accent)
+        text(cr, "Fréquence" + (f" (max {top} MHz)" if top else ""), x + 22, y + 310, 19, SUB, "l", False)
+        bar(cr, x + 22, y + 326, cw - 44, 12, mhz / top if top else share, accent)
+
+        # images par seconde
+        x = columns[2]
+        card(cr, x, y, cw, 356, "IMAGES PAR SECONDE")
+        fps = d.get("fps")
+        big(x, y + 100, "—" if fps is None else f"{fps:.0f}", "FPS", TXT if fps is not None else SUB)
+        if fps is None:
+            text(cr, "Pendant un jeu, en mode jeu", x + 22, y + 160, 21, SUB, "l", False)
+        else:
+            text(cr, f"{1000 / fps:.1f} ms par image", x + 22, y + 152, 21, SUB, "l", False)
+        seen = [v for v in past["fps"] if v is not None]
+        graph(cr, x + 22, y + 180, cw - 44, 156, list(past["fps"]), max([60] + seen) * 1.1, GREEN)
+
+        # mémoire, batterie, stockage
+        y = 462
+        for i, title in enumerate(("MÉMOIRE", "BATTERIE", "STOCKAGE")):
+            card(cr, columns[i], y, cw, 232, title)
+        x = columns[0]
+        big(x, y + 100, f"{st.get('ram_used_gb', 0):.1f}", "Go")
+        text(cr, f"sur {st.get('ram_total_gb', 0):.1f} Go", x + 22, y + 164, 22, SUB, "l", False)
+        bar(cr, x + 22, y + 190, cw - 44, 16, st.get("ram_pct", 0) / 100, accent)
+        x, bat = columns[1], st.get("bat_cap", 0)
+        big(x, y + 100, f"{bat}", "%")
+        hours, charging = d.get("bat_hours"), st.get("bat_status") == "Charging"
+        if hours is not None:
+            left = f"{int(hours)} h {int(hours * 60) % 60:02d}"
+            text(cr, f"Pleine dans {left}" if charging else f"Encore {left} environ", x + 22, y + 164, 22, SUB, "l", False)
+        else:
+            text(cr, {"Charging": "En charge", "Full": "Chargée"}.get(st.get("bat_status"), "Sur batterie"),
+                 x + 22, y + 164, 22, SUB, "l", False)
+        bar(cr, x + 22, y + 190, cw - 44, 16, bat / 100, RED if bat <= 20 else GREEN)
+        x, free, total = columns[2], d.get("disk_free"), d.get("disk_total")
+        big(x, y + 100, "—" if free is None else f"{free / 1e9:.0f}", "Go libres")
+        if total:
+            text(cr, f"sur {total / 1e9:.0f} Go", x + 22, y + 164, 22, SUB, "l", False)
+            bar(cr, x + 22, y + 190, cw - 44, 16, 1 - free / total, accent)
+
+        # températures, puis réseau et IPKVM
+        y = 708
+        card(cr, M, y, cw * 2 + M, 246, "TEMPÉRATURES")
+        text(cr, "● processeur", M + cw * 2 + M - 210, y + 30, 20, accent, "r", False)
+        text(cr, "● graphique", M + cw * 2 + M - 22, y + 30, 20, AMBER, "r", False)
+        width = cw * 2 + M - 100
+        for degrees in (40, 60, 80):
+            line = y + 58 + 168 * (1 - (degrees - 30) / 70)
+            cr.rectangle(M + 74, line, width, 1)
+            cr.set_source_rgb(*LINE)
+            cr.fill()
+            text(cr, f"{degrees}°", M + 60, line, 19, SUB, "r", False)
+        for key, color in (("gpu_temp", AMBER), ("cpu_temp", accent)):
+            graph(cr, M + 74, y + 58, width, 168, [None if v is None else v - 30 for v in past[key]], 70, color, fill=False)
+
+    def _draw_dash_link(self, cr, w: Widget) -> None:
+        d = self.dash.data
+        card(cr, w.x, w.y, w.w, w.h, "RÉSEAU")
+        text(cr, d.get("ip") or "Hors ligne", w.x + 22, w.y + 76, 36, TXT, "l", max_w=w.w - 44)
+        rows = []
+        if d.get("uptime_s") is not None:
+            minutes = int(d["uptime_s"] // 60)
+            rows.append(f"Allumée depuis {minutes // 60} h {minutes % 60:02d}")
+        if d.get("fan_rpm") is not None:
+            rows.append(f"Ventilateur {d['fan_rpm']} tr/min")
+        for i, row in enumerate(rows):
+            text(cr, row, w.x + 22, w.y + 118 + i * 30, 21, SUB, "l", False)
+        on, seen = self.kvm.running, self.kvm.info.get("connected")
+        rrect(cr, w.x + 14, w.y + w.h - 70, w.w - 28, 56, 14)
+        cr.set_source_rgb(*CARD_HI)
+        cr.fill()
+        icon(cr, "kvm", w.x + 48, w.y + w.h - 42, self.accent if on else SUB, 28)
+        text(cr, "IPKVM : quelqu'un regarde" if seen else "IPKVM activé" if on else "IPKVM éteint",
+             w.x + 76, w.y + w.h - 42, 23, TXT, "l", max_w=w.w - 130)
+        text(cr, "›", w.x + w.w - 34, w.y + w.h - 44, 34, SUB, "r")
+
+    def _draw_kvm(self, cr) -> None:
+        info, mid, running = self.kvm.info, W / 2, self.kvm.running
+        card(cr, M, 92, W - 2 * M, 716, r=28)
+        connected, url = info.get("connected"), info.get("url")
+        state, color = (("Désactivé", SUB) if not running else ("Démarrage…", AMBER) if not url
+                        else ("Quelqu'un est connecté", GREEN) if connected else ("En attente de connexion", AMBER))
+        rrect(cr, mid - 220, 118, 440, 58, 29)
+        cr.set_source_rgb(*CARD_HI)
+        cr.fill()
+        cr.arc(mid - 184, 147, 9, 0, 2 * math.pi)
+        cr.set_source_rgb(*color)
+        cr.fill()
+        text(cr, state, mid + 16, 147, 27, TXT, max_w=360)
+        if not running:
+            icon(cr, "kvm", mid, 290, self.accent, 150)
+            text(cr, "Contrôle à distance", mid, 420, 48, TXT)
+            for i, line in enumerate(("Les deux écrans dans le navigateur de ton PC", "Clavier, souris, texte et fichiers",
+                                      "Même réseau Wi-Fi uniquement, protégé par un code")):
+                text(cr, line, mid, 500 + i * 54, 29, SUB, bold=False, max_w=W - 120)
+        elif not url:
+            icon(cr, "kvm", mid, 330, SUB, 150)
+            text(cr, info.get("progress") or "Démarrage…", mid, 500, 34, TXT, max_w=W - 100)
+        else:
+            text(cr, "1.  Sur ton PC, ouvre cette adresse", mid, 228, 27, SUB, bold=False)
+            rrect(cr, 90, 260, W - 180, 112, 18)
+            cr.set_source_rgb(*CARD_HI)
+            cr.fill()
+            text(cr, url, mid, 316, 56, self.accent, max_w=W - 240)
+            text(cr, "2.  Tape ce code", mid, 428, 27, SUB, bold=False)
+            code = info.get("code", "")
+            for i, digit in enumerate(code[:6]):
+                left = mid - 399 + i * 128 + (30 if i >= 3 else 0)
+                rrect(cr, left, 466, 112, 150, 18)
+                cr.set_source_rgb(*CARD_HI)
+                cr.fill()
+                text(cr, digit, left + 56, 541, 92, TXT)
+            text(cr, "Le navigateur signale un certificat inconnu : c'est normal, continue.", mid, 668, 23, SUB, bold=False, max_w=W - 100)
+        if info.get("error"):
+            text(cr, info["error"], mid, 746, 25, AMBER, max_w=W - 100)
 
     def _draw_pad(self, cr, top, bottom) -> None:
         rrect(cr, M, top, W - 2 * M, bottom - top, 24)
@@ -481,30 +844,75 @@ class ModernApp(core.ThorApp):
 
     def _draw_widget(self, cr, w: Widget) -> None:
         down = w.wid in self._pressed.values()
-        on = w.kind in ("tab", "toggle") and bool(w.value())
-        rrect(cr, w.x, w.y, w.w, w.h)
-        cr.set_source_rgb(*(CARD_HI if down or on else CARD))
-        cr.fill_preserve()
-        cr.set_source_rgb(*(self.accent if on or down else LINE))
-        cr.set_line_width(2.0 if on or down else 1.0)
-        cr.stroke()
+        on = w.kind in ("tab", "toggle", "switch") and bool(w.value())
         cx, cy = w.x + w.w / 2, w.y + w.h / 2
+        if w.wid == "dash_kvm":
+            self._draw_dash_link(cr, w)
+            return
+        if w.kind == "tab":
+            if on or down:
+                rrect(cr, w.x, w.y, w.w, w.h, 20)
+                cr.set_source_rgb(*CARD_HI)
+                cr.fill()
+            ink = self.accent if on else SUB
+            icon(cr, w.icon, cx, w.y + 34, ink, 36)
+            text(cr, w.label, cx, w.y + 74, 22, TXT if on else SUB, max_w=w.w - 12)
+            if w.wid == "tab_kvm" and self.kvm.running:  # pastille : l'IPKVM est actif
+                cr.arc(cx + 30, w.y + 18, 8, 0, 2 * math.pi)
+                cr.set_source_rgb(*(GREEN if self.kvm.info.get("connected") else AMBER))
+                cr.fill()
+            return
+        fill = CARD_HI if down or (w.kind == "toggle" and on) else CARD
+        if w.kind in ("switch", "choice") or (w.kind == "slider" and self.mode == "settings"):
+            fill = CARD_HI if down else (0.10, 0.115, 0.15)
+        if w.kind == "primary":
+            fill = self.accent
+        rrect(cr, w.x, w.y, w.w, w.h, 18)
+        cr.set_source_rgb(*fill)
+        cr.fill_preserve()
+        edge = self.accent if down or (w.kind == "toggle" and on) else RED if w.kind == "danger" else None
+        if edge:
+            cr.set_source_rgb(*edge)
+            cr.set_line_width(2.0)
+            cr.stroke()
+        else:
+            cr.new_path()
         if w.kind == "slider":
             f = min(1.0, max(0.0, w.value()))
-            text(cr, w.label, w.x + 24, w.y + 30, 26, TXT, "l")
-            text(cr, f"{f * 100:.0f} %", w.x + w.w - 24, w.y + 30, 26, self.accent, "r")
-            track_y = w.y + w.h - 34
-            for width, color in ((w.w - 48, LINE), (max(12.0, (w.w - 48) * f), self.accent)):
-                rrect(cr, w.x + 24, track_y, width, 14, 7)
-                cr.set_source_rgb(*color)
-                cr.fill()
+            left = w.x + 24
+            if w.icon:
+                icon(cr, w.icon, w.x + 40, w.y + 32, SUB, 32)
+                left = w.x + 68
+            text(cr, w.label, left, w.y + 32, 25, TXT, "l")
+            text(cr, f"{f * 100:.0f} %", w.x + w.w - 24, w.y + 32, 26, self.accent, "r")
+            bar(cr, w.x + 24, w.y + w.h - 32, w.w - 48, 14, f, self.accent)
+            cr.arc(w.x + 24 + (w.w - 48) * f, w.y + w.h - 25, 13, 0, 2 * math.pi)
+            cr.set_source_rgb(*TXT)
+            cr.fill()
+        elif w.kind == "switch":
+            text(cr, w.label, w.x + 22, cy, 26, TXT, "l", max_w=w.w - 130)
+            rrect(cr, w.x + w.w - 94, cy - 21, 74, 42, 21)
+            cr.set_source_rgb(*(self.accent if on else LINE))
+            cr.fill()
+            cr.arc(w.x + w.w - (41 if on else 73), cy, 16, 0, 2 * math.pi)
+            cr.set_source_rgb(*((1, 1, 1) if on else SUB))
+            cr.fill()
+        elif w.kind == "choice":
+            text(cr, w.label, w.x + 22, cy, 25, TXT, "l", max_w=w.w - 230)
+            rrect(cr, w.x + w.w - 196, cy - 27, 176, 54, 27)
+            cr.set_source_rgb(*CARD_HI)
+            cr.fill()
+            text(cr, w.value(), w.x + w.w - 108, cy, 25, self.accent, max_w=150)
         elif w.kind == "toggle":
             text(cr, w.label, cx, cy - 18, 27, TXT, max_w=w.w - 24)
             text(cr, "Activé" if on else "Désactivé", cx, cy + 24, 22, self.accent if on else SUB)
-        elif w.kind == "choice":
-            text(cr, w.label, cx, cy - 22, 23, SUB, max_w=w.w - 24)
-            text(cr, w.value(), cx, cy + 18, 34, self.accent, max_w=w.w - 24)
-        elif w.kind == "tab":
-            text(cr, w.label, cx, cy, 27, self.accent if on else SUB, max_w=w.w - 16)
+        elif w.kind == "key":
+            icon(cr, w.icon, cx, cy - 18, RED if w.label == "Fermer" else self.accent, 40)
+            text(cr, w.label, cx, cy + 32, 24, TXT, max_w=w.w - 16)
+        elif w.kind in ("primary", "danger"):
+            ink = (0.01, 0.10, 0.13) if w.kind == "primary" else RED
+            text(cr, w.label, cx, cy, 31, ink, max_w=w.w - 32)
+        elif w.icon and not w.label:
+            icon(cr, w.icon, cx, cy, TXT, 32)
         else:
             text(cr, w.label, cx, cy, 28 if w.h >= 90 else 25, TXT, max_w=w.w - 16)
