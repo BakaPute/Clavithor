@@ -40,9 +40,9 @@ def test_only_character_keys_get_a_bubble():
     kb = layout(KEYBOARD_TOP)
     chars = {k.label for row in kb.rows for k in row if k.is_character}
     others = {k.label for row in kb.rows for k in row if not k.is_character}
-    check("letters, digits and symbols", {"a", "q", "1", "`", "-", "/", ";", "\\"} <= chars, sorted(chars))
+    check("letters, digits and symbols", {"a", "q", "&", "²", "-", "!", ";", "*"} <= chars, sorted(chars))
     check("no Space, Backspace, Enter, Tab, Esc, modifiers or arrows",
-          others == {"Bksp", "Tab", "Esc", "Enter", "Shift", "Ctrl", "Alt", "Win", "Space", "Left", "Up", "Down", "Right"}, sorted(others))
+          others == {"Effacer", "Tab", "Échap", "Entrée", "Maj", "Ctrl", "Alt", "AltGr", "Win", "Espace", "Left", "Up", "Down", "Right"}, sorted(others))
 
 
 def test_a_middle_key_gets_a_centred_bubble_above_it():
@@ -55,11 +55,11 @@ def test_a_middle_key_gets_a_centred_bubble_above_it():
 
 def test_edge_keys_are_clamped_inside_the_screen():
     kb = layout(KEYBOARD_TOP)
-    left = kl.preview_rect(key(kb, "`"), W, H)
-    right = kl.preview_rect(key(kb, "\\"), W, H)
+    left = kl.preview_rect(key(kb, "²"), W, H)
+    right = kl.preview_rect(key(kb, "*"), W, H)
     check("the leftmost key's bubble starts at the margin", abs(left[0] - kl.PREVIEW_MARGIN) < 1e-6, left)
     check("the rightmost character key's bubble ends at the margin", abs(right[0] + right[2] - (W - kl.PREVIEW_MARGIN)) < 1e-6, right)
-    check("both still above their keys", left[1] + left[3] <= key(kb, "`").y and right[1] + right[3] <= key(kb, "\\").y, (left, right))
+    check("both still above their keys", left[1] + left[3] <= key(kb, "²").y and right[1] + right[3] <= key(kb, "*").y, (left, right))
 
 
 def test_every_bubble_is_on_screen_and_clear_of_its_key_in_both_modes():
@@ -72,7 +72,7 @@ def test_every_bubble_is_on_screen_and_clear_of_its_key_in_both_modes():
 
 def test_a_top_row_with_no_room_above_goes_beside_the_key():
     kb = layout(0.0)  # keyboard flush with the top of the screen
-    k = key(kb, "5")
+    k = key(kb, "(")
     r = kl.preview_rect(k, W, H)
     check("on screen", on_screen(r), r)
     check("right of the key, clear of it", abs(r[0] - (k.x + k.w + kl.PREVIEW_GAP)) < 1e-6 and not overlaps(r, k), (r, k.x, k.w))

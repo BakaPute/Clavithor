@@ -43,6 +43,8 @@ def render(path, top, shift_on):
             cr.set_line_width(1.0)
             cr.stroke()
             cr.new_path()
+            if k.alt_label:
+                key_render.draw_alt_label(cr, k, False)
             if k.has_sub_symbol:
                 key_render.draw_dual_label(cr, k, shift_on, False)
             elif k.code in ARROWS:

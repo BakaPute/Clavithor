@@ -78,6 +78,7 @@ def make(mode="keyboard"):
     app.held_key = app.held_key_tid = app.active_key_press = app.active_key_tid = None
     app.held_ui_button = app.held_ui_button_tid = app._slider_drag = None
     app.last_key_label, app.last_event_time, app.ui_hidden = "", 0.0, False
+    app.screen_off = False
     app._repeat_stop, app._repeat_thread = threading.Event(), None
     app._start_key_repeat = lambda key: None
     app.drawing_area = types.SimpleNamespace(queue_draw=lambda: None)
@@ -189,17 +190,27 @@ def test_hide_button_blanks_the_ui_and_releases_modifiers():
     check("ctrl goes up on hiding", app.bridge.ev == [(CTRL, "up")], app.bridge.ev)
 
 
-def test_hidden_screen_is_a_trackpad_except_the_open_button():
+def test_hidden_screen_ignores_everything_but_the_open_button():
     app = make("keyboard")
     app.ui_hidden = True
-    ox, oy, ow, oh = thor_app.OPEN_BUTTON
-    check("the keyboard area is trackpad while hidden", app._owner_at(600.0, 800.0) == "trackpad")
-    check("the old header area is trackpad while hidden", app._owner_at(300.0, 40.0) == "trackpad")
-    check("the Open button is its own area", app._owner_at(ox + ow / 2, oy + oh / 2) == "open")
-    check("a finger just off the Open button still opens", app._owner_at(ox - 10.0, oy + oh + 10.0) == "open")
+    check("no trackpad while hidden", app._owner_at(600.0, 800.0) == "none")
     thor_app.ThorApp._handle_touch_down(app, 7, 600.0, 800.0, 0.0)
+    thor_app.ThorApp._handle_touch_move(app, 7, 700.0, 800.0, 0.05)
     thor_app.ThorApp._handle_touch_up(app, 7, 0.1)
-    check("a touch on the hidden screen moves the pointer, types nothing", app.gesture.calls == [("touch_down", 7), ("touch_up", 7)] and app.bridge.ev == [], (app.gesture.calls, app.bridge.ev))
+    check("nothing reaches pointer or keyboard", app.gesture.calls == [] and app.bridge.ev == [], (app.gesture.calls, app.bridge.ev))
+
+
+def test_screen_blanks_and_first_touch_only_wakes():
+    for hidden, limit in ((False, 30.0), (True, 10.0)):
+        app = make("keyboard")
+        app.ui_hidden, app.last_event_time, app._touch_owner = hidden, 1000.0, {}
+        thor_app.ThorApp._update_screen_off(app, 1000.0 + limit - 1)
+        check("still on just before the limit", not app.screen_off)
+        thor_app.ThorApp._update_screen_off(app, 1000.0 + limit)
+        check("off at the limit", app.screen_off)
+        thor_app.ThorApp._handle_touch_down(app, 9, 600.0, 800.0, 0.0)
+        thor_app.ThorApp._handle_touch_up(app, 9, 0.1)
+        check("awake, nothing typed or moved", not app.screen_off and app.bridge.ev == [] and app.gesture.calls == [], app.bridge.ev)
 
 
 def test_open_button_brings_the_ui_back():

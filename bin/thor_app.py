@@ -113,6 +113,9 @@ HEADER_BUTTON_Y, HEADER_BUTTON_H = 8.0, 64.0
 OPEN_BUTTON = (1116.0, HEADER_BUTTON_Y, 112.0, HEADER_BUTTON_H)
 OPEN_HIT_PAD = 24.0
 
+# Screen off after this long without a bottom-screen touch (seconds); shorter once the UI is hidden.
+BLANK_AFTER_S, BLANK_AFTER_HIDE_S = 30.0, 10.0
+
 # Quick Controls layout, below the header
 QC_CARD_Y = (HEADER_HEIGHT + 28.0, HEADER_HEIGHT + 178.0, HEADER_HEIGHT + 328.0)  # volume, top, bottom brightness
 QC_CARD_H = 120.0
@@ -140,6 +143,7 @@ class ThorApp:
         self.logger.log(DebugCode.DAEMON_STARTING)
 
         self.mode = "trackpad"  # one of MODES
+        self.screen_off = False  # all black until the next touch, which only wakes it
         self.ui_hidden = False  # Hide button: everything but the Open button is blanked; not saved, a restart shows the UI
         self.touch_dev_node = ""
         self.exit_code = 0
@@ -381,6 +385,18 @@ class ThorApp:
         self.save_config()
         GLib.idle_add(self.drawing_area.queue_draw)
 
+    def _wake_screen(self) -> None:
+        self.screen_off = False
+        self.last_event_time = time.time()
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _update_screen_off(self, now: float) -> None:
+        """Called every second: blank the screen once it has been left alone long enough."""
+        limit = BLANK_AFTER_HIDE_S if self.ui_hidden else BLANK_AFTER_S
+        if not self.screen_off and not self._touch_owner and now - self.last_event_time >= limit:
+            self.screen_off = True
+            GLib.idle_add(self.drawing_area.queue_draw)
+
     def set_ui_hidden(self, hidden: bool) -> None:
         """Blank the screen but for the Open button (hidden), or bring the UI back. Hiding ends anything a keyboard or
         slider touch was doing, like leaving the keyboard does; the mode itself is kept."""
@@ -391,6 +407,7 @@ class ThorApp:
                 self._send_keys(self.mods.release_all())
                 self.ps.release_all()
             self.ui_hidden = hidden
+        self._wake_screen()
         GLib.idle_add(self.drawing_area.queue_draw)
 
     def update_mode_bounds(self) -> None:
@@ -512,6 +529,7 @@ class ThorApp:
         self.bridge.wake_pointer = not self._cursor_status["cursor_stay_visible_active"]
 
     def _on_stats_tick(self) -> bool:
+        self._update_screen_off(time.time())
         if not self.touch_stop.is_set():
             self._refresh_cursor_status()
             self.drawing_area.queue_draw()
@@ -746,11 +764,11 @@ class ThorApp:
     def _owner_at(self, x: float, y: float) -> str:
         """The area a touch belongs to, decided where it lands. It keeps that owner until it lifts, so a drag that
         crosses into another area (the split line, the header) is not cut off or handed to the wrong handler."""
-        if self.ui_hidden:  # the whole screen is a trackpad, except the Open button
+        if self.ui_hidden:  # nothing but the Open button reacts
             ox, oy, ow, oh = OPEN_BUTTON
             if ox - OPEN_HIT_PAD <= x <= ox + ow + OPEN_HIT_PAD and oy - OPEN_HIT_PAD <= y <= oy + oh + OPEN_HIT_PAD:
                 return "open"
-            return "trackpad"
+            return "none"
         if y < HEADER_BUTTONS_H:
             return "header"
         if y < HEADER_HEIGHT:
@@ -799,8 +817,14 @@ class ThorApp:
 
     def _handle_touch_down(self, tid: int, x: float, y: float, now: float) -> None:
         self.last_event_time = time.time()
+        if self.screen_off:  # first touch only wakes: it must not type or click
+            self._touch_owner[tid] = "none"
+            self._wake_screen()
+            return
         owner = self._owner_at(x, y)
         self._touch_owner[tid] = owner
+        if owner == "none":
+            return
         if owner == "header":
             self._handle_header_touch(tid, x, y, True)
         elif owner == "open":
@@ -1150,6 +1174,8 @@ class ThorApp:
         # Pure OLED Black Background
         cr.set_source_rgb(0, 0, 0)
         cr.paint()
+        if self.screen_off:  # black pixels are unlit on this OLED panel
+            return True
 
         # Orbital micro-shift for burn-in protection on static UI
         now_mono = time.monotonic()
