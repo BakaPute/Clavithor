@@ -23,7 +23,14 @@ def fake_github(monkeypatch, tmp_path, broken=False):
                     path.write_text("def (:\n")
                 tar.add(path, f"Clavithor-{SHA}/{rel.as_posix()}")
     calls = []
-    real = main._run
+
+    def local(cmd):
+        # test_system_stats bloque subprocess.run pour tout le processus : tar et python passent par Popen
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+            out, err = proc.communicate(timeout=60)
+        if proc.returncode:
+            raise subprocess.CalledProcessError(proc.returncode, cmd, out, err)
+        return out
 
     def run(cmd, timeout=120):
         calls.append(cmd)
@@ -32,7 +39,7 @@ def fake_github(monkeypatch, tmp_path, broken=False):
                 return SHA + "\n"
             Path(cmd[-1]).write_bytes(archive.read_bytes())
             return ""
-        return "" if cmd[0] == "systemd-run" else real(cmd, timeout)
+        return "" if cmd[0] == "systemd-run" else local(cmd)
 
     monkeypatch.setattr(main, "_run", run)
     plugin = tmp_path / "thor-input"
