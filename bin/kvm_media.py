@@ -116,6 +116,7 @@ class Portal:
         self.session = None
         self.streams: list = []
         self.outputs: list = []
+        self._remote: tuple = (None, -1)
         self._n = 0
 
     def _call(self, method: str, signature: str, args: tuple, options: dict, wait: float = 60.0) -> dict:
@@ -174,10 +175,14 @@ class Portal:
         self.session, self.streams = session, started["streams"]
 
     def fd(self) -> int:
+        """Ouvert une fois par partage et jamais refermé entre deux connexions."""
+        if self._remote[0] == self.session:
+            return self._remote[1]
         reply, fds = self.bus.call_with_unix_fd_list_sync(
             self.DEST, self.PATH, self.IFACE, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (self.session, {})),
             GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 10000, None, None)
-        return fds.get(reply.unpack()[0])
+        self._remote = (self.session, fds.get(reply.unpack()[0]))
+        return self._remote[1]
 
     def sources(self) -> dict:
         self.start()
@@ -290,6 +295,26 @@ def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
     return "  ".join(parts), names
 
 
+def isolate(description: str, names: list[str]) -> tuple[str, str]:
+    """Sépare la capture de l'envoi : deux chaînes, reliées paquet par paquet.
+
+    En mode bureau, la capture de KWin s'effondre quand elle partage la chaîne et l'horloge du son et de WebRTC.
+    """
+    web = "webrtcbin name=web bundle-policy=max-bundle latency=0"
+    capture, audio = description.replace(web, "").rsplit("  ", 1)
+    feeds = []
+    for name in names:
+        if name == "audio":
+            continue
+        start = capture.index("application/x-rtp,", 0 if name == "top" else capture.index("name=out_top"))
+        end = capture.index(" ! web.", start)
+        caps = capture[start:end]
+        capture = (capture[:end] + f" ! appsink name=out_{name} emit-signals=true sync=false async=false max-buffers=600"
+                   + capture[end + len(" ! web."):])
+        feeds.append(f'appsrc name=in_{name} is-live=true format=time caps="{caps}" ! web.')
+    return capture, "  ".join([web, *feeds, audio])
+
+
 def bench(found_of, motion, seconds: float = 4.0) -> list[str]:
     """Images par seconde obtenues avec plusieurs réglages de capture, l'écran étant animé par `motion`."""
     convert = " ! videoconvert n-threads=4 ! videoscale n-threads=4 ! video/x-raw,format=NV12,width=1280,height=720"
@@ -338,9 +363,6 @@ def bench(found_of, motion, seconds: float = 4.0) -> list[str]:
             line = f"{label} : {count[0] / elapsed:.1f} images/s, processeur {100 * (sum(os.times()[:2]) - start_cpu) / elapsed:.0f} %"
             results.append(line + (f" (erreur : {error.parse_error()[0].message})" if error else ""))
             pipe.set_state(Gst.State.NULL)
-            for s in found.values():
-                if isinstance(s, dict) and "fd" in s:
-                    os.close(s["fd"])
     finally:
         stop.set()
     return results
@@ -351,9 +373,15 @@ class Session:
 
     def __init__(self, found: dict, codec: str, on_message, on_closed) -> None:
         self.on_message, self.on_closed, self.closed = on_message, on_closed, False
-        self.fds = [s["fd"] for s in found.values() if isinstance(s, dict) and "fd" in s]
         description, self.tracks = pipeline_description(found, codec)
+        self.capture = None
+        desktop = any(isinstance(s, dict) and "fd" in s for s in found.values())
+        if desktop or os.environ.get("CLAVITHOR_KVM_ISOLATE"):
+            capture, description = isolate(description, self.tracks)
+            self.capture = Gst.parse_launch(capture)
         self.pipe = Gst.parse_launch(description)
+        if self.capture:
+            self._bridge()
         self.web = self.pipe.get_by_name("web")
         self.channel = None
         self.error = ""
@@ -374,11 +402,14 @@ class Session:
         self.channel.connect("on-close", lambda _c: self.close())
         self.web.connect("notify::connection-state", self._state)
         self.pipe.set_state(Gst.State.PLAYING)
+        if self.capture:
+            self.capture.set_state(Gst.State.PLAYING)
         # les formats doivent être connus avant l'offre, sinon une piste manque
         deadline = time.monotonic() + timeout
         pads = [p for p in self.web.sinkpads]
         while not all(p.get_current_caps() for p in pads):
-            msg = self.pipe.get_bus().pop_filtered(Gst.MessageType.ERROR)
+            msg = self.pipe.get_bus().pop_filtered(Gst.MessageType.ERROR) or \
+                (self.capture and self.capture.get_bus().pop_filtered(Gst.MessageType.ERROR))
             if msg:
                 raise RuntimeError("Capture : " + msg.parse_error()[0].message)
             if time.monotonic() > deadline:
@@ -402,6 +433,25 @@ class Session:
             time.sleep(0.05)
         return self.web.get_property("local-description").sdp.as_text()
 
+    def _bridge(self) -> None:
+        for name in self.tracks:
+            if name == "audio":
+                continue
+            out, into = self.capture.get_by_name(f"out_{name}"), self.pipe.get_by_name(f"in_{name}")
+
+            def forward(sink, into=into):
+                into.emit("push-sample", sink.emit("pull-sample"))
+                return Gst.FlowReturn.OK
+
+            def upstream(_pad, info, sink=out):  # image complète redemandée par le navigateur
+                event = info.get_event()
+                if event.type == Gst.EventType.CUSTOM_UPSTREAM:
+                    sink.send_event(Gst.Event.new_custom(Gst.EventType.CUSTOM_UPSTREAM, event.get_structure().copy()))
+                return Gst.PadProbeReturn.OK
+
+            out.connect("new-sample", forward)
+            into.get_static_pad("src").add_probe(Gst.PadProbeType.EVENT_UPSTREAM, upstream)
+
     def _count_frames(self) -> None:
         def probe(pad, name, only_last_packet):
             def seen(_pad, info):
@@ -411,7 +461,7 @@ class Session:
             pad.add_probe(Gst.PadProbeType.BUFFER, seen)
 
         for name in ("top", "bottom"):
-            element = self.pipe.get_by_name(f"capture_{name}")
+            element = (self.capture or self.pipe).get_by_name(f"capture_{name}")
             if element:
                 probe(element.get_static_pad("src"), f"capture_{name}", False)
         for name, pad in zip(self.tracks, self.web.sinkpads):
@@ -451,11 +501,8 @@ class Session:
         self.on_closed()
 
         def stop():
+            if self.capture:
+                self.capture.set_state(Gst.State.NULL)
             self.pipe.set_state(Gst.State.NULL)
-            for fd in self.fds:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
 
         threading.Thread(target=stop, daemon=True).start()  # jamais depuis un fil de GStreamer
