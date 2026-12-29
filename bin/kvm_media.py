@@ -263,7 +263,11 @@ def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
             continue
         width, height, bitrate = OUTPUT[name]
         read = src.get("desc") or ("pipewiresrc " + (f"fd={src['fd']} " if "fd" in src else "")
-                                   + f"path={src.get('path')} do-timestamp=true keepalive-time=100")
+                                   + f"path={src.get('path')} do-timestamp=true keepalive-time=100"
+                                   # bureau : KWin n'a que quelques images en réserve, il faut les lui rendre tout de suite
+                                   + (" always-copy=true" if "fd" in src else ""))
+        if not workspace or name == "top":
+            read += f" ! identity name=capture_{name}"
         if workspace:  # lu et réduit une seule fois, puis découpé
             if name == "top":
                 parts.append(f"{read} ! queue max-size-buffers=2 leaky=downstream ! videorate drop-only=true max-rate=30 ! "
@@ -297,12 +301,15 @@ class Session:
         self.web = self.pipe.get_by_name("web")
         self.channel = None
         self.error = ""
+        self.counts: dict[str, int] = {}
+        self.since = time.monotonic()
 
     def offer(self, nudge=lambda: None, timeout: float = 6.0) -> str:
         for i in range(len(self.tracks)):
             trans = self.web.emit("get-transceiver", i)
             if trans:
                 trans.set_property("direction", GstWebRTC.WebRTCRTPTransceiverDirection.SENDONLY)
+        self._count_frames()
         self.pipe.set_state(Gst.State.PAUSED)
         self.channel = self.web.emit("create-data-channel", "input", None)
         if not self.channel:
@@ -338,6 +345,29 @@ class Session:
                 break
             time.sleep(0.05)
         return self.web.get_property("local-description").sdp.as_text()
+
+    def _count_frames(self) -> None:
+        def probe(pad, name, only_last_packet):
+            def seen(_pad, info):
+                if not only_last_packet or info.get_buffer().has_flags(Gst.BufferFlags.MARKER):
+                    self.counts[name] = self.counts.get(name, 0) + 1
+                return Gst.PadProbeReturn.OK
+            pad.add_probe(Gst.PadProbeType.BUFFER, seen)
+
+        for name in ("top", "bottom"):
+            element = self.pipe.get_by_name(f"capture_{name}")
+            if element:
+                probe(element.get_static_pad("src"), f"capture_{name}", False)
+        for name, pad in zip(self.tracks, self.web.sinkpads):
+            if name != "audio":
+                probe(pad, f"envoi_{name}", True)  # dernier paquet de chaque image
+
+    def rates(self) -> dict:
+        """Images par seconde depuis le dernier appel : lues à la capture et envoyées."""
+        now = time.monotonic()
+        elapsed, self.since = max(0.1, now - self.since), now
+        counts, self.counts = self.counts, {}
+        return {name: round(n / elapsed, 1) for name, n in counts.items()}
 
     def answer(self, sdp: str) -> None:
         result, message = GstSdp.SDPMessage.new_from_text(sdp)

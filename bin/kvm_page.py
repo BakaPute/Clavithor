@@ -51,7 +51,7 @@ textarea{width:100%;height:110px;resize:vertical}
     <button data-combo="2" title="Menu rapide (Ctrl+2)">Menu rapide</button>
     <button data-combo="tab">Alt+Tab</button>
     <button data-combo="meta">Win</button>
-    <span id="status">Connexion…</span>
+    <span id="status">Connexion…</span><span id="stats" style="color:var(--sub);width:100%;font-size:12px"></span>
   </header>
   <main>
     <div id="screens">
@@ -156,6 +156,20 @@ $("login").onsubmit = e => {
   api("/api/login", {code: $("code").value.trim()}).then(start, x => { $("loginError").textContent = x.message; });
 };
 api("/api/files").then(start, showLogin);
+
+/* Mesures : images par seconde lues sur la Thor, envoyées, puis affichées ici */
+setInterval(async () => {
+  if ($("app").hidden || !pc || pc.connectionState !== "connected") return;
+  try {
+    const s = await api("/api/stats"), got = [];
+    (await pc.getStats()).forEach(r => r.type === "inbound-rtp" && r.kind === "video" &&
+      got.push((r.frameWidth > 1000 ? "haut " : "bas ") + (r.framesPerSecond || 0)));
+    const list = prefix => ["top", "bottom"].filter(n => prefix + n in s.rates)
+      .map(n => (n === "top" ? "haut " : "bas ") + s.rates[prefix + n]).join(", ") || "0";
+    $("stats").textContent = "Images/s · capture : " + list("capture_") + " · envoi : " + list("envoi_") +
+      " · reçu : " + got.join(", ") + (s.pointer ? " · pointeur : " + s.pointer : (direct ? "" : " · pointeur relatif"));
+  } catch {}
+}, 3000);
 
 /* Clavier */
 const typingHere = () => ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement.tagName);

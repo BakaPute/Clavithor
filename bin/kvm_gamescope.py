@@ -107,6 +107,7 @@ class Warp:
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = res, args
         self.lib, self.device, self.lock = lib, None, threading.Lock()
+        self.path = path
         self.size = size or SurfaceSize().get
         self._size, self._size_at = DEFAULT_SIZE, 0.0
         self.ei = lib.ei_new_sender(None)
@@ -135,6 +136,9 @@ class Warp:
             elif kind in (DEVICE_REMOVED, DEVICE_PAUSED, DISCONNECT):
                 self.device = None
             lib.ei_event_unref(event)
+
+    def describe(self) -> str:
+        return f"{os.path.basename(self.path)} {self._size[0]}x{self._size[1]}"
 
     def move(self, x: float, y: float) -> bool:
         """x et y en fractions de l'écran du haut."""

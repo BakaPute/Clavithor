@@ -279,6 +279,10 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, [{"name": e.name, "size": e.stat().st_size} for e in entries[:200]])
         elif url.path.startswith("/files/"):
             self.send_file(safe_name(unquote(url.path[7:])))
+        elif url.path == "/api/stats":
+            session, inp = self.state.session, self.state.input
+            self.reply(200, {"rates": session.rates() if session else {},
+                             "pointer": inp.warp.describe() if inp and hasattr(inp.warp, "describe") else ""})
         elif url.path == "/api/clipboard":
             text = kvm_input.paste_from_thor()
             self.reply(200, {"text": text or "", "ok": text is not None})
