@@ -137,6 +137,14 @@ def _eviocgmtslots(length: int) -> int:
     return (_IOC_READ << 30) | (length << 16) | (ord("E") << 8) | 0x0A
 
 
+def bottom_monitor(monitors: list[tuple[str | None, int]]) -> int:
+    """Index of the bottom panel in [(output name, y)]: DSI-1 on the Thor, else the lowest one."""
+    for i, (name, _y) in enumerate(monitors):
+        if name == "DSI-1":
+            return i
+    return max(range(len(monitors)), key=lambda i: monitors[i][1])
+
+
 class ThorApp:
     def __init__(self) -> None:
         self.logger = DebugLogger("app")
@@ -230,7 +238,11 @@ class ThorApp:
         self.window.set_decorated(False)
         self.window.set_resizable(False)
         self.window.set_default_size(SCREEN_WIDTH, SCREEN_HEIGHT)
-        self.window.fullscreen()
+        self.desktop = os.environ.get("RATATOSKR_DESKTOP") == "1"
+        if self.desktop:
+            self._place_on_bottom_screen()
+        else:
+            self.window.fullscreen()
         self.window.connect("destroy", self.on_destroy)
 
         # Drawing Area
@@ -239,6 +251,19 @@ class ThorApp:
         self.window.add(self.drawing_area)
 
         self.update_mode_bounds()
+
+    def _place_on_bottom_screen(self) -> None:
+        """Desktop Mode: Plasma spans both panels, so go full screen on the bottom one and never take keyboard focus."""
+        self.window.set_accept_focus(False)  # typed keys must reach the app on the top screen
+        self.window.set_focus_on_map(False)
+        self.window.set_keep_above(True)
+        self.window.set_skip_taskbar_hint(True)
+        self.window.set_skip_pager_hint(True)
+        self.window.set_resizable(True)  # the desktop may scale this screen, so the size is not fixed
+        screen = self.window.get_screen()
+        monitor = bottom_monitor([(screen.get_monitor_plug_name(i), screen.get_monitor_geometry(i).y)
+                                  for i in range(screen.get_n_monitors())])
+        self.window.fullscreen_on_monitor(screen, monitor)
 
     def load_config(self) -> None:
         if os.path.exists(CONFIG_PATH):
@@ -1162,6 +1187,9 @@ class ThorApp:
 
     def on_draw(self, _, cr: cairo.Context) -> bool:
         started = time.perf_counter()
+        if getattr(self, "desktop", False):  # draw in panel pixels whatever the desktop's scale factor is
+            area = self.drawing_area
+            cr.scale(area.get_allocated_width() / SCREEN_WIDTH, area.get_allocated_height() / SCREEN_HEIGHT)
         try:
             return self._paint(cr)
         finally:
