@@ -90,3 +90,9 @@ def test_github_unreachable(monkeypatch):
 
     monkeypatch.setattr(main, "_run", run)
     assert "error" in asyncio.run(main.Plugin().check_update())
+
+
+def test_decky_runs_the_plugin_as_root():
+    # Decky Loader ne reconnaît que "root" (sandboxed_plugin.py) : sans lui, le module ne peut pas s'écrire
+    import json
+    assert "root" in json.loads((ROOT / "plugin.json").read_text())["flags"]
