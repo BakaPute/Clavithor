@@ -773,7 +773,7 @@ class ThorApp:
         kb = self.kb_layout
         kb.shift_active = self.mods.latched("shift")
         kb.caps_lock = self.mods.locked("shift")
-        for mod in ("ctrl", "alt", "super"):
+        for mod in ("ctrl", "alt", "super", "altgr"):
             setattr(kb, f"{mod}_active", self.mods.active(mod))
 
     def _end_key_press(self) -> None:
@@ -825,7 +825,7 @@ class ThorApp:
         if not key:
             return
         self._haptic()
-        if key.special in ("shift", "ctrl", "alt", "super"):
+        if key.special in ("shift", "ctrl", "alt", "super", "altgr"):
             window_s = self.keyboard_cfg["keyboard_caps_window_ms"] / 1000.0
             self._send_keys(self.mods.press(key.special, tid, time.monotonic(), window_s))
             self.active_key_press = key.code
@@ -837,7 +837,8 @@ class ThorApp:
             self.active_key_press = key.code
             self.active_key_tid = tid
             # Before held_key: a draw in between must not show the previous key's label in the preview bubble
-            self.last_key_label = key.shift_label if self.mods.active("shift") else key.label
+            self.last_key_label = (key.alt_label if self.mods.active("altgr") and key.alt_label
+                                   else key.shift_label if self.mods.active("shift") else key.label)
             self.held_key = key
             self.held_key_tid = tid
             self.bridge.tap_key(key.code)
@@ -1412,6 +1413,8 @@ class ThorApp:
                     is_active = True
                 elif k.special == "ctrl" and self.kb_layout.ctrl_active:
                     is_active = True
+                elif k.special == "altgr" and self.kb_layout.altgr_active:
+                    is_active = True
                 elif k.special == "alt" and self.kb_layout.alt_active:
                     is_active = True
                 elif k.special == "super" and getattr(self.kb_layout, "super_active", False):
@@ -1437,6 +1440,9 @@ class ThorApp:
                 cr.new_path()  # Path clean reset
 
                 # Draw Labels / Glyphs
+                if k.alt_label:
+                    key_render.draw_alt_label(cr, k, self.kb_layout.altgr_active)
+
                 if k.has_sub_symbol:
                     # Two-symbol keys (1 / !, - / _, [ / {): the symbol that will be typed is large and centred
                     key_render.draw_dual_label(cr, k, shift_on, is_active)

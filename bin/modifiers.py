@@ -14,7 +14,7 @@ Caps Lock could not be turned on.
 """
 from __future__ import annotations
 
-CODES = {"shift": 42, "ctrl": 29, "alt": 56, "super": 125}  # KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA
+CODES = {"shift": 42, "ctrl": 29, "alt": 56, "super": 125, "altgr": 100}  # KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTMETA
 
 OFF, LATCHED, LOCKED = "off", "latched", "locked"
 

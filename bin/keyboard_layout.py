@@ -65,6 +65,8 @@ KEY_RIGHT = 106
 KEY_DOWN = 108
 KEY_LEFTMETA = 125
 KEY_DELETE = 111
+KEY_102ND = 86
+KEY_RIGHTALT = 100
 
 # Key preview bubble: shows the character a held key typed, above the finger
 PREVIEW_MIN_W, PREVIEW_W_RATIO, PREVIEW_H = 104.0, 1.5, 116.0
@@ -80,6 +82,7 @@ class Key:
         shift_label: str | None = None,
         is_modifier: bool = False,
         special: str | None = None,
+        alt_label: str | None = None,
     ) -> None:
         self.label = label
         self.code = code
@@ -87,7 +90,8 @@ class Key:
         self.shift_label = shift_label if shift_label is not None else label.upper()
         self.is_modifier = is_modifier
         self.special = special
-        self.is_letter = len(label) == 1 and label.isalpha()
+        self.alt_label = alt_label
+        self.is_letter = len(label) == 1 and label.isalpha() and self.shift_label == label.upper()
         self.has_sub_symbol = shift_label is not None and shift_label != label.upper()
         self.x = 0.0
         self.y = 0.0
@@ -117,77 +121,80 @@ def preview_rect(key: Key, screen_w: float, screen_h: float) -> tuple[float, flo
 
 
 def create_qwerty_rows() -> list[list[Key]]:
+    """French AZERTY. Codes are physical positions: the system layout must be 'fr'."""
     return [
         [
-            Key("`", KEY_GRAVE, 1.0, "~"),
-            Key("1", KEY_1, 1.0, "!"),
-            Key("2", KEY_2, 1.0, "@"),
-            Key("3", KEY_3, 1.0, "#"),
-            Key("4", KEY_4, 1.0, "$"),
-            Key("5", KEY_5, 1.0, "%"),
-            Key("6", KEY_6, 1.0, "^"),
-            Key("7", KEY_7, 1.0, "&"),
-            Key("8", KEY_8, 1.0, "*"),
-            Key("9", KEY_9, 1.0, "("),
-            Key("0", KEY_0, 1.0, ")"),
-            Key("-", KEY_MINUS, 1.0, "_"),
-            Key("=", KEY_EQUAL, 1.0, "+"),
-            Key("Bksp", KEY_BACKSPACE, 1.5),
+            Key('²', KEY_GRAVE, 1.0, '²'),
+            Key('&', KEY_1, 1.0, '1'),
+            Key('é', KEY_2, 1.0, '2', alt_label='~'),
+            Key('"', KEY_3, 1.0, '3', alt_label='#'),
+            Key("'", KEY_4, 1.0, '4', alt_label='{'),
+            Key('(', KEY_5, 1.0, '5', alt_label='['),
+            Key('-', KEY_6, 1.0, '6', alt_label='|'),
+            Key('è', KEY_7, 1.0, '7', alt_label='`'),
+            Key('_', KEY_8, 1.0, '8', alt_label='\\'),
+            Key('ç', KEY_9, 1.0, '9', alt_label='^'),
+            Key('à', KEY_0, 1.0, '0', alt_label='@'),
+            Key(')', KEY_MINUS, 1.0, '°', alt_label=']'),
+            Key('=', KEY_EQUAL, 1.0, '+', alt_label='}'),
+            Key('Effacer', KEY_BACKSPACE, 1.5),
         ],
         [
-            Key("Tab", KEY_TAB, 1.3),
-            Key("q", KEY_Q, 1.0),
-            Key("w", KEY_W, 1.0),
-            Key("e", KEY_E, 1.0),
-            Key("r", KEY_R, 1.0),
-            Key("t", KEY_T, 1.0),
-            Key("y", KEY_Y, 1.0),
-            Key("u", KEY_U, 1.0),
-            Key("i", KEY_I, 1.0),
-            Key("o", KEY_O, 1.0),
-            Key("p", KEY_P, 1.0),
-            Key("[", KEY_LEFTBRACE, 1.0, "{"),
-            Key("]", KEY_RIGHTBRACE, 1.0, "}"),
-            Key("\\", KEY_BACKSLASH, 1.2, "|"),
+            Key('Tab', KEY_TAB, 1.3),
+            Key('a', KEY_Q, 1.0),
+            Key('z', KEY_W, 1.0),
+            Key('e', KEY_E, 1.0, alt_label='€'),
+            Key('r', KEY_R, 1.0),
+            Key('t', KEY_T, 1.0),
+            Key('y', KEY_Y, 1.0),
+            Key('u', KEY_U, 1.0),
+            Key('i', KEY_I, 1.0),
+            Key('o', KEY_O, 1.0),
+            Key('p', KEY_P, 1.0),
+            Key('^', KEY_LEFTBRACE, 1.0, '¨'),
+            Key('$', KEY_RIGHTBRACE, 1.0, '£', alt_label='¤'),
+            Key('Entrée', KEY_ENTER, 1.4),
         ],
         [
-            Key("Esc", KEY_ESC, 1.2),
-            Key("a", KEY_A, 1.0),
-            Key("s", KEY_S, 1.0),
-            Key("d", KEY_D, 1.0),
-            Key("f", KEY_F, 1.0),
-            Key("g", KEY_G, 1.0),
-            Key("h", KEY_H, 1.0),
-            Key("j", KEY_J, 1.0),
-            Key("k", KEY_K, 1.0),
-            Key("l", KEY_L, 1.0),
-            Key(";", KEY_SEMICOLON, 1.0, ":"),
-            Key("'", KEY_APOSTROPHE, 1.0, '"'),
-            Key("Enter", KEY_ENTER, 2.3),
+            Key('Échap', KEY_ESC, 1.5),
+            Key('q', KEY_A, 1.0),
+            Key('s', KEY_S, 1.0),
+            Key('d', KEY_D, 1.0),
+            Key('f', KEY_F, 1.0),
+            Key('g', KEY_G, 1.0),
+            Key('h', KEY_H, 1.0),
+            Key('j', KEY_J, 1.0),
+            Key('k', KEY_K, 1.0),
+            Key('l', KEY_L, 1.0),
+            Key('m', KEY_SEMICOLON, 1.0),
+            Key('ù', KEY_APOSTROPHE, 1.0, '%'),
+            Key('*', KEY_BACKSLASH, 1.0, 'µ'),
         ],
         [
-            Key("Shift", KEY_LEFTSHIFT, 1.8, is_modifier=True, special="shift"),
-            Key("z", KEY_Z, 1.0),
-            Key("x", KEY_X, 1.0),
-            Key("c", KEY_C, 1.0),
-            Key("v", KEY_V, 1.0),
-            Key("b", KEY_B, 1.0),
-            Key("n", KEY_N, 1.0),
-            Key("m", KEY_M, 1.0),
-            Key(",", KEY_COMMA, 1.0, "<"),
-            Key(".", KEY_DOT, 1.0, ">"),
-            Key("/", KEY_SLASH, 1.0, "?"),
-            Key("Shift", KEY_RIGHTSHIFT, 1.7, is_modifier=True, special="shift"),
+            Key('Maj', KEY_LEFTSHIFT, 1.3, is_modifier=True, special='shift'),
+            Key('<', KEY_102ND, 1.0, '>'),
+            Key('w', KEY_Z, 1.0),
+            Key('x', KEY_X, 1.0),
+            Key('c', KEY_C, 1.0),
+            Key('v', KEY_V, 1.0),
+            Key('b', KEY_B, 1.0),
+            Key('n', KEY_N, 1.0),
+            Key(',', KEY_M, 1.0, '?'),
+            Key(';', KEY_COMMA, 1.0, '.'),
+            Key(':', KEY_DOT, 1.0, '/'),
+            Key('!', KEY_SLASH, 1.0, '§'),
+            Key('Maj', KEY_RIGHTSHIFT, 1.6, is_modifier=True, special='shift'),
         ],
         [
-            Key("Ctrl", KEY_LEFTCTRL, 1.2, is_modifier=True, special="ctrl"),
-            Key("Alt", KEY_LEFTALT, 1.2, is_modifier=True, special="alt"),
-            Key("Win", KEY_LEFTMETA, 1.1, is_modifier=True, special="super"),
-            Key("Space", KEY_SPACE, 5.0),
-            Key("Left", KEY_LEFT, 1.1),
-            Key("Up", KEY_UP, 1.1),
-            Key("Down", KEY_DOWN, 1.1),
-            Key("Right", KEY_RIGHT, 1.1),
+            Key('Ctrl', KEY_LEFTCTRL, 1.2, is_modifier=True, special='ctrl'),
+            Key('Win', KEY_LEFTMETA, 1.1, is_modifier=True, special='super'),
+            Key('Alt', KEY_LEFTALT, 1.1, is_modifier=True, special='alt'),
+            Key('Espace', KEY_SPACE, 4.0),
+            Key('AltGr', KEY_RIGHTALT, 1.3, is_modifier=True, special='altgr'),
+            Key('Left', KEY_LEFT, 1.0),
+            Key('Up', KEY_UP, 1.0),
+            Key('Down', KEY_DOWN, 1.0),
+            Key('Right', KEY_RIGHT, 1.0),
         ],
     ]
 
@@ -206,6 +213,7 @@ class KeyboardLayout:
         self.last_shift_time = 0.0
         self.ctrl_active = False
         self.alt_active = False
+        self.altgr_active = False
         self.layout_keys()
 
     def update_bounds(self, x: float, y: float, width: float, height: float) -> None:

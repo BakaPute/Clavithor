@@ -77,3 +77,11 @@ def draw_plain_label(cr: cairo.Context, key, label: str, is_active: bool, tinted
     _fit(cr, label, limit, key.w - 2 * MARGIN_X)
     cr.set_source_rgb(*(WHITE if is_active else SHIFTED if tinted else MAIN))
     _show_centered(cr, label, key.x + key.w / 2.0, key.y + key.h / 2.0)
+
+
+def draw_alt_label(cr: cairo.Context, key, altgr_on: bool) -> None:
+    """AltGr symbol in the bottom right corner, brighter while AltGr is on."""
+    ext = _fit(cr, key.alt_label, max(SUB_MIN_PX, main_size(key) * SUB_RATIO), key.w * 0.35)
+    cr.set_source_rgb(*(WHITE if altgr_on else SUB))
+    cr.move_to(key.x + key.w - MARGIN_X - ext.x_advance, key.y + key.h - MARGIN_Y)
+    cr.show_text(key.alt_label)
