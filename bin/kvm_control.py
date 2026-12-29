@@ -7,6 +7,14 @@ import subprocess
 import sys
 import threading
 
+# Présent tant que l'utilisateur n'a pas désactivé. En mémoire vive : effacé au redémarrage de la console.
+FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "clavithor-kvm.json")
+
+
+def wanted() -> bool:
+    return os.path.exists(FLAG)
+
+
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kvm_server.py")
 
 
@@ -24,6 +32,10 @@ class KvmControl:
         if self.running:
             return
         self.info = {}
+        try:
+            os.close(os.open(FLAG, os.O_WRONLY | os.O_CREAT, 0o600))
+        except OSError:
+            pass  # sans ce fichier, il faudra réactiver après un changement de mode
         try:
             self.proc = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         except OSError as err:
@@ -51,7 +63,10 @@ class KvmControl:
             self.info = {"error": "Le serveur s'est arrêté"} if proc.returncode else {}
         self.changed()
 
-    def stop(self) -> None:
+    def stop(self, forget: bool = True) -> None:
+        """forget=False : le clavier s'arrête (changement de mode), le prochain relancera le serveur."""
+        if forget and os.path.exists(FLAG):
+            os.remove(FLAG)
         proc, self.proc, self.info = self.proc, None, {}
         if not proc:
             return

@@ -121,6 +121,8 @@ class ModernApp(core.ThorApp):
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
         super().__init__()
         self.gesture.natural_scroll = bool(self.prefs["natural_scroll"])
+        if kvm_control.wanted():  # activé avant le changement de mode
+            self.kvm.start()
 
     # -- settings ---------------------------------------------------------------------------------------
     def pref(self, key, value) -> None:
@@ -173,7 +175,7 @@ class ModernApp(core.ThorApp):
         return not (self.mode == "kvm" and self.kvm.running and not self.kvm.info.get("connected"))
 
     def cleanup(self) -> None:
-        self.kvm.stop()
+        self.kvm.stop(forget=False)
         super().cleanup()
 
     # -- actions ----------------------------------------------------------------------------------------

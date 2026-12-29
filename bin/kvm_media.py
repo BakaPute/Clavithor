@@ -4,6 +4,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -60,6 +61,40 @@ def gamescope_sources(dump: str) -> dict:
     return {name: {"path": str(node)} for name, (_, node) in zip(("top", "bottom"), found)}
 
 
+def desktop_outputs(report: str) -> list[tuple]:
+    """Les écrans de Plasma (nom, x, y, largeur, hauteur) d'après « kscreen-doctor -o »."""
+    out, name = [], ""
+    for line in re.sub(r"\x1b\[[0-9;]*m", "", report).splitlines():
+        if m := re.search(r"Output:\s*\d+\s+(\S+)", line):
+            name = m[1]
+        elif (m := re.search(r"Geometry:\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", line)) and name:
+            out.append((name, *map(int, m.groups())))
+            name = ""
+    return out
+
+
+def union(outputs: list[tuple]) -> tuple:
+    """Le rectangle qui contient tous les écrans : x, y, largeur, hauteur."""
+    x0, y0 = min(o[1] for o in outputs), min(o[2] for o in outputs)
+    return x0, y0, max(o[1] + o[3] for o in outputs) - x0, max(o[2] + o[4] for o in outputs) - y0
+
+
+def split_workspace(stream_size: tuple, outputs: list[tuple]) -> dict | None:
+    """KDE peut envoyer une seule image de tout le bureau : où y découper chaque écran (pixels logiques)."""
+    if len(outputs) < 2:
+        return None
+    x0, y0, width, height = union(outputs)
+    w, h = stream_size
+    if not w or not h or abs(w / h - width / height) > 0.03 * width / height:
+        return None
+    ordered = sorted(outputs, key=lambda o: (-o[3], o[2]))[:2]
+    crops = {}
+    for name, (_, x, y, ow, oh) in zip(("top", "bottom"), ordered):
+        left, top = x - x0, y - y0
+        crops[name] = (left, top, width - left - ow, height - top - oh)  # gauche, haut, droite, bas
+    return {"size": (width, height), "crops": crops}
+
+
 class Portal:
     """Partage d'écran de Plasma (mode bureau). KDE demande l'accord sur la console la première fois."""
 
@@ -69,6 +104,7 @@ class Portal:
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.session = None
         self.streams: list = []
+        self.outputs: list = []
         self._n = 0
 
     def _call(self, method: str, signature: str, args: tuple, options: dict, wait: float = 60.0) -> dict:
@@ -134,12 +170,24 @@ class Portal:
 
     def sources(self) -> dict:
         self.start()
+        try:
+            self.outputs = desktop_outputs(_run(["kscreen-doctor", "-o"]))
+        except (OSError, subprocess.SubprocessError):
+            self.outputs = []
+        if len(self.streams) == 1:
+            node, props = self.streams[0]
+            split = split_workspace(props.get("size", (0, 0)), self.outputs)
+            if split:
+                whole = {"path": str(node), "fd": self.fd()}
+                return {"top": dict(whole, crop=split["crops"]["top"]), "bottom": {"crop": split["crops"]["bottom"]},
+                        "workspace": split["size"]}
         ordered = sorted(self.streams, key=lambda s: -s[1].get("size", (0, 0))[0])
         return {name: {"path": str(node), "fd": self.fd()} for name, (node, _) in zip(("top", "bottom"), ordered)}
 
     def top_geometry(self) -> tuple:
         """L'écran du haut dans l'ensemble du bureau, en fractions (pour le pointeur absolu)."""
-        boxes = [(*s[1].get("position", (0, 0)), *s[1].get("size", (1, 1))) for s in self.streams]
+        boxes = [o[1:] for o in self.outputs] or \
+            [(*s[1].get("position", (0, 0)), *s[1].get("size", (1, 1))) for s in self.streams]
         if not boxes:
             return (0.0, 0.0, 1.0, 1.0)
         x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
@@ -151,6 +199,11 @@ class Portal:
 
 def sources(portal: Portal | None) -> dict:
     """Où lire chaque image et le son : {"top": {...}, "bottom": {...}, "audio": "..."}."""
+    if os.environ.get("CLAVITHOR_KVM_TEST") == "workspace":
+        split = split_workspace((1280, 1440), [("DSI-2", 0, 0, 1280, 720), ("DSI-1", 226, 720, 827, 720)])
+        return {"top": {"desc": "videotestsrc is-live=true pattern=smpte ! video/x-raw,width=1920,height=2160",
+                        "crop": split["crops"]["top"]}, "bottom": {"crop": split["crops"]["bottom"]},
+                "workspace": split["size"], "audio": "audiotestsrc is-live=true wave=ticks volume=0.2"}
     if os.environ.get("CLAVITHOR_KVM_TEST"):
         return {"top": {"desc": "videotestsrc is-live=true pattern=smpte", "size": (1920, 1080)},
                 "bottom": {"desc": "videotestsrc is-live=true pattern=ball", "size": (1240, 1080)},
@@ -193,16 +246,25 @@ def hardware_h264_works() -> bool:
 def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
     parts, names = ["webrtcbin name=web bundle-policy=max-bundle latency=0"], []
     payload = 96
+    workspace = found.get("workspace")
     for name in ("top", "bottom"):
         src = found.get(name)
         if not src:
             continue
         width, height, bitrate = OUTPUT[name]
         read = src.get("desc") or ("pipewiresrc " + (f"fd={src['fd']} " if "fd" in src else "")
-                                   + f"path={src['path']} do-timestamp=true keepalive-time=100")
+                                   + f"path={src.get('path')} do-timestamp=true keepalive-time=100")
+        if workspace:  # lu et réduit une seule fois, puis découpé
+            if name == "top":
+                parts.append(f"{read} ! queue max-size-buffers=2 leaky=downstream ! videorate drop-only=true max-rate=30 ! "
+                             f"videoscale n-threads=4 ! video/x-raw,width={workspace[0]},height={workspace[1]},"
+                             "pixel-aspect-ratio=1/1 ! tee name=whole")
+            left, top, right, bottom = src["crop"]
+            read = f"whole. ! queue max-size-buffers=2 leaky=downstream ! videocrop left={left} top={top} right={right} bottom={bottom}"
+        else:
+            read += " ! queue max-size-buffers=2 leaky=downstream ! videorate drop-only=true max-rate=30"
         parts.append(
-            f"{read} ! queue max-size-buffers=2 leaky=downstream ! videorate drop-only=true max-rate=30 ! "
-            f"videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
+            f"{read} ! videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
             f"video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 ! videoconvert ! "
             + encoder(codec, bitrate).replace("{pt}", str(payload)) + " ! web.")
         names.append(name)

@@ -142,7 +142,12 @@ async function connect() {
     }
   }, 9000);
 }
-const fail = e => { status(e.message); if (/Code demandé/.test(e.message)) showLogin(); };
+const fail = e => {
+  if (/Code demandé/.test(e.message)) return showLogin();
+  if (e instanceof TypeError) {  /* la Thor ne répond pas : changement de mode, on patiente */
+    status("La Thor ne répond pas, nouvel essai…"); clearTimeout(retry); retry = setTimeout(() => connect().catch(fail), 2500);
+  } else status(e.message);
+};
 
 function showLogin() { $("app").hidden = true; $("login").hidden = false; }
 function start() { $("login").hidden = true; $("app").hidden = false; refreshFiles(); connect().catch(fail); }

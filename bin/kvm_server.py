@@ -21,6 +21,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import kvm_control
 import kvm_gamescope
 import kvm_input
 import kvm_media
@@ -42,6 +43,25 @@ class Auth:
         self.tokens: dict[str, float] = {}
         self.failures, self.locked_until = 0, 0.0
         self.lock = threading.Lock()
+
+    def restore(self, path: str) -> None:
+        """Même code et même session après un changement de mode."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+            if re.fullmatch(r"\d{6}", saved["code"]):
+                self.code, self.failures = saved["code"], int(saved["failures"])
+                self.tokens = {t: time.monotonic() for t in saved["tokens"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def save(self, path: str) -> None:
+        if not os.path.exists(path):  # désactivé entre-temps : ne pas recréer
+            return
+        with self.lock:
+            data = {"code": self.code, "failures": self.failures, "tokens": list(self.tokens)}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
 
     def login(self, code: str, now: float) -> tuple[str | None, str]:
         with self.lock:
@@ -289,6 +309,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/login":
                 token, error = self.state.auth.login(str(self.body().get("code", "")), time.monotonic())
+                self.state.auth.save(kvm_control.FLAG)
                 if not token:
                     return self.reply(403, {"error": error})
                 return self.reply(200, {"ok": True}, headers=[(
@@ -370,6 +391,7 @@ def main() -> None:
     try:
         kvm_media.ensure_pipewiresrc(lambda m: print(json.dumps({"progress": m}), flush=True))
         state = State()
+        state.auth.restore(kvm_control.FLAG)
         state.codec = "h264" if kvm_media.hardware_h264_works() else "vp8"
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(*certificate())
@@ -381,11 +403,14 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     stop = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
+    state.auth.save(kvm_control.FLAG)
     while not stop.wait(1.0):
         state.emit()
         if state.session and state.session.connected:
             state.last_active = time.monotonic()
         if state.auth.burned or time.monotonic() - state.last_active > IDLE_OFF_S:
+            if os.path.exists(kvm_control.FLAG):
+                os.remove(kvm_control.FLAG)
             print(json.dumps({"fatal": "Arrêt : trop de codes faux" if state.auth.burned
                               else "Arrêt automatique : personne depuis 15 min"}), flush=True)
             break

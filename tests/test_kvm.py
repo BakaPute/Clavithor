@@ -56,3 +56,30 @@ def test_the_wider_gamescope_stream_is_the_top_screen():
                                   "params": {"EnumFormat": [{"size": {"width": width, "height": 1080}}]}}}
     found = kvm_media.gamescope_sources(json.dumps([node(85, 1240), node(83, 1920)]))
     assert found == {"top": {"path": "83"}, "bottom": {"path": "85"}}
+
+
+REPORT = """\x1b[01;32mOutput: \x1b[0;0m1 DSI-1 abc
+\tenabled
+\tGeometry: 226,720 827x720
+\x1b[01;32mOutput: \x1b[0;0m2 DSI-2 def
+\tGeometry: 0,0 1280x720
+"""
+
+
+def test_a_single_image_of_the_whole_desktop_is_cut_into_two_screens():
+    outputs = kvm_media.desktop_outputs(REPORT)
+    assert outputs == [("DSI-1", 226, 720, 827, 720), ("DSI-2", 0, 0, 1280, 720)]
+    split = kvm_media.split_workspace((1280, 1440), outputs)
+    assert split == {"size": (1280, 1440), "crops": {"top": (0, 0, 0, 720), "bottom": (226, 720, 227, 0)}}
+    assert kvm_media.split_workspace((1280, 720), outputs) is None      # un seul écran partagé
+
+
+def test_the_code_and_session_survive_a_mode_switch(tmp_path):
+    path = tmp_path / "flag"
+    path.touch()
+    first = kvm_server.Auth()
+    token = first.login(first.code, 0)[0]
+    first.save(str(path))
+    second = kvm_server.Auth()
+    second.restore(str(path))
+    assert second.code == first.code and second.check(token, kvm_server.time.monotonic())
