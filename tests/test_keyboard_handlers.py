@@ -28,7 +28,7 @@ from modifiers import ModifierState  # noqa: E402
 from burn_in import BurnInProtector  # noqa: E402
 
 FAILED = []
-SHIFT, CTRL, KEY_A, KEY_B = 42, 29, 30, 48
+SHIFT, CTRL, KEY_A, KEY_B = 42, 29, 16, 48  # "a" sits on the US "q" position in AZERTY
 
 
 def check(name, cond, got=None):
@@ -107,7 +107,7 @@ def tap(app, label, tid, hold=False):
 
 def test_tapped_shift_reaches_the_next_key():
     app = make()
-    tap(app, "Shift", 1)
+    tap(app, "Maj", 1)
     tap(app, "a", 2)
     check("shift down, a, shift up", app.bridge.ev == [(SHIFT, "down"), (KEY_A, "tap"), (SHIFT, "up")], app.bridge.ev)
     app.bridge.ev.clear()
@@ -117,8 +117,8 @@ def test_tapped_shift_reaches_the_next_key():
 
 def test_double_tap_locks_caps_across_letters():
     app = make()
-    tap(app, "Shift", 1)
-    tap(app, "Shift", 2)
+    tap(app, "Maj", 1)
+    tap(app, "Maj", 2)
     tap(app, "a", 3)
     tap(app, "b", 4)
     check("caps lock is on", app.kb_layout.caps_lock)
@@ -127,7 +127,7 @@ def test_double_tap_locks_caps_across_letters():
 
 def test_held_shift_covers_two_letters():
     app = make()
-    tap(app, "Shift", 1, hold=True)
+    tap(app, "Maj", 1, hold=True)
     tap(app, "a", 2)
     tap(app, "b", 3)
     thor_app.ThorApp._handle_touch_up(app, 1, 0.0)
@@ -155,9 +155,9 @@ def test_split_drag_across_the_line_keeps_moving_the_pointer():
 
 def test_turning_shift_off_clears_its_highlight():
     app = make()
-    tap(app, "Shift", 1)
+    tap(app, "Maj", 1)
     app.mods.last_tap["shift"] -= 10.0  # the handler reads the real clock: make the first tap long ago
-    k = keys(app)["Shift"]
+    k = keys(app)["Maj"]
     thor_app.ThorApp._handle_touch_down(app, 2, k.x + k.w / 2, k.y + k.h / 2, 5.0)  # slow second tap: turns it off
     check("shift went up", app.bridge.ev[-1] == (SHIFT, "up"), app.bridge.ev)
     thor_app.ThorApp._handle_touch_up(app, 2, 5.1)
@@ -399,14 +399,14 @@ def test_the_key_preview_follows_the_held_character_key():
     check("pressing g previews g", app.held_key is keys(app)["g"] and app.last_key_label == "g", (app.held_key, app.last_key_label))
     thor_app.ThorApp._handle_touch_up(app, 1, 0.1)
     check("the bubble goes on release", app.held_key is None)
-    tap(app, "Shift", 2)
+    tap(app, "Maj", 2)
     tap(app, "q", 3, hold=True)
     check("with Shift latched it previews Q", app.last_key_label == "Q", app.last_key_label)
     k = keys(app)["q"]
     thor_app.ThorApp._handle_touch_move(app, 3, k.x + k.w + 30, k.y + k.h / 2, 0.1)
     check("sliding off the key ends it and the bubble", app.held_key is None)
     thor_app.ThorApp._handle_touch_up(app, 3, 0.2)
-    for label in ("Space", "Bksp", "Enter", "Shift"):
+    for label in ("Espace", "Effacer", "Entrée", "Maj"):
         tap(app, label, 4, hold=True)
         check(f"{label} has no bubble", app.held_key is None or not app.held_key.is_character, (label, app.held_key))
         thor_app.ThorApp._handle_touch_up(app, 4, 0.3)
@@ -429,7 +429,7 @@ def test_the_preview_bubble_is_drawn_where_preview_rect_puts_it():
         return sum(data[at:at + 3]) > 0
 
     check("g draws its bubble there", lit("g"))
-    check("Space draws nothing", not lit("Space"))
+    check("Space draws nothing", not lit("Espace"))
 
 
 def test_the_ps_header_button_shows_only_while_chiaki_has_focus():
