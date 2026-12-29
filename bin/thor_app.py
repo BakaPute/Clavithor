@@ -137,12 +137,13 @@ def _eviocgmtslots(length: int) -> int:
     return (_IOC_READ << 30) | (length << 16) | (ord("E") << 8) | 0x0A
 
 
-def bottom_monitor(monitors: list[tuple[str | None, int]]) -> int:
-    """Index of the bottom panel in [(output name, y)]: DSI-1 on the Thor, else the lowest one."""
-    for i, (name, _y) in enumerate(monitors):
-        if name == "DSI-1":
+def bottom_monitor(monitors: list[tuple[str | None, int, int, int, int]]) -> int:
+    """Index of the bottom panel in [(name, x, y, width, height)]: DSI-1 on the Thor, else the screen shaped like it."""
+    for i, m in enumerate(monitors):
+        if m[0] == "DSI-1":
             return i
-    return max(range(len(monitors)), key=lambda i: monitors[i][1])
+    wanted = SCREEN_WIDTH / SCREEN_HEIGHT
+    return min(range(len(monitors)), key=lambda i: (abs(monitors[i][3] / monitors[i][4] - wanted), -monitors[i][2]))
 
 
 class ThorApp:
@@ -260,10 +261,24 @@ class ThorApp:
         self.window.set_skip_taskbar_hint(True)
         self.window.set_skip_pager_hint(True)
         self.window.set_resizable(True)  # the desktop may scale this screen, so the size is not fixed
+        self.window.connect("map-event", lambda *_: GLib.timeout_add(500, self._move_to_bottom_screen) and False)
+        self._move_to_bottom_screen()
+
+    def _move_to_bottom_screen(self) -> bool:
+        """KWin may ignore fullscreen_on_monitor, so move the window onto that screen first, then go full screen."""
         screen = self.window.get_screen()
-        monitor = bottom_monitor([(screen.get_monitor_plug_name(i), screen.get_monitor_geometry(i).y)
-                                  for i in range(screen.get_n_monitors())])
+        found = []
+        for i in range(screen.get_n_monitors()):
+            g = screen.get_monitor_geometry(i)
+            found.append((screen.get_monitor_plug_name(i), g.x, g.y, g.width, g.height))
+        monitor = bottom_monitor(found)
+        _name, x, y, w, h = found[monitor]
+        print(f"desktop screens={found} chosen={monitor}", flush=True)
+        self.window.unfullscreen()
+        self.window.move(x, y)
+        self.window.resize(w, h)
         self.window.fullscreen_on_monitor(screen, monitor)
+        return False  # one shot
 
     def load_config(self) -> None:
         if os.path.exists(CONFIG_PATH):
