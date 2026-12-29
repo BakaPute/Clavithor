@@ -9,8 +9,9 @@ PAGE = r"""<!doctype html>
 button,select,input,textarea{font:inherit;color:var(--txt);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 button{cursor:pointer}button:hover,button.on{border-color:var(--acc)}
 [hidden]{display:none!important}
-#login{height:100%;display:grid;place-content:center;gap:14px;text-align:center}
-#code{font-size:34px;letter-spacing:10px;text-align:center;width:260px}
+#login{height:100%;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center}
+#login h2{margin:0}#login button{width:260px}
+#code{font-size:34px;letter-spacing:10px;text-indent:10px;text-align:center;width:260px}
 #app{height:100%;display:flex;flex-direction:column}
 header{display:flex;gap:8px;padding:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 header b{margin-right:8px}#status{color:var(--sub);margin-left:auto}
