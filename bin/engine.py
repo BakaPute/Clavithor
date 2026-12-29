@@ -453,9 +453,9 @@ class UInputBridge:
 
 # Tap-and-drag, as on a laptop touchpad: a tap, then a finger landing again soon and close by and moving, holds the
 # left button. After the lift the button stays down briefly so the finger can be repositioned on the small pad.
-TAP_DRAG_GAP_S = 0.30
 TAP_DRAG_DIST_PX = 150.0
 DRAG_LOCK_S = 0.35
+TAP_HOLD_S = 0.25  # a tap keeps the button down this long, so tap-then-drag is one press, never a double click
 
 
 class TouchGestureProcessor:
@@ -497,8 +497,8 @@ class TouchGestureProcessor:
         self._pen_note = ""  # why the last pen tap did or did not click, for the touch summary log
         self.last_tap_time: float = 0.0
         self.last_tap_pos: tuple[float, float] = (0.0, 0.0)
-        self.drag_armed = False   # this touch followed a tap closely: moving it starts a drag
-        self.drag_held = False    # the left button is down because of a drag
+        self.drag_held = False    # the left button is down (tap not yet released, or dragging)
+        self.tap_pending = False  # down because of a tap that may still turn into a drag
         self.drag_release: threading.Timer | None = None
 
         # Long-press right click timer
@@ -593,7 +593,6 @@ class TouchGestureProcessor:
         self._cancel_long_press()
         if self.drag_held and self.drag_release is None:
             self._end_drag()  # the finger was lost without a lift
-        self.drag_armed = False
         self.active_contacts.clear()
         self.max_fingers = 0
         self.is_dragging = False
@@ -684,6 +683,7 @@ class TouchGestureProcessor:
         if self.drag_release is not None:
             self.drag_release.cancel()
             self.drag_release = None
+        self.tap_pending = False
         if self.drag_held:
             self.drag_held = False
             self.bridge.mouse_button(BTN_LEFT, False)
@@ -732,14 +732,13 @@ class TouchGestureProcessor:
             self.vel_y = 0.0
             self.long_press_triggered = False
             self.pointer_active = False
-            self.drag_armed = False
-            if self.drag_held:  # back within the lock time: carry on dragging
+            if self.drag_held:
                 if self.drag_release is not None:
                     self.drag_release.cancel()
                     self.drag_release = None
-            elif (self.tap_to_click and not self.stylus_mode and now - self.last_tap_time < TAP_DRAG_GAP_S
-                    and math.hypot(x - self.last_tap_pos[0], y - self.last_tap_pos[1]) < TAP_DRAG_DIST_PX):
-                self.drag_armed = True
+                far = math.hypot(x - self.last_tap_pos[0], y - self.last_tap_pos[1]) >= TAP_DRAG_DIST_PX
+                if self.tap_pending and far:
+                    self._end_drag()  # elsewhere on the pad: a new gesture, not a drag
             self.strip = self._strip_at(x, y) if self.stylus_mode else None
             self.strip_rest = 0.0
             self.strip_live = False
@@ -756,6 +755,8 @@ class TouchGestureProcessor:
 
         elif count >= 2:
             self._cancel_long_press()
+            if self.tap_pending:
+                self._end_drag()  # a second finger means scroll or right click
 
         if count == 3:
             pts = list(self.active_contacts.values())
@@ -806,10 +807,7 @@ class TouchGestureProcessor:
                     return
                 self.pointer_active = True
 
-            if self.drag_armed:
-                self.drag_armed = False
-                self.drag_held = True
-                self.bridge.mouse_button(BTN_LEFT, True)
+            self.tap_pending = False  # moving: the held button is now a drag
 
             self.last_state_label = "MOVE"
             speed = self.sensitivity
@@ -932,7 +930,15 @@ class TouchGestureProcessor:
                 elif self.max_fingers == 1 and self.tap_to_click:
                     # 1-finger Tap: Crisp Left Click (non-blocking)
                     self.last_state_label = "TAP LEFT"
-                    self.bridge.tap_button(BTN_LEFT)
+                    if self.tap_pending:  # second tap without moving: finish the first click, send the second
+                        self._end_drag()
+                        self.bridge.tap_button(BTN_LEFT)
+                    elif not self.drag_held:
+                        self.bridge.mouse_button(BTN_LEFT, True)
+                        self.drag_held = self.tap_pending = True
+                        buzz = getattr(self.bridge, "on_click", None)
+                        if buzz:
+                            buzz()
                     self.last_tap_time = now
                     self.last_tap_pos = self.last_coords
                 elif self.max_fingers == 2 and self.two_finger_right_click:
@@ -950,9 +956,8 @@ class TouchGestureProcessor:
                     self.logger.log(DebugCode.STATUS_GLIDE_START, f"velocity={speed:.1f}")
                     self._start_glide(self.vel_x, self.vel_y)
 
-            self.drag_armed = False
             if self.drag_held:
-                self.drag_release = threading.Timer(DRAG_LOCK_S, self._end_drag)
+                self.drag_release = threading.Timer(TAP_HOLD_S if self.tap_pending else DRAG_LOCK_S, self._end_drag)
                 self.drag_release.daemon = True
                 self.drag_release.start()
 

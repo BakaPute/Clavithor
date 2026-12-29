@@ -46,7 +46,8 @@ def moves(log):
 
 
 def clicks(log):
-    return [e for e in log if e[0] == "click"]
+    """Left button presses count as clicks, whether sent as a tap or as a held press."""
+    return [("click", e[1]) for e in log if e[0] == "click" or (e[0] == "btn" and e[2])]
 
 
 def finger_path(g, tid, x0, y0, steps, dx, dy, t0, dt):
@@ -347,13 +348,15 @@ def test_a_second_tap_without_moving_is_a_double_click_not_a_drag():
         g.touch_down(tid, 500, 300, t)
         g.touch_up(tid, t + 0.05)
         g.reset_all()
-    assert clicks(b.log) == [("click", E.BTN_LEFT)] * 2 and not buttons(b.log), b.log
+    assert buttons(b.log) == [("btn", E.BTN_LEFT, True), ("btn", E.BTN_LEFT, False)] and len(clicks(b.log)) == 2, b.log
 
 
 def test_a_move_long_after_a_tap_does_not_drag():
     g, b = fresh()
     g.touch_down(1, 500, 300, 10.0)
     g.touch_up(1, 10.05)
+    time.sleep(E.TAP_HOLD_S + 0.2)                   # the tap is released on its own
+    b.log.clear()
     finger_path(g, 2, 500, 300, 6, 30, 0, 11.0, 0.05)
     assert not buttons(b.log), b.log
 

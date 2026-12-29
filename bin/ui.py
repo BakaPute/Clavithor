@@ -95,6 +95,16 @@ def text(cr, s, x, y, size, color=TXT, align="c", bold=True, max_w=0.0):
     cr.show_text(s)
 
 
+def arrow(cr, code, cx, cy, color, size=15.0):
+    dx, dy = {103: (0, -1), 105: (-1, 0), 106: (1, 0), 108: (0, 1)}[code]
+    cr.set_source_rgb(*color)
+    cr.move_to(cx + dx * size, cy + dy * size)
+    cr.line_to(cx - dx * size * 0.7 + dy * size, cy - dy * size * 0.7 + dx * size)
+    cr.line_to(cx - dx * size * 0.7 - dy * size, cy - dy * size * 0.7 - dx * size)
+    cr.close_path()
+    cr.fill()
+
+
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "natural_scroll": False}
@@ -380,7 +390,7 @@ class ModernApp(core.ThorApp):
                 ink = (0, 0, 0) if on else TXT
                 cx, cy = k.x + k.w / 2, k.y + k.h / 2
                 if k.code in (103, 105, 106, 108):
-                    text(cr, {103: "↑", 105: "←", 106: "→", 108: "↓"}[k.code], cx, cy, 34, ink)
+                    arrow(cr, k.code, cx, cy, ink)  # drawn: the Thor's font has no arrow glyphs
                     continue
                 label = k.label
                 if shift and (k.is_letter or k.has_sub_symbol):
