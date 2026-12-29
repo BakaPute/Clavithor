@@ -14,12 +14,16 @@ button{cursor:pointer}button:hover,button.on{border-color:var(--acc)}
 #app{height:100%;display:flex;flex-direction:column}
 header{display:flex;gap:8px;padding:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 header b{margin-right:8px}#status{color:var(--sub);margin-left:auto}
-main{flex:1;display:flex;min-height:0}
+main{flex:1;display:flex;min-height:0;min-width:0}
 #screens{flex:1;display:flex;flex-direction:column;gap:8px;padding:8px;min-width:0;min-height:0}
-#screens video{background:#000;width:100%;min-height:0;object-fit:contain;outline:1px solid var(--line);touch-action:none;cursor:crosshair}
-#top{flex:16}#bottom{flex:9}
+#screens video{background:#000;width:100%;min-width:0;min-height:0;object-fit:contain;outline:1px solid var(--line);touch-action:none;cursor:crosshair}
+#top{flex:16 1 0}#bottom{flex:9 1 0}
 #screens.side{flex-direction:row}
-#panel{width:320px;border-left:1px solid var(--line);padding:10px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+#screens.side #top{flex:178 1 0}#screens.side #bottom{flex:115 1 0}
+#screens.side video{height:100%}
+#cursor{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;border:2px solid #000;box-shadow:0 0 0 1px #fff;pointer-events:none;z-index:9}
+body{overflow:hidden}
+#panel{width:320px;flex:none;border-left:1px solid var(--line);padding:10px;overflow:auto;display:flex;flex-direction:column;gap:8px}
 #panel h3{margin:8px 0 0;font-size:13px;color:var(--sub);text-transform:uppercase}
 textarea{width:100%;height:110px;resize:vertical}
 #drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--sub);cursor:pointer}
@@ -37,6 +41,7 @@ textarea{width:100%;height:110px;resize:vertical}
   <header>
     <b>Clavithor KVM</b>
     <button id="capture">Capturer la souris</button>
+    <label title="Pour viser dans un jeu : le curseur n'est alors pas dessiné ici"><input type="checkbox" id="relative"> Souris de jeu</label>
     <button id="sound">Activer le son</button>
     <button id="layout">Écrans côte à côte</button>
     <button id="full">Plein écran</button>
@@ -53,6 +58,7 @@ textarea{width:100%;height:110px;resize:vertical}
       <video id="top" autoplay playsinline muted></video>
       <video id="bottom" autoplay playsinline muted></video>
       <audio id="audio" autoplay></audio>
+      <div id="cursor" hidden></div>
     </div>
     <aside id="panel">
       <h3>Texte</h3>
@@ -86,7 +92,7 @@ NumpadSubtract:74,Numpad4:75,Numpad5:76,Numpad6:77,NumpadAdd:78,Numpad1:79,Numpa
 F11:87,F12:88,NumpadEnter:96,ControlRight:97,NumpadDivide:98,PrintScreen:99,AltRight:100,Home:102,ArrowUp:103,PageUp:104,ArrowLeft:105,
 ArrowRight:106,End:107,ArrowDown:108,PageDown:109,Insert:110,Delete:111,Pause:119,MetaLeft:125,MetaRight:126,ContextMenu:127};
 
-let pc = null, channel = null, desktop = false, held = new Set(), retry = null;
+let pc = null, channel = null, desktop = false, direct = false, held = new Set(), retry = null;
 const send = m => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(m)); };
 
 async function connect() {
@@ -97,6 +103,7 @@ async function connect() {
   const offer = await api("/api/offer", {codec: $("codec").value});
   if (peer !== pc) return;
   desktop = offer.desktop;
+  direct = offer.direct;
   if (offer.best === "vp8") $("codec").value = "vp8";
   const names = offer.tracks.slice();
   const videos = names.filter(n => n !== "audio");
@@ -171,30 +178,53 @@ document.querySelectorAll("[data-combo]").forEach(b => b.onclick = () => {
 function inside(video, e) {
   const r = video.getBoundingClientRect(), vw = video.videoWidth || 16, vh = video.videoHeight || 9;
   const s = Math.min(r.width / vw, r.height / vh);
-  return {x: (e.clientX - r.left - (r.width - vw * s) / 2) / (vw * s), y: (e.clientY - r.top - (r.height - vh * s) / 2) / (vh * s)};
+  return {x: Math.min(1, Math.max(0, (e.clientX - r.left - (r.width - vw * s) / 2) / (vw * s))),
+          y: Math.min(1, Math.max(0, (e.clientY - r.top - (r.height - vh * s) / 2) / (vh * s)))};
 }
 
-/* Écran du haut : pointeur direct, ou souris capturée (mode jeu et jeux) */
+/* Écran du haut. Pointeur direct : la Thor place son curseur où est le tien.
+   Souris capturée : un curseur est dessiné ici (la vidéo de gamescope n'en contient pas).
+   « Souris de jeu » : mouvements relatifs, pour viser dans un jeu. */
 const top_ = $("top");
 const locked = () => document.pointerLockElement === top_;
+const relative = () => !direct || (locked() && $("relative").checked);
+const spot = {x: 0.5, y: 0.5};
+const clamp = v => Math.min(1, Math.max(0, v));
+function box(video) {  /* le rectangle réellement occupé par l'image */
+  const r = video.getBoundingClientRect(), vw = video.videoWidth || 16, vh = video.videoHeight || 9;
+  const s = Math.min(r.width / vw, r.height / vh);
+  return {x: r.left + (r.width - vw * s) / 2, y: r.top + (r.height - vh * s) / 2, w: vw * s, h: vh * s};
+}
+function drawCursor() {
+  const show = locked() && !relative(), c = $("cursor");
+  c.hidden = !show;
+  if (!show) return;
+  const b = box(top_);
+  c.style.left = b.x + spot.x * b.w + "px"; c.style.top = b.y + spot.y * b.h + "px";
+}
 $("capture").onclick = () => top_.requestPointerLock();
 document.addEventListener("pointerlockchange", () => {
   $("capture").classList.toggle("on", locked());
   status(locked() ? "Souris capturée · Échap (maintenu) pour la libérer" : "Connecté");
   if (!locked()) releaseAll();
+  drawCursor();
 });
 let wheelX = 0, wheelY = 0;
 top_.addEventListener("pointermove", e => {
-  if (locked()) send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
-  else if (desktop) send({t: "a", ...inside(top_, e)});
-  else if (e.buttons || e.pointerType === "mouse") send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
+  if (relative()) return send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
+  if (locked()) {
+    const b = box(top_);
+    spot.x = clamp(spot.x + e.movementX / b.w); spot.y = clamp(spot.y + e.movementY / b.h);
+  } else Object.assign(spot, inside(top_, e));
+  send({t: "a", ...spot});
+  drawCursor();
 });
 for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventListener(type, e => {
   e.preventDefault();
   document.activeElement.blur();
-  if (d && !locked()) top_.setPointerCapture(e.pointerId);
-  const abs = desktop && !locked();
-  if (abs) send({t: "a", ...inside(top_, e)});
+  if (d && !locked()) { top_.setPointerCapture(e.pointerId); Object.assign(spot, inside(top_, e)); }
+  const abs = !relative();
+  if (abs) send({t: "a", ...spot});
   send({t: "b", b: e.button, d, abs});
 });
 addEventListener("contextmenu", e => e.target.tagName === "VIDEO" && e.preventDefault());
@@ -220,7 +250,8 @@ $("sound").onclick = () => {
   $("sound").classList.toggle("on", on); $("sound").textContent = on ? "Couper le son" : "Activer le son";
 };
 $("audio").muted = true;
-$("layout").onclick = () => $("screens").classList.toggle("side");
+$("layout").onclick = () => { $("screens").classList.toggle("side"); drawCursor(); };
+addEventListener("resize", drawCursor);
 $("full").onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();
   await $("app").requestFullscreen();

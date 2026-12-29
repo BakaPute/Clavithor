@@ -21,6 +21,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import kvm_gamescope
 import kvm_input
 import kvm_media
 from kvm_page import PAGE
@@ -167,6 +168,11 @@ class State:
                 self.session.close()
             inp = self.input_ready()
             found = kvm_media.sources(self.portal)
+            if not self.portal and not inp.warp:
+                try:
+                    inp.warp = kvm_gamescope.Warp()
+                except (OSError, RuntimeError, AttributeError) as err:
+                    print(json.dumps({"progress": f"Pointeur direct indisponible : {err}"}), file=sys.stderr, flush=True)
 
             def message(text: str) -> None:
                 try:
@@ -297,6 +303,7 @@ class Handler(BaseHTTPRequestHandler):
                 sdp, tracks = self.state.open_session(codec)
                 self.state.error = ""
                 self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
+                                 "direct": bool(self.state.portal or self.state.input.warp),
                                  "best": self.state.codec})
             elif url.path == "/api/answer" and self.state.session:
                 self.state.session.answer(str(data.get("sdp", "")))

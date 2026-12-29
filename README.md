@@ -40,7 +40,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 
 | Tu veux | Comment |
 |---|---|
-| Cliquer sur l'écran du haut | directement en mode bureau ; en mode jeu, **Capturer la souris** |
+| Cliquer sur l'écran du haut | directement sur sa vue (**Capturer la souris** pour rester dedans, **Souris de jeu** pour viser) |
 | Toucher l'écran du bas | clique sur sa vue |
 | Entendre le son | **Activer le son** |
 | Envoyer du texte | colle-le, puis **Taper sur la Thor** (ou copie dans le presse-papiers en mode bureau) |

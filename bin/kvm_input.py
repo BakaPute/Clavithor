@@ -89,10 +89,11 @@ def keystrokes(text: str) -> tuple[list[tuple[int, int]], int]:
 
 
 class Input:
-    def __init__(self, devices=None, geometry=None) -> None:
+    def __init__(self, devices=None, geometry=None, warp=None) -> None:
         self.dev = devices or Devices()
         # position de l'écran du haut dans l'ensemble du bureau : x, y, largeur, hauteur en fractions
         self.geometry = geometry or (lambda: (0.0, 0.0, 1.0, 1.0))
+        self.warp = warp  # mode jeu : placement absolu par gamescope
         self.held: set[tuple[int, int]] = set()
         self.touching = False
         self.lock = threading.RLock()
@@ -112,15 +113,18 @@ class Input:
             elif kind == "b":
                 i = int(msg["b"])
                 if 0 <= i <= 2:
-                    fd = self.dev.tablet if msg.get("abs") else self.dev.mouse
+                    fd = self.dev.tablet if msg.get("abs") and not self.warp else self.dev.mouse
                     self._key(fd, BUTTONS[i], bool(msg["d"]))
             elif kind == "m":
                 dx, dy = (max(-2000, min(2000, int(msg[a]))) for a in ("dx", "dy"))
                 if dx or dy:
                     self.dev.emit(self.dev.mouse, (EV_REL, REL_X, dx), (EV_REL, REL_Y, dy))
             elif kind == "a":
-                gx, gy, gw, gh = self.geometry()
                 x, y = (min(1.0, max(0.0, float(msg[a]))) for a in ("x", "y"))
+                if self.warp:
+                    self.warp.move(x, y)
+                    return
+                gx, gy, gw, gh = self.geometry()
                 self.dev.emit(self.dev.tablet, (EV_ABS, 0, round((gx + x * gw) * ABS_MAX)),
                               (EV_ABS, 1, round((gy + y * gh) * ABS_MAX)))
             elif kind == "w":

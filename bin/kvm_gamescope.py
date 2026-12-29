@@ -1,0 +1,152 @@
+"""IPKVM, mode jeu : placer le curseur au pixel près sur l'écran du haut.
+
+gamescope ignore les pointeurs absolus d'uinput, mais il a un serveur d'entrée (libei) fait pour la télécommande.
+La position est donnée en pixels de la fenêtre qui reçoit la souris, lue sur le Xwayland de gamescope.
+"""
+from __future__ import annotations
+
+import ctypes as C
+import glob
+import os
+import select
+import threading
+import time
+
+POINTER_ABSOLUTE = 1 << 1
+SEAT_ADDED, DEVICE_ADDED, DEVICE_REMOVED, DEVICE_PAUSED, DEVICE_RESUMED, DISCONNECT = 3, 5, 6, 7, 8, 2
+DEFAULT_SIZE = (1920, 1080)
+
+
+def top_socket(runtime: str) -> str | None:
+    """Le socket libei du gamescope du haut : tous sauf celui de l'écran du bas."""
+    bottom = {os.path.basename(os.environ.get("LIBEI_SOCKET", ""))}
+    link = os.path.join(runtime, "gamescope-secondary")
+    if os.path.islink(link):
+        bottom.add(os.path.basename(os.readlink(link)) + "-ei")
+    found = sorted(p for p in glob.glob(os.path.join(runtime, "gamescope-*-ei"))
+                   if os.path.basename(p) not in bottom)
+    return found[0] if found else None
+
+
+class SurfaceSize:
+    """La taille de la fenêtre sous la souris (un jeu en 720p n'a pas les coordonnées de l'interface Steam)."""
+
+    def __init__(self) -> None:
+        self.x = None
+        self.displays: dict[str, int] = {}
+        try:
+            x = C.CDLL("libX11.so.6")
+        except OSError:
+            return
+        x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = C.c_void_p, [C.c_char_p]
+        x.XDefaultRootWindow.restype, x.XDefaultRootWindow.argtypes = C.c_ulong, [C.c_void_p]
+        x.XInternAtom.restype, x.XInternAtom.argtypes = C.c_ulong, [C.c_void_p, C.c_char_p, C.c_int]
+        x.XGetWindowProperty.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong, C.c_long, C.c_long, C.c_int, C.c_ulong] + [C.c_void_p] * 5
+        x.XQueryPointer.argtypes = [C.c_void_p, C.c_ulong] + [C.c_void_p] * 7
+        x.XGetGeometry.argtypes = [C.c_void_p, C.c_ulong] + [C.c_void_p] * 7
+        x.XFree.argtypes = [C.c_void_p]
+        self._handler = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(lambda *_: 0)
+        x.XSetErrorHandler(self._handler)  # une fenêtre disparue ne doit pas arrêter le serveur
+        self.x = x
+
+    def _open(self, name: str) -> int | None:
+        if name not in self.displays:
+            handle = self.x.XOpenDisplay(name.encode())
+            if not handle:
+                return None
+            self.displays[name] = handle
+        return self.displays[name]
+
+    def _focused(self, first: int) -> int:
+        atom = self.x.XInternAtom(first, b"GAMESCOPE_MOUSE_FOCUS_DISPLAY", 0)
+        kind, fmt, count, after, data = C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong(), C.c_void_p()
+        self.x.XGetWindowProperty(first, self.x.XDefaultRootWindow(first), atom, 0, 16, 0, 0, C.byref(kind),
+                                  C.byref(fmt), C.byref(count), C.byref(after), C.byref(data))
+        if not data:
+            return first
+        # gamescope écrit le nom (":0") comme des entiers 32 bits : il tient dans le premier
+        raw = C.string_at(data, 4) if count.value else b""
+        self.x.XFree(data)
+        name = raw.split(b"\0")[0].decode("ascii", "ignore")
+        return (self._open(name) if name.startswith(":") else None) or first
+
+    def get(self) -> tuple[int, int]:
+        first = self.x and self._open(":0")
+        if not first:
+            return DEFAULT_SIZE
+        display = self._focused(first)
+        root, child = C.c_ulong(), C.c_ulong()
+        rx, ry, wx, wy, mask = C.c_int(), C.c_int(), C.c_int(), C.c_int(), C.c_uint()
+        self.x.XQueryPointer(display, self.x.XDefaultRootWindow(display), C.byref(root), C.byref(child),
+                             C.byref(rx), C.byref(ry), C.byref(wx), C.byref(wy), C.byref(mask))
+        window = child.value or self.x.XDefaultRootWindow(display)
+        x, y, w, h, border, depth = C.c_int(), C.c_int(), C.c_uint(), C.c_uint(), C.c_uint(), C.c_uint()
+        ok = self.x.XGetGeometry(display, window, C.byref(root), C.byref(x), C.byref(y), C.byref(w), C.byref(h),
+                                 C.byref(border), C.byref(depth))
+        return (w.value, h.value) if ok and w.value >= 320 and h.value >= 200 else DEFAULT_SIZE
+
+
+class Warp:
+    """Client libei minimal : un seul geste, « curseur en (x, y) »."""
+
+    def __init__(self, path: str | None = None, size=None) -> None:
+        path = path or top_socket(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"))
+        if not path:
+            raise RuntimeError("Entrée de gamescope introuvable")
+        lib = C.CDLL("libei.so.1")
+        for name, res, args in (
+                ("ei_new_sender", C.c_void_p, [C.c_void_p]), ("ei_configure_name", None, [C.c_void_p, C.c_char_p]),
+                ("ei_setup_backend_socket", C.c_int, [C.c_void_p, C.c_char_p]), ("ei_get_fd", C.c_int, [C.c_void_p]),
+                ("ei_dispatch", None, [C.c_void_p]), ("ei_get_event", C.c_void_p, [C.c_void_p]),
+                ("ei_event_get_type", C.c_int, [C.c_void_p]), ("ei_event_get_seat", C.c_void_p, [C.c_void_p]),
+                ("ei_event_get_device", C.c_void_p, [C.c_void_p]), ("ei_event_unref", C.c_void_p, [C.c_void_p]),
+                ("ei_device_has_capability", C.c_bool, [C.c_void_p, C.c_int]), ("ei_device_ref", C.c_void_p, [C.c_void_p]),
+                ("ei_device_start_emulating", None, [C.c_void_p, C.c_uint32]), ("ei_now", C.c_uint64, [C.c_void_p]),
+                ("ei_device_pointer_motion_absolute", None, [C.c_void_p, C.c_double, C.c_double]),
+                ("ei_device_frame", None, [C.c_void_p, C.c_uint64]), ("ei_unref", C.c_void_p, [C.c_void_p])):
+            fn = getattr(lib, name)
+            fn.restype, fn.argtypes = res, args
+        self.lib, self.device, self.lock = lib, None, threading.Lock()
+        self.size = size or SurfaceSize().get
+        self._size, self._size_at = DEFAULT_SIZE, 0.0
+        self.ei = lib.ei_new_sender(None)
+        lib.ei_configure_name(self.ei, b"Clavithor")
+        if lib.ei_setup_backend_socket(self.ei, path.encode()) != 0:
+            raise RuntimeError("Connexion à gamescope refusée")
+        deadline = time.monotonic() + 3.0
+        while not self.device and time.monotonic() < deadline:
+            select.select([lib.ei_get_fd(self.ei)], [], [], 0.2)
+            self._pump()
+        if not self.device:
+            raise RuntimeError("gamescope ne donne pas de pointeur")
+
+    def _pump(self) -> None:
+        lib = self.lib
+        lib.ei_dispatch(self.ei)
+        while event := lib.ei_get_event(self.ei):
+            kind = lib.ei_event_get_type(event)
+            if kind == SEAT_ADDED:  # liste d'arguments variable, terminée par un pointeur nul
+                lib.ei_seat_bind_capabilities(C.c_void_p(lib.ei_event_get_seat(event)), C.c_int(POINTER_ABSOLUTE), C.c_void_p(None))
+            elif kind == DEVICE_RESUMED:
+                device = lib.ei_event_get_device(event)
+                if lib.ei_device_has_capability(device, POINTER_ABSOLUTE):
+                    self.device = lib.ei_device_ref(device)
+                    lib.ei_device_start_emulating(device, 1)
+            elif kind in (DEVICE_REMOVED, DEVICE_PAUSED, DISCONNECT):
+                self.device = None
+            lib.ei_event_unref(event)
+
+    def move(self, x: float, y: float) -> bool:
+        """x et y en fractions de l'écran du haut."""
+        with self.lock:
+            self._pump()
+            if not self.device:
+                return False
+            now = time.monotonic()
+            if now - self._size_at > 0.5:
+                self._size, self._size_at = self.size(), now
+            width, height = self._size
+            self.lib.ei_device_pointer_motion_absolute(self.device, x * (width - 1), y * (height - 1))
+            self.lib.ei_device_frame(self.device, self.lib.ei_now(self.ei))
+            self.lib.ei_dispatch(self.ei)
+            return True
