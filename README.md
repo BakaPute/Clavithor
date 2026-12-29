@@ -1,55 +1,105 @@
-# Ratatoskr
+<div align="center">
 
-> Developed with AI assistance, then hand-edited, reviewed and tested.
+# Clavithor
 
-> The squirrel that runs messages up and down Yggdrasil: Ratatoskr carries your touches from the bottom screen to the game on the top one. Formerly **Touch Master** (renamed 2026-10-07). The service, config folder, socket and install paths still use the old `touch-master` / `thor-input` names so existing installs keep working.
+**Le second écran de l'AYN Thor devient un clavier AZERTY, un pavé tactile et un centre de commandes.**
 
-A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin and virtual input driver for the **AYN Thor** (dual-screen handheld, Armada OS). It turns the lower 3.92" AMOLED screen into a **trackpad**, a **keyboard**, a **split** of both, or a **quick-settings and hardware monitor** for games on the main screen, with no launcher in the way.
+Pour Armada OS, en mode jeu comme en mode bureau.
 
-> **Honest status.** Written and run on one Thor (Armada `20261006.9c7dd3e`, kernel 7.2.6). The trackpad, keyboard, quick controls, Pen mode, the Decky panel and the idle-dim mirror have all been run on that Thor; the dim mirror needed two fixes that only showed up there (Armada re-applies its saved bottom level every 2 s, and a dim left by a restart had to be recovered). Not done: the narrow sudo rule is untested, and what the bottom screen does across sleep is unconfirmed. The 0.2.0 additions have had little hands-on use: PS mode for Chiaki-NG has run in a short live PS5 stream, but its swipes, tap clicks and buttons have not each been confirmed on the PS5, the haptic buzz's strength and length are first guesses, and the key preview has been checked in renders of the real drawing code on the Thor, not on the glass. See the [known issues](docs/troubleshooting.md#known-issues-not-yet-fixed). Nothing here is affiliated with AYN or Armada.
+[Installer](#installer) · [Mettre à jour](#mettre-à-jour) · [Désinstaller](#désinstaller) · [Origine du projet](#origine-du-projet)
 
-## Features
-- **Four modes:** Trackpad; Keyboard (5-row thumb layout sending real Linux key codes through `/dev/uinput`, key repeat, modifier highlight); Split (trackpad above, keyboard below); Quick Controls (volume, top and bottom backlight, live ribbon of battery, CPU, GPU, RAM).
-- **Trackpad gestures:** acceleration, tap to click, two-finger scroll and right-click tap, optional long-press right click, three-finger middle click, three-finger navigation swipes, and momentum glide with adjustable friction. Middle click, swipes and long-press are off by default.
-- **Pen mode:** one pointer for a stylus (double-tap clicks, hold right-clicks, edge strips scroll), and **Pen +**, which also keeps Game Mode's pointer visible. See [Usage](docs/usage.md#pen-mode).
-- **PS mode for Chiaki-NG:** while [Chiaki-NG](https://github.com/streetpea/chiaki-ng) streams a PS5 on the top screen, the bottom screen is the PS5 touchpad (one finger: swipe, tap to click, press and hold to hold the click) with Create, PS, Options and Mic buttons, and a PS button in the header to come back to it; when Chiaki-NG loses focus it goes back to the previous mode. See [Usage](docs/usage.md#ps-mode-chiaki-ng).
-- **Haptic feedback:** a short buzz from the Thor's vibration motor for every tap click, key, on-screen button and PS button, with an on/off switch in the Decky panel. See [Usage](docs/usage.md#haptic-feedback).
-- **AMOLED friendly:** pure black UI; unlit pixels draw no power.
-- **Opt-in: bottom screen follows Steam's idle dim.** Steam only dims the top panel. Ratatoskr can read Steam's dim delay and dim the bottom panel the same way ([docs/dim-mirror.md](docs/dim-mirror.md)).
-- **Diagnostics:** numbered `DBG-nnn` codes, a log at `/tmp/thor-input-debug.log` and a **Run Diagnostics** button.
+<img src="docs/images/keyboard.png" width="720" alt="Clavier AZERTY sur l'écran du bas">
 
-## Quick start
+</div>
+
+## Ce qu'il fait
+
+- **Clavier AZERTY français** complet, avec AltGr, chiffres, accents et flèches.
+- **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre.
+- **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
+- **Réglages** : vitesse du pointeur, couleur, défilement naturel, délais d'extinction.
+- **Écran économe** : il s'éteint après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
+- **Mode jeu et mode bureau**, avec le même fonctionnement.
+
+| Pavé tactile | Mixte |
+|:---:|:---:|
+| <img src="docs/images/trackpad.png" width="400" alt="Pavé tactile"> | <img src="docs/images/split.png" width="400" alt="Pavé et clavier"> |
+| **Accès rapide** | **Réglages** |
+| <img src="docs/images/quick.png" width="400" alt="Accès rapide"> | <img src="docs/images/settings.png" width="400" alt="Réglages"> |
+
+*Captures générées par le programme, avec des valeurs d'exemple.*
+
+## Installer
+
+**Il faut** : une AYN Thor sous Armada OS, avec Decky Loader et une connexion internet.
+
+1. Ouvre un terminal sur la Thor : **Konsole** en mode bureau, ou SSH depuis un PC (à activer dans Armada Control, puis `ssh armada@ADRESSE-DE-LA-THOR`). Si tu n'as jamais changé le mot de passe, fais-le avec `passwd`.
+2. Colle cette ligne :
+
 ```bash
-git clone https://github.com/venatrix-ritz/Ratatoskr && cd Ratatoskr
-./scripts/deploy.sh armada@<thor-ip>      # or set THOR_HOST / local/thor.env
+curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/install.sh | bash
 ```
-Then open the Steam menu, Decky, **Ratatoskr**. Full steps, requirements and uninstall: [docs/installation.md](docs/installation.md).
 
-## Documentation
-| Page | What is in it |
+3. Tape ton mot de passe quand il est demandé, puis **redémarre la Thor**.
+
+Le module apparaît dans Decky (menu rapide de Steam) sous le nom **Clavithor**.
+
+<details>
+<summary>Ce que le script change sur la console</summary>
+
+| Élément | Emplacement |
 |---|---|
-| [Installation](docs/installation.md) | requirements, deploy script, manual install, the optional sudo rule, uninstall |
-| [Usage](docs/usage.md) | the four modes, PS mode for Chiaki-NG, every gesture, the Decky panel, the manager |
-| [Configuration](docs/configuration.md) | every `config.json` key with default and range |
-| [Architecture](docs/architecture.md) | processes, touch path, virtual devices, the IPC protocol |
-| [Dim mirror](docs/dim-mirror.md) | why only the top screen dims, how the mirror works, limits |
-| [Troubleshooting](docs/troubleshooting.md) | symptoms, log reading, **known issues** |
-| [Development](docs/development.md) | layout, tests, how to change things, release notes |
-| [Changelog](CHANGELOG.md) · [Credits](CREDITS.md) | history; who this builds on |
+| Module Decky | `~/homebrew/plugins/thor-input/` |
+| Programme | `~/.local/share/thor-input/` |
+| Service | `~/.config/systemd/user/touch-master.service` (et `.d/reveil.conf`) |
+| Clavier français | `~/.config/environment.d/90-clavier-fr.conf` |
+| Mode bureau | `~/.config/autostart/ratatoskr-bureau.desktop` |
+| Luminosité du bas | propriétaire de `/etc/armada/bottom-screen-brightness` |
 
-## Diagnostic codes
-| Range | Meaning | Examples |
-|---|---|---|
-| `DBG-0xx` | lifecycle | `000` OK, `001` starting, `002` ready, `004` stopped |
-| `DBG-1xx` | virtual input | `100` uinput OK, `101` cannot open `/dev/uinput` |
-| `DBG-2xx` | digitizer | `200` grabbed, `201` node missing, `203` `EVIOCGRAB` failed |
-| `DBG-3xx` | IPC socket | `300` ready, `302` cannot connect, `303` bad request |
-| `DBG-4xx` | display | `400` display OK, `401` cannot reach the bottom display |
-| `DBG-5xx` | gesture telemetry | clicks, scroll, swipe, glide, key presses (`521` is reserved: edge scrolling was removed) |
-| `DBG-6xx` | settings and controls | `600` settings updated, `601` backlight, `602` volume, `610` dim mirror, `620` PS mode, `630` haptics |
-| `DBG-7xx` | hardware errors | `701` backlight write failed, `702` `wpctl` failed |
+Le service `armada-bottom-screen` d'origine est désactivé tant que Clavithor est actif. Les noms internes (`thor-input`, `touch-master`) viennent du projet d'origine et sont gardés exprès.
+</details>
 
-The full registry is `debug_codes.py`.
+## Mettre à jour
 
-## Credits and licence
-Ratatoskr builds on the work of Project Barry (Barry Launcher), the Armada team and the Decky community; see [CREDITS.md](CREDITS.md). MIT licence, see [LICENSE](LICENSE).
+**La même ligne que pour installer**, puis redémarre. Tes réglages sont conservés.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/install.sh | bash
+```
+
+- **Après une mise à jour d'Armada OS**, rien à faire en principe : tout est dans les dossiers conservés. Si l'écran du bas ne répond plus, relance la ligne.
+- **N'installe pas de mise à jour « Ratatoskr »** depuis un magasin de modules : elle remplacerait Clavithor. Si c'est arrivé, relance la ligne.
+- **Pour récupérer les nouveautés de Ratatoskr** (côté dépôt), il faut les fusionner avec celles de Clavithor. Sur GitHub, ne clique **jamais** sur « Discard commits » dans « Sync fork » : cela effacerait Clavithor.
+
+## Désinstaller
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/uninstall.sh | bash
+```
+
+Puis redémarre. L'écran du bas d'origine d'Armada est réactivé. Tes réglages sont gardés ; pour les effacer aussi :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/uninstall.sh | bash -s -- --tout
+```
+
+## En cas de problème
+
+| Symptôme | À essayer |
+|---|---|
+| Écran du bas noir | redémarre ; sinon `armada-run-bottom -- gamescopectl drm_sleep_internal_screen 0` |
+| Lettres en QWERTY | redémarre après l'installation |
+| Rien en mode bureau | repasse par le mode jeu, puis retourne au bureau |
+| Autre | bouton **Run Diagnostics** dans Decky ; journal dans `/tmp/thor-input-debug.log` |
+
+## Origine du projet
+
+Clavithor est un fork de **[Ratatoskr](https://github.com/venatrix-ritz/Ratatoskr)**, créé par **Ven ([venatrix-ritz](https://github.com/venatrix-ritz))**. Le cœur du projet (lecture du tactile, clavier et souris virtuels, module Decky) est son travail. Merci à lui.
+
+Clavithor y ajoute : l'AZERTY français, la nouvelle interface, l'extinction automatique de l'écran, le mode bureau, le toucher-glisser et les scripts d'installation. Ces changements ont été écrits avec Claude (Anthropic).
+
+Essayé sur une AYN Thor Max sous Armada OS. Projet non affilié à AYN ni à Armada. Voir aussi [CREDITS.md](CREDITS.md) ; la [documentation d'origine](docs/) (en anglais) décrit le fonctionnement interne.
+
+## Licence
+
+MIT, comme le projet d'origine : voir [LICENSE](LICENSE).

@@ -1,5 +1,7 @@
 # Credits
 
+**Clavithor** is a fork of [Ratatoskr](https://github.com/venatrix-ritz/Ratatoskr) by Ven (venatrix-ritz). The text below is Ratatoskr's own.
+
 Ratatoskr exists because other people did the hard parts first.
 
 ## Built on

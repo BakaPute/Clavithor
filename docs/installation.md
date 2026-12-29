@@ -1,3 +1,5 @@
+> Original Ratatoskr documentation. To install, update or remove **Clavithor**, follow the [README](../README.md).
+
 # Installing Ratatoskr
 
 Ratatoskr (formerly *Touch Master*) turns the AYN Thor's bottom screen into a trackpad, keyboard and quick-settings surface. It has three parts that are installed together:
