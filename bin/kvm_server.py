@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""IPKVM : page web HTTPS protégée par un code, réservée au réseau local.
+
+Lancé par le clavier de l'écran du bas. Écrit une ligne JSON d'état sur sa sortie à chaque changement et
+s'arrête quand son entrée se ferme (donc dès que le clavier s'arrête).
+"""
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+import kvm_input
+import kvm_media
+from kvm_page import PAGE
+
+PORT = int(os.environ.get("CLAVITHOR_KVM_PORT", "8443"))
+STATE_DIR = os.path.expanduser("~/.config/thor-input/kvm")
+IDLE_OFF_S = 15 * 60          # personne de connecté : le serveur s'éteint
+SESSION_IDLE_S = 60 * 60
+MAX_UPLOAD = 4 * 1024 ** 3
+MAX_JSON = 200_000
+
+
+class Auth:
+    """Un code à 6 chiffres. 5 erreurs bloquent une minute ; 20 erreurs arrêtent le serveur."""
+
+    def __init__(self) -> None:
+        self.code = f"{secrets.randbelow(10 ** 6):06d}"
+        self.tokens: dict[str, float] = {}
+        self.failures, self.locked_until = 0, 0.0
+        self.lock = threading.Lock()
+
+    def login(self, code: str, now: float) -> tuple[str | None, str]:
+        with self.lock:
+            if now < self.locked_until:
+                return None, f"Trop d'essais : attends {int(self.locked_until - now) + 1} s"
+            if not hmac.compare_digest(code.encode(), self.code.encode()):
+                self.failures += 1
+                if self.failures % 5 == 0:
+                    self.locked_until = now + 60
+                return None, "Code incorrect"
+            token = secrets.token_urlsafe(32)
+            self.tokens = {token: now}  # une seule session à la fois
+            return token, ""
+
+    def check(self, token: str, now: float) -> bool:
+        with self.lock:
+            seen = self.tokens.get(token)
+            if seen is None or now - seen > SESSION_IDLE_S:
+                return False
+            self.tokens[token] = now
+            return True
+
+    @property
+    def burned(self) -> bool:
+        return self.failures >= 20
+
+
+def lan_address() -> str:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))  # aucun paquet envoyé : choisit seulement l'interface
+            return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def local_client(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_private or ip.is_loopback or ip.is_link_local
+
+
+def host_allowed(host: str) -> bool:
+    """Refuse les noms de domaine : un site piégé ne peut pas viser la console par « DNS rebinding »."""
+    name = re.sub(r":\d+$", "", host or "").strip("[]")
+    if name in ("localhost",) or name.endswith(".local"):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
+def certificate() -> tuple[str, str]:
+    cert, key = os.path.join(STATE_DIR, "cert.pem"), os.path.join(STATE_DIR, "key.pem")
+    if not (os.path.exists(cert) and os.path.exists(key)):
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        old = os.umask(0o077)
+        try:
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj",
+                            "/CN=Clavithor", "-keyout", key, "-out", cert], check=True, capture_output=True, timeout=60)
+        finally:
+            os.umask(old)
+    return cert, key
+
+
+def download_dir() -> str:
+    try:
+        base = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        base = ""
+    if not base or base == os.path.expanduser("~"):
+        base = os.path.expanduser("~/Downloads")
+    folder = os.path.join(base, "Clavithor")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def safe_name(name: str) -> str:
+    name = os.path.basename(name.replace("\\", "/")).strip().lstrip(".")
+    return "".join(c for c in name if c.isprintable())[:150] or "fichier"
+
+
+def free_path(folder: str, name: str) -> str:
+    stem, ext = os.path.splitext(name)
+    path, n = os.path.join(folder, name), 1
+    while os.path.lexists(path):
+        n += 1
+        path = os.path.join(folder, f"{stem} ({n}){ext}")
+    return path
+
+
+class State:
+    def __init__(self) -> None:
+        self.auth = Auth()
+        self.url = f"https://{lan_address()}:{PORT}"
+        self.folder = download_dir()
+        self.session: kvm_media.Session | None = None
+        self.portal = kvm_media.Portal() if kvm_input.desktop_mode() else None
+        self.input = None
+        self.codec = "vp8"
+        self.error = ""
+        self.last_active = time.monotonic()
+        self.lock = threading.Lock()
+        self._last_line = ""
+
+    def emit(self) -> None:
+        line = json.dumps({"url": self.url, "code": self.auth.code, "error": self.error,
+                           "connected": bool(self.session and self.session.connected)})
+        if line != self._last_line:
+            self._last_line = line
+            print(line, flush=True)
+
+    def input_ready(self):
+        if self.input is None:
+            geometry = self.portal.top_geometry if self.portal else None
+            self.input = kvm_input.Input(geometry=geometry)
+        return self.input
+
+    def open_session(self, codec: str) -> tuple[str, list]:
+        with self.lock:
+            if self.session:
+                self.session.close()
+            inp = self.input_ready()
+            found = kvm_media.sources(self.portal)
+
+            def message(text: str) -> None:
+                try:
+                    if len(text) < 2000:
+                        inp.handle(json.loads(text))
+                except (ValueError, KeyError, TypeError, OSError):
+                    pass
+
+            self.session = kvm_media.Session(found, codec, message, inp.release_all)
+            try:
+                return self.session.offer(inp.nudge), self.session.tracks
+            except Exception:
+                self.session.close()
+                if self.portal:
+                    self.portal.session = None  # le partage a pu être arrêté côté KDE : redemander
+                raise
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Clavithor"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+    timeout = 30
+    state: State
+
+    def setup(self) -> None:
+        self.request.settimeout(self.timeout)
+        self.request.do_handshake()  # dans le fil du client : un client lent ne bloque pas les autres
+        super().setup()
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def reply(self, status: int, body=b"", kind="application/json", headers=()) -> None:
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                            ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
+                            ("Referrer-Policy", "no-referrer"), *headers):
+            self.send_header(name, value)
+        if status >= 400:
+            self.close_connection = True  # un corps non lu ne doit pas devenir la requête suivante
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self) -> bool:
+        if local_client(self.client_address[0]) and host_allowed(self.headers.get("Host", "")):
+            return True
+        self.reply(403, {"error": "Accès réservé au réseau local"})
+        return False
+
+    def signed_in(self) -> bool:
+        cookie = re.search(r"(?:^|;\s*)kvm=([\w-]+)", self.headers.get("Cookie", ""))
+        if cookie and self.state.auth.check(cookie[1], time.monotonic()):
+            self.state.last_active = time.monotonic()
+            return True
+        self.reply(401, {"error": "Code demandé"})
+        return False
+
+    def body(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= length <= MAX_JSON:
+            raise ValueError("requête trop grande")
+        data = json.loads(self.rfile.read(length) or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError("objet JSON attendu")
+        return data
+
+    def do_GET(self) -> None:
+        if not self.allowed():
+            return
+        url = urlsplit(self.path)
+        if url.path == "/":
+            self.reply(200, PAGE.encode(), "text/html; charset=utf-8", [(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
+                "media-src 'self' blob:; frame-ancestors 'none'")])
+        elif not self.signed_in():
+            return
+        elif url.path == "/api/files":
+            entries = [e for e in os.scandir(self.state.folder) if e.is_file(follow_symlinks=False)]
+            entries.sort(key=lambda e: -e.stat().st_mtime)
+            self.reply(200, [{"name": e.name, "size": e.stat().st_size} for e in entries[:200]])
+        elif url.path.startswith("/files/"):
+            self.send_file(safe_name(unquote(url.path[7:])))
+        elif url.path == "/api/clipboard":
+            text = kvm_input.paste_from_thor()
+            self.reply(200, {"text": text or "", "ok": text is not None})
+        else:
+            self.reply(404, {"error": "introuvable"})
+
+    def send_file(self, name: str) -> None:
+        path = os.path.join(self.state.folder, name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            return self.reply(404, {"error": "introuvable"})
+        with open(path, "rb") as f:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            while chunk := f.read(1 << 16):
+                self.wfile.write(chunk)
+                self.state.last_active = time.monotonic()
+
+    def do_POST(self) -> None:
+        if not self.allowed():
+            return
+        if self.headers.get("X-KVM") != "1":  # un autre site ne peut pas ajouter cet en-tête
+            return self.reply(403, {"error": "refusé"})
+        url = urlsplit(self.path)
+        try:
+            if url.path == "/api/login":
+                token, error = self.state.auth.login(str(self.body().get("code", "")), time.monotonic())
+                if not token:
+                    return self.reply(403, {"error": error})
+                return self.reply(200, {"ok": True}, headers=[(
+                    "Set-Cookie", f"kvm={token}; Path=/; Secure; HttpOnly; SameSite=Strict")])
+            if not self.signed_in():
+                return
+            if url.path == "/api/upload":
+                return self.upload(parse_qs(url.query).get("name", ["fichier"])[0])
+            data = self.body()
+            if url.path == "/api/offer":
+                codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
+                sdp, tracks = self.state.open_session(codec)
+                self.state.error = ""
+                self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
+                                 "best": self.state.codec})
+            elif url.path == "/api/answer" and self.state.session:
+                self.state.session.answer(str(data.get("sdp", "")))
+                self.reply(200, {"ok": True})
+            elif url.path == "/api/text":
+                text = str(data.get("text", ""))[:100_000]
+                if data.get("type"):
+                    missed = self.state.input_ready().type_text(text)
+                    self.reply(200, {"ok": True, "missed": missed})
+                else:
+                    self.reply(200, {"ok": kvm_input.copy_to_thor(text)})
+            else:
+                self.reply(404, {"error": "introuvable"})
+        except Exception as err:  # la page doit recevoir la cause
+            self.state.error = str(err)[:200]
+            try:
+                self.reply(500, {"error": self.state.error})
+            except OSError:
+                pass
+
+    def upload(self, name: str) -> None:
+        length = int(self.headers.get("Content-Length", "-1"))
+        if not 0 <= length <= MAX_UPLOAD:
+            return self.reply(413, {"error": "fichier trop grand (4 Go au plus)"})
+        stat = os.statvfs(self.state.folder)
+        if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
+            return self.reply(413, {"error": "pas assez de place sur la Thor"})
+        path = free_path(self.state.folder, safe_name(name))
+        part = path + ".part"
+        try:
+            with open(part, "xb") as f:
+                left = length
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 16))
+                    if not chunk:
+                        raise OSError("envoi interrompu")
+                    f.write(chunk)
+                    left -= len(chunk)
+                    self.state.last_active = time.monotonic()
+            os.replace(part, path)
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+        self.reply(200, {"ok": True, "name": os.path.basename(path)})
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, context) -> None:
+        self.context = context
+        super().__init__(address, Handler)
+
+    def get_request(self):
+        sock, address = self.socket.accept()
+        sock.settimeout(30)
+        return self.context.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
+
+    def handle_error(self, request, client_address) -> None:
+        pass  # poignées de main refusées (certificat pas encore accepté) et connexions coupées
+
+
+def main() -> None:
+    try:
+        kvm_media.ensure_pipewiresrc(lambda m: print(json.dumps({"progress": m}), flush=True))
+        state = State()
+        state.codec = "h264" if kvm_media.hardware_h264_works() else "vp8"
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(*certificate())
+        server = Server(("0.0.0.0", PORT), context)
+    except Exception as err:
+        print(json.dumps({"fatal": str(err)[:200]}), flush=True)
+        return
+    Handler.state = state
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stop = threading.Event()
+    threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
+    while not stop.wait(1.0):
+        state.emit()
+        if state.session and state.session.connected:
+            state.last_active = time.monotonic()
+        if state.auth.burned or time.monotonic() - state.last_active > IDLE_OFF_S:
+            print(json.dumps({"fatal": "Arrêt : trop de codes faux" if state.auth.burned
+                              else "Arrêt automatique : personne depuis 15 min"}), flush=True)
+            break
+    if state.session:
+        state.session.close()
+    if state.input:
+        state.input.release_all()
+        state.input.dev.close()
+    time.sleep(0.3)
+
+
+if __name__ == "__main__":
+    main()

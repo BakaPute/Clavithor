@@ -17,7 +17,8 @@ main() {
     pkill -u "$(id -u)" -f 'thor-input/bin/thor_app.py'
 
     echo "==> Suppression des fichiers"
-    rm -rf "$HOME/.local/share/thor-input" "$HOME/.config/systemd/user/touch-master.service.d"
+    rm -rf "$HOME/.local/share/thor-input" "$HOME/.config/systemd/user/touch-master.service.d" \
+           "$HOME/.local/share/clavithor" "$HOME/.config/thor-input/kvm"
     rm -f "$HOME/.config/systemd/user/touch-master.service" \
           "$HOME/.config/autostart/ratatoskr-bureau.desktop" \
           "$HOME/.config/environment.d/90-clavier-fr.conf" \

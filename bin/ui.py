@@ -15,6 +15,7 @@ from typing import Callable
 import cairo
 
 import atomic_json
+import kvm_control
 import pen_mode as pm
 import thor_app as core
 from thor_app import GLib
@@ -23,7 +24,7 @@ W, H = core.SCREEN_WIDTH, core.SCREEN_HEIGHT
 TOP_H, NAV_Y = 84.0, 968.0
 M = 14.0
 
-core.MODES = tuple(core.MODES) + ("quick",)  # before ThorApp() loads the saved mode
+core.MODES = tuple(core.MODES) + ("quick", "kvm")  # before ThorApp() loads the saved mode
 
 ACCENTS = {"Cyan": (0.20, 0.80, 0.90), "Violet": (0.66, 0.52, 0.98), "Vert": (0.30, 0.85, 0.55),
            "Ambre": (0.98, 0.70, 0.25), "Rose": (0.98, 0.45, 0.62)}
@@ -117,6 +118,7 @@ class ModernApp(core.ThorApp):
                 self.prefs.update({k: v for k, v in json.load(f).items() if k in self.prefs})
         except (OSError, ValueError, AttributeError):
             pass
+        self.kvm = kvm_control.KvmControl(self._kvm_changed)
         super().__init__()
         self.gesture.natural_scroll = bool(self.prefs["natural_scroll"])
 
@@ -143,6 +145,8 @@ class ModernApp(core.ThorApp):
 
     def _update_screen_off(self, now: float) -> None:
         limit = self.prefs["hide_s"] if self.ui_hidden else self.prefs["blank_s"]
+        if not self._update_screen_off_allowed():
+            return  # le code doit rester lisible pendant qu'on le tape sur le PC
         if limit and not self.screen_off and not self._touch_owner and now - self.last_event_time >= limit:
             self.screen_off = True
             GLib.idle_add(self.drawing_area.queue_draw)
@@ -155,6 +159,22 @@ class ModernApp(core.ThorApp):
             self.kb_layout.update_bounds(0, 450.0, W, NAV_Y - 450.0)
         else:
             self.kb_layout.update_bounds(0, TOP_H + 4, W, NAV_Y - TOP_H - 4)
+
+    def _kvm_changed(self) -> None:
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _toggle_kvm(self) -> None:
+        if self.kvm.running:
+            self.kvm.stop()
+        else:
+            self.kvm.start()
+
+    def _update_screen_off_allowed(self) -> bool:
+        return not (self.mode == "kvm" and self.kvm.running and not self.kvm.info.get("connected"))
+
+    def cleanup(self) -> None:
+        self.kvm.stop()
+        super().cleanup()
 
     # -- actions ----------------------------------------------------------------------------------------
     def combo(self, codes) -> None:
@@ -189,6 +209,9 @@ class ModernApp(core.ThorApp):
                Widget("hide", 1056, 12, 170, 60, "button", "Masquer", lambda: self.set_ui_hidden(True))]
         if self.mode == "ps":
             return out + [Widget("leave_ps", 700, 12, 172, 60, "button", "Quitter PS", lambda: self.set_mode("trackpad"))]
+        if self.kvm.running and self.mode != "kvm":
+            label = "● Distant" if self.kvm.info.get("connected") else "Distant"
+            out.append(Widget("kvm_flag", 742, 12, 130, 60, "button", label, lambda: self.set_mode("kvm", restart_hint=False)))
         tw = (W - M * 6) / 5
         for i, (mode, label) in enumerate(TABS):
             out.append(Widget("tab_" + mode, M + i * (tw + M), NAV_Y + 8, tw, 96, "tab", label,
@@ -213,6 +236,13 @@ class ModernApp(core.ThorApp):
                               lambda: bool(self.stats.get_stats().get("vol_muted"))))
         elif self.mode == "settings":
             out += self._settings_widgets()
+            out.append(Widget("open_kvm", M, 850, W - 2 * M, 104, "button", "Contrôle à distance (IPKVM)  ›",
+                              lambda: self.set_mode("kvm", restart_hint=False)))
+        elif self.mode == "kvm":
+            out.append(Widget("kvm_toggle", M, 730, W - 2 * M, 130, "button",
+                              "Désactiver" if self.kvm.running else "Activer le contrôle à distance", self._toggle_kvm))
+            out.append(Widget("kvm_back", M, 874, W - 2 * M, 80, "button", "Retour aux réglages",
+                              lambda: self.set_mode("settings", restart_hint=False)))
         return out
 
     def _settings_widgets(self) -> list[Widget]:
@@ -339,6 +369,8 @@ class ModernApp(core.ThorApp):
                 self._draw_keys(cr)
             elif self.mode == "ps":
                 self._draw_ps(cr)
+            elif self.mode == "kvm":
+                self._draw_kvm(cr)
         for w in widgets:
             self._draw_widget(cr, w)
         if not self.ui_hidden and now < self.notice_until:
@@ -365,6 +397,30 @@ class ModernApp(core.ThorApp):
             self.say("Écriture refusée : " + (self.stats.last_error or "luminosité"), 1.0)
         elif not self.stats.bottom_saved:
             self.say("Luminosité bas non mémorisée : Armada va la remettre", 1.0)
+
+    def _draw_kvm(self, cr) -> None:
+        info, mid = self.kvm.info, W / 2
+        rrect(cr, M, 100, W - 2 * M, 610, 24)
+        cr.set_source_rgb(*CARD)
+        cr.fill()
+        if not self.kvm.running:
+            text(cr, "Contrôle à distance désactivé", mid, 260, 40, TXT)
+            text(cr, "Vois les deux écrans et pilote la Thor depuis le navigateur de ton PC.", mid, 350, 27, SUB, bold=False, max_w=W - 100)
+            text(cr, "Même réseau Wi-Fi uniquement, protégé par un code.", mid, 400, 27, SUB, bold=False)
+            if info.get("error"):
+                text(cr, info["error"], mid, 500, 27, (0.95, 0.55, 0.35), max_w=W - 100)
+        elif not info.get("url"):
+            text(cr, info.get("progress") or "Démarrage…", mid, 390, 36, TXT, max_w=W - 100)
+        else:
+            text(cr, "Sur ton PC, ouvre", mid, 170, 28, SUB, bold=False)
+            text(cr, info["url"], mid, 240, 58, self.accent, max_w=W - 100)
+            text(cr, "Code", mid, 350, 28, SUB, bold=False)
+            text(cr, f"{info['code'][:3]} {info['code'][3:]}", mid, 450, 120, TXT)
+            state = "Quelqu'un est connecté" if info.get("connected") else "En attente de connexion"
+            text(cr, state, mid, 570, 32, self.accent if info.get("connected") else SUB)
+            text(cr, "Le navigateur signale un certificat inconnu : c'est normal, continue.", mid, 635, 23, SUB, bold=False, max_w=W - 100)
+            if info.get("error"):
+                text(cr, info["error"], mid, 680, 23, (0.95, 0.55, 0.35), max_w=W - 100)
 
     def _draw_pad(self, cr, top, bottom) -> None:
         rrect(cr, M, top, W - 2 * M, bottom - top, 24)

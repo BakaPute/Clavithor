@@ -20,14 +20,36 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 - **Réglages** : vitesse du pointeur, couleur, défilement naturel, délais d'extinction.
 - **Écran économe** : il s'éteint après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
 - **Mode jeu et mode bureau**, avec le même fonctionnement.
+- **Contrôle à distance (IPKVM)** : les deux écrans et le son dans le navigateur de ton PC. [Mode d'emploi](#contrôle-à-distance-ipkvm).
 
 | Pavé tactile | Mixte |
 |:---:|:---:|
 | <img src="docs/images/trackpad.png" width="400" alt="Pavé tactile"> | <img src="docs/images/split.png" width="400" alt="Pavé et clavier"> |
 | **Accès rapide** | **Réglages** |
 | <img src="docs/images/quick.png" width="400" alt="Accès rapide"> | <img src="docs/images/settings.png" width="400" alt="Réglages"> |
+| **Contrôle à distance** | |
+| <img src="docs/images/ipkvm.png" width="400" alt="Contrôle à distance"> | |
 
 *Captures générées par le programme, avec des valeurs d'exemple.*
+
+## Contrôle à distance (IPKVM)
+
+1. Sur l'écran du bas : **Réglages → Contrôle à distance → Activer**. La première fois, un petit module de capture est téléchargé (internet requis).
+2. Sur un PC du même réseau, ouvre l'adresse affichée (`https://…:8443`). Le navigateur signale un certificat inconnu, fabriqué par ta Thor : accepte-le.
+3. Tape le code à 6 chiffres affiché sur la Thor.
+
+| Tu veux | Comment |
+|---|---|
+| Cliquer sur l'écran du haut | directement en mode bureau ; en mode jeu, **Capturer la souris** |
+| Toucher l'écran du bas | clique sur sa vue |
+| Entendre le son | **Activer le son** |
+| Envoyer du texte | colle-le, puis **Taper sur la Thor** (ou copie dans le presse-papiers en mode bureau) |
+| Envoyer un fichier | glisse-le sur la page ; il arrive dans `Téléchargements/Clavithor` |
+| Récupérer un fichier | place-le dans ce dossier, puis clique son nom |
+
+En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **choisis les deux écrans**.
+
+**Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 15 minutes sans personne. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
 
 ## Installer
 

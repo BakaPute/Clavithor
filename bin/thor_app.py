@@ -1062,6 +1062,18 @@ class ThorApp:
     # IPC Server for Decky Loader
     # -------------------------------------------------------------------------
 
+    def kvm_touch(self, phase: str, x: float, y: float) -> bool:
+        """Toucher de l'écran du bas envoyé par l'IPKVM (coordonnées en fractions)."""
+        tid, px, py, now = 9000, x * SCREEN_WIDTH, y * SCREEN_HEIGHT, time.monotonic()
+        if phase == "down":
+            self._handle_touch_down(tid, px, py, now)
+        elif phase == "move":
+            self._handle_touch_move(tid, px, py, now)
+        else:
+            self._handle_touch_up(tid, now)
+        self.drawing_area.queue_draw()
+        return False
+
     def _start_ipc_server(self) -> None:
         if os.path.exists(SOCKET_PATH):
             try:
@@ -1177,6 +1189,8 @@ class ThorApp:
                             self.bridge.tap_key(KEY_F24)
                             self.idle_tracker.poke()
                             self.burn_in.record_touch()
+                        elif action == "kvm_touch":
+                            GLib.idle_add(self.kvm_touch, str(msg.get("phase")), float(msg.get("x", 0)), float(msg.get("y", 0)))
                         elif action == "run_diagnostics":
                             res["diagnostics"] = run_self_diagnostics()
                         elif action == "quit":
