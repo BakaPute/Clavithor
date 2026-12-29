@@ -1781,7 +1781,10 @@ class ThorApp:
 
 
 def main():
-    app = ThorApp()
+    sys.modules.setdefault("thor_app", sys.modules[__name__])  # ui.py imports this module by name
+    from ui import ModernApp
+
+    app = ModernApp()
     # systemd stops the service with SIGTERM. The default action ends the process on the spot and skips cleanup(), which
     # left a dimmed bottom screen dim and held buttons held. Leave the main loop instead.
     try:

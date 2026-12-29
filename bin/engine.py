@@ -474,6 +474,7 @@ class TouchGestureProcessor:
         self.two_finger_right_click = True
         self.three_finger_middle_click = False
         self.three_finger_swipe_enabled = False  # Disabled to eliminate accidental gesture triggers
+        self.natural_scroll = False  # content follows the two fingers
         self.stylus_mode = False  # one pointer, no gestures, long press right-clicks, edge strips scroll
 
         # Touch tracking state
@@ -834,6 +835,8 @@ class TouchGestureProcessor:
             scroll_divisor = max(4.0, 22.0 - (self.scroll_speed * 4.0))
             scroll_dy = int(-dy * (HI_RES_NOTCH / scroll_divisor))
             scroll_dx = int(dx * (HI_RES_NOTCH / scroll_divisor))
+            if self.natural_scroll:
+                scroll_dx, scroll_dy = -scroll_dx, -scroll_dy
             if scroll_dx or scroll_dy:
                 self.bridge.emit_scroll(scroll_dx, scroll_dy)
                 self.last_state_label = "SCROLL 2-FINGER"

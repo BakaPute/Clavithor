@@ -71,9 +71,25 @@ def _write_str(path: str, value: str) -> bool:
             f.write(value + "\n")
         return True
     except PermissionError:
-        return _write_via_sudo(path, value)
+        return _write_via_logind(path, value) or _write_via_sudo(path, value)
     except OSError:
         return False
+
+
+def _write_via_logind(path: str, value: str) -> bool:
+    """Armada removes direct write access to the backlights of dual-screen devices; logind still lets the session set them."""
+    parts = path.split("/")
+    if parts[:4] != ["", "sys", "class", "backlight"] or parts[-1] != "brightness":
+        return False
+    try:
+        res = subprocess.run(
+            ["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+             "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", parts[4], value],
+            capture_output=True, text=True, timeout=2.0,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return res.returncode == 0
 
 
 def _wpctl_env() -> dict[str, str]:
@@ -150,6 +166,7 @@ class HardwareStats:
         self.optimistic_hold = optimistic_hold
         self._last_sample_time = 0.0
         self.last_write_ok = True
+        self.bottom_saved = True
         self.last_error = ""
         self._last_data: dict[str, Any] = {}
         self._lock = threading.Lock()
@@ -418,8 +435,8 @@ class HardwareStats:
         max_b = _read_int(f"{BOTTOM_BACKLIGHT_PATH}/max_brightness", 255)
         val = max(1, round(target * max_b / 100))
         ok = _write_str(f"{BOTTOM_BACKLIGHT_PATH}/brightness", str(val))
-        if persist:
-            ok = _write_str(ARMADA_BOTTOM_BRIGHTNESS_FILE, str(target)) and ok
+        # Armada puts its saved level back every 2 s in Game Mode, so a level that cannot be saved will not hold.
+        self.bottom_saved = _write_str(ARMADA_BOTTOM_BRIGHTNESS_FILE, str(target)) if persist else True
         self.last_write_ok = ok
         self.last_error = "" if ok else LAST_WRITE_ERROR
         self._last_sample_time = 0.0
