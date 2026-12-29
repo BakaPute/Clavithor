@@ -38,6 +38,9 @@ ESC, TAB, ENTER, CTRL, SHIFT, ALT, META = 1, 15, 28, 29, 42, 56, 125
 K1, K2, KA_FR, KZ_FR, KC, KV, F4, F11, F12 = 2, 3, 16, 17, 46, 47, 62, 87, 88
 NEXT, PLAY, PREV = 163, 164, 165
 
+# Pointer speed slider: exponential, so the low half is fine-grained. 0 % = 0.15, 50 % = 0.49, 80 % = 1.0, 100 % = 1.6.
+SENS_MIN, SENS_MAX = 0.15, 1.6
+
 QUICK = (
     ("Menu Steam", (CTRL, K1)), ("Menu rapide", (CTRL, K2)), ("Overlay", (SHIFT, TAB)), ("Capture", (F12,)),
     ("Échap", (ESC,)), ("Alt + Tab", (ALT, TAB)), ("Plein écran", (F11,)), ("Fermer", (ALT, F4)),
@@ -206,7 +209,8 @@ class ModernApp(core.ThorApp):
         g = self.gesture
         out = [
             Widget("sens", M, 96, W - 2 * M, 100, "slider", "Vitesse du pointeur",
-                   lambda f: g.set_settings(sensitivity=0.5 + f * 3.0), lambda: (g.sensitivity - 0.5) / 3.0),
+                   lambda f: g.set_settings(sensitivity=SENS_MIN * (SENS_MAX / SENS_MIN) ** f),
+                   lambda: math.log(g.sensitivity / SENS_MIN) / math.log(SENS_MAX / SENS_MIN)),
             Widget("scroll", M, 208, W - 2 * M, 100, "slider", "Vitesse du défilement",
                    lambda f: g.set_settings(scroll_speed=1 + round(f * 4)), lambda: (g.scroll_speed - 1) / 4),
         ]

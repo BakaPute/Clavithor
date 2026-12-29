@@ -540,7 +540,7 @@ class TouchGestureProcessor:
         **kwargs: Any,
     ) -> None:
         if sensitivity is not None:
-            self.sensitivity = max(0.2, min(5.0, float(sensitivity)))
+            self.sensitivity = max(0.15, min(5.0, float(sensitivity)))
         if glide is not None:
             self.glide_enabled = bool(glide)
         if friction is not None:
