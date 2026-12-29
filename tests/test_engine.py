@@ -321,6 +321,43 @@ def test_a_double_tap_survives_the_resets_the_app_does_when_the_last_finger_lift
     assert clicks(b.log) == [("click", E.BTN_LEFT)], b.log
 
 
+# --- tap and drag -----------------------------------------------------------------------------------------
+
+def buttons(log):
+    return [e for e in log if e[0] == "btn"]
+
+
+def test_tap_then_drag_holds_the_button_until_shortly_after_the_lift():
+    g, b = fresh()
+    g.touch_down(1, 500, 300, 10.0)
+    g.touch_up(1, 10.05)
+    g.reset_all()
+    t = finger_path(g, 2, 505, 300, 6, 30, 0, 10.15, 0.05)
+    assert buttons(b.log) == [("btn", E.BTN_LEFT, True)], b.log
+    g.touch_up(2, t + 0.02)
+    g.reset_all()                                    # the app does this on every full lift
+    assert buttons(b.log) == [("btn", E.BTN_LEFT, True)], "still held during the lock time"
+    time.sleep(E.DRAG_LOCK_S + 0.2)
+    assert buttons(b.log) == [("btn", E.BTN_LEFT, True), ("btn", E.BTN_LEFT, False)], b.log
+
+
+def test_a_second_tap_without_moving_is_a_double_click_not_a_drag():
+    g, b = fresh()
+    for tid, t in ((1, 10.0), (2, 10.15)):
+        g.touch_down(tid, 500, 300, t)
+        g.touch_up(tid, t + 0.05)
+        g.reset_all()
+    assert clicks(b.log) == [("click", E.BTN_LEFT)] * 2 and not buttons(b.log), b.log
+
+
+def test_a_move_long_after_a_tap_does_not_drag():
+    g, b = fresh()
+    g.touch_down(1, 500, 300, 10.0)
+    g.touch_up(1, 10.05)
+    finger_path(g, 2, 500, 300, 6, 30, 0, 11.0, 0.05)
+    assert not buttons(b.log), b.log
+
+
 def test_switching_pen_mode_forgets_a_pending_first_tap():
     g, b = fresh(stylus_mode=True)
     pen_tap(g, 100.0)

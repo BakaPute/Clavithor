@@ -451,6 +451,13 @@ class UInputBridge:
                 self.ps_fd = -1
 
 
+# Tap-and-drag, as on a laptop touchpad: a tap, then a finger landing again soon and close by and moving, holds the
+# left button. After the lift the button stays down briefly so the finger can be repositioned on the small pad.
+TAP_DRAG_GAP_S = 0.30
+TAP_DRAG_DIST_PX = 150.0
+DRAG_LOCK_S = 0.35
+
+
 class TouchGestureProcessor:
     """Interprets raw multi-touch contacts into pointer, scroll, and click actions."""
 
@@ -488,6 +495,10 @@ class TouchGestureProcessor:
         self._pen_tap_prev: tuple[float, float, float] | None = None  # (time, x, y) of the last pen tap
         self._pen_note = ""  # why the last pen tap did or did not click, for the touch summary log
         self.last_tap_time: float = 0.0
+        self.last_tap_pos: tuple[float, float] = (0.0, 0.0)
+        self.drag_armed = False   # this touch followed a tap closely: moving it starts a drag
+        self.drag_held = False    # the left button is down because of a drag
+        self.drag_release: threading.Timer | None = None
 
         # Long-press right click timer
         self.long_press_timer: threading.Timer | None = None
@@ -579,6 +590,9 @@ class TouchGestureProcessor:
     def reset_all(self) -> None:
         """Reset all active tracking state and cancel timers cleanly."""
         self._cancel_long_press()
+        if self.drag_held and self.drag_release is None:
+            self._end_drag()  # the finger was lost without a lift
+        self.drag_armed = False
         self.active_contacts.clear()
         self.max_fingers = 0
         self.is_dragging = False
@@ -605,6 +619,7 @@ class TouchGestureProcessor:
             self._expired_tids.add(tid)
             self.logger.log(DebugCode.STATUS_TOUCH_UP, f"dropped stale contact {tid} at ({c['last_x']:.0f}, {c['last_y']:.0f}): silent for {now - c['seen_t']:.1f}s")
         if stale and not self.active_contacts:
+            self._end_drag()
             self.max_fingers = 0
             self.accum_dist = 0.0
             self.vel_x = 0.0
@@ -664,6 +679,14 @@ class TouchGestureProcessor:
                 self.bridge.emit_scroll(step, 0)
             self.last_state_label = "PEN SCROLL"
 
+    def _end_drag(self) -> None:
+        if self.drag_release is not None:
+            self.drag_release.cancel()
+            self.drag_release = None
+        if self.drag_held:
+            self.drag_held = False
+            self.bridge.mouse_button(BTN_LEFT, False)
+
     def _cancel_long_press(self) -> None:
         if self.long_press_timer and self.long_press_timer.is_alive():
             self.long_press_timer.cancel()
@@ -708,6 +731,14 @@ class TouchGestureProcessor:
             self.vel_y = 0.0
             self.long_press_triggered = False
             self.pointer_active = False
+            self.drag_armed = False
+            if self.drag_held:  # back within the lock time: carry on dragging
+                if self.drag_release is not None:
+                    self.drag_release.cancel()
+                    self.drag_release = None
+            elif (self.tap_to_click and not self.stylus_mode and now - self.last_tap_time < TAP_DRAG_GAP_S
+                    and math.hypot(x - self.last_tap_pos[0], y - self.last_tap_pos[1]) < TAP_DRAG_DIST_PX):
+                self.drag_armed = True
             self.strip = self._strip_at(x, y) if self.stylus_mode else None
             self.strip_rest = 0.0
             self.strip_live = False
@@ -773,6 +804,11 @@ class TouchGestureProcessor:
                     self.last_state_label = "HOLD"
                     return
                 self.pointer_active = True
+
+            if self.drag_armed:
+                self.drag_armed = False
+                self.drag_held = True
+                self.bridge.mouse_button(BTN_LEFT, True)
 
             self.last_state_label = "MOVE"
             speed = self.sensitivity
@@ -895,6 +931,7 @@ class TouchGestureProcessor:
                     self.last_state_label = "TAP LEFT"
                     self.bridge.tap_button(BTN_LEFT)
                     self.last_tap_time = now
+                    self.last_tap_pos = self.last_coords
                 elif self.max_fingers == 2 and self.two_finger_right_click:
                     # 2-finger Tap: Crisp Right Click (non-blocking)
                     self.last_state_label = "TAP RIGHT (2-FINGER)"
@@ -903,12 +940,18 @@ class TouchGestureProcessor:
                     # 3-finger Tap: Crisp Middle Click (non-blocking)
                     self.last_state_label = "TAP MIDDLE (3-FINGER)"
                     self.bridge.tap_button(BTN_MIDDLE)
-            elif self.glide_enabled and self.max_fingers == 1 and not self.stylus_mode:
+            elif self.glide_enabled and self.max_fingers == 1 and not self.stylus_mode and not self.drag_held:
                 speed = math.hypot(self.vel_x, self.vel_y)
                 if speed > 140.0:
                     self.last_state_label = "GLIDE"
                     self.logger.log(DebugCode.STATUS_GLIDE_START, f"velocity={speed:.1f}")
                     self._start_glide(self.vel_x, self.vel_y)
+
+            self.drag_armed = False
+            if self.drag_held:
+                self.drag_release = threading.Timer(DRAG_LOCK_S, self._end_drag)
+                self.drag_release.daemon = True
+                self.drag_release.start()
 
             self.max_fingers = 0
             if not self.glide_enabled or math.hypot(self.vel_x, self.vel_y) <= 140.0:
