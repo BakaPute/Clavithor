@@ -95,6 +95,17 @@ def split_workspace(stream_size: tuple, outputs: list[tuple]) -> dict | None:
     return {"size": (width, height), "crops": crops}
 
 
+# Disposition de la Thor, si Plasma ne répond pas
+THOR_OUTPUTS = [("DSI-2", 0, 0, 1280, 720), ("DSI-1", 226, 720, 827, 720)]
+
+
+def read_outputs() -> list[tuple]:
+    try:
+        return desktop_outputs(_run(["kscreen-doctor", "-o"], env=dict(os.environ, QT_QPA_PLATFORM="wayland")))
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 class Portal:
     """Partage d'écran de Plasma (mode bureau). KDE demande l'accord sur la console la première fois."""
 
@@ -170,10 +181,9 @@ class Portal:
 
     def sources(self) -> dict:
         self.start()
-        try:
-            self.outputs = desktop_outputs(_run(["kscreen-doctor", "-o"]))
-        except (OSError, subprocess.SubprocessError):
-            self.outputs = []
+        self.outputs = read_outputs()
+        if not self.outputs and len(self.streams) == 1 and tuple(self.streams[0][1].get("size", ())) == (1280, 1440):
+            self.outputs = THOR_OUTPUTS
         if len(self.streams) == 1:
             node, props = self.streams[0]
             split = split_workspace(props.get("size", (0, 0)), self.outputs)
