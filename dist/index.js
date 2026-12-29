@@ -1,4 +1,4 @@
-const manifest = { "name": "Ratatoskr" };
+const manifest = { "name": "Clavithor" };
 const API_VERSION = 2;
 const internalAPIConnection = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!internalAPIConnection) {
@@ -152,7 +152,7 @@ function Content() {
             const res = await setEnabled(val);
             if (res) setStatus((prev) => ({ ...prev, ...res }));
         } catch (e) {
-            toaster.toast({ title: "Ratatoskr", body: "Failed to toggle: " + String(e) });
+            toaster.toast({ title: "Clavithor", body: "Failed to toggle: " + String(e) });
             refreshStatus();
         } finally {
             setInFlight(false);
@@ -165,7 +165,7 @@ function Content() {
         try {
             await setMode(newMode);
         } catch (e) {
-            toaster.toast({ title: "Ratatoskr", body: "Failed to set mode: " + String(e) });
+            toaster.toast({ title: "Clavithor", body: "Failed to set mode: " + String(e) });
             refreshStatus();
         }
     };
@@ -298,7 +298,7 @@ function Content() {
     return SP_JSX.jsxs(SP_JSX.Fragment, {
         children: [
             SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Ratatoskr: Mode & Status",
+                title: "Clavithor: Mode & Status",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
@@ -607,7 +607,7 @@ function Content() {
 
 const index = definePlugin((serverApi) => {
     return {
-        name: "Ratatoskr",
+        name: "Clavithor",
         content: SP_JSX.jsx(Content, {}),
         icon: SP_JSX.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",

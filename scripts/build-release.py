@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build Ratatoskr.zip, the Decky plugin archive the Armada Store installs.
+"""Build Clavithor.zip, the Decky plugin archive the Armada Store installs.
 
 One top-level folder, thor-input/ (the name existing installs use, so a Store install replaces a deploy.sh install
 instead of loading a second copy). It holds the plugin files plus the driver under driver/, which main.py copies into
 the user's home on first load (see _sync_driver). Files come from git (committed content, LF), not the working tree.
 
-Usage: python scripts/build-release.py [OUT.zip]      default: release/Ratatoskr.zip
+Usage: python scripts/build-release.py [OUT.zip]      default: release/Clavithor.zip
 """
 import subprocess
 import sys
@@ -30,9 +30,13 @@ def git(*args: str) -> bytes:
 
 
 def main() -> None:
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "release" / "Ratatoskr.zip"
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "release" / "Clavithor.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
-    tracked = set(git("ls-files").decode().split("\n"))
+    from_git = (ROOT / ".git").exists()  # a downloaded source archive has no .git: read the files themselves
+    if from_git:
+        tracked = set(git("ls-files").decode().split("\n"))
+    else:
+        tracked = {p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*") if p.is_file()}
     files = dict(MAP)
     for name in sorted(tracked):
         if name.startswith("bin/") and name.endswith(".py"):
@@ -42,7 +46,7 @@ def main() -> None:
         sys.exit("not tracked by git: " + ", ".join(missing))
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for src, dst in sorted(files.items(), key=lambda kv: kv[1]):
-            data = git("show", f"HEAD:{src}")
+            data = git("show", f"HEAD:{src}") if from_git else (ROOT / src).read_bytes()
             info = zipfile.ZipInfo(f"{TOP}/{dst}", date_time=(2026, 1, 1, 0, 0, 0))
             info.external_attr = (0o755 if src.endswith((".desktop",)) else 0o644) << 16
             z.writestr(info, data, zipfile.ZIP_DEFLATED)
