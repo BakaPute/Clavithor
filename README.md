@@ -42,6 +42,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 |---|---|
 | Cliquer sur l'écran du haut | directement sur sa vue (**Capturer la souris** pour rester dedans, **Souris de jeu** pour viser) |
 | Toucher l'écran du bas | clique sur sa vue |
+| Voir un seul écran, ou changer leur taille | menu **Les deux écrans**, et la barre entre les deux (double clic pour revenir) |
 | Entendre le son | **Activer le son** |
 | Envoyer du texte | colle-le, puis **Taper sur la Thor** (ou copie dans le presse-papiers en mode bureau) |
 | Envoyer un fichier | glisse-le sur la page ; il arrive dans `Téléchargements/Clavithor` |
@@ -49,7 +50,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 
 En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **choisis les deux écrans**.
 
-**Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 15 minutes sans personne. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
+**Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 5 minutes sans personne. Fermer la page arrête la capture ; **Arrêter l'IPKVM** ferme tout. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
 
 ## Installer
 
@@ -92,6 +93,8 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/install.sh 
 - **Après une mise à jour d'Armada OS**, rien à faire en principe : tout est dans les dossiers conservés. Si l'écran du bas ne répond plus, relance la ligne.
 - **N'installe pas de mise à jour « Ratatoskr »** depuis un magasin de modules : elle remplacerait Clavithor. Si c'est arrivé, relance la ligne.
 - **Pour récupérer les nouveautés de Ratatoskr** (côté dépôt), il faut les fusionner avec celles de Clavithor. Sur GitHub, ne clique **jamais** sur « Discard commits » dans « Sync fork » : cela effacerait Clavithor.
+
+Depuis la console, **sans ligne de commande** : menu rapide → Decky → Clavithor → **Mise à jour**. Pour le permettre, le module tourne avec les droits administrateur et installe ce qui se trouve sur la branche `main` de ce dépôt.
 
 ## Désinstaller
 

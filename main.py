@@ -189,6 +189,62 @@ def _save_config(data: dict) -> None:
         pass
 
 
+# --- mise à jour depuis GitHub ---
+REPO = os.environ.get("CLAVITHOR_REPO", "BakaPute/Clavithor")
+VERSION_FILE = PLUGIN_DIR / "VERSION"
+
+
+def _run(cmd: list[str], timeout: int = 120) -> str:
+    """Outils du système. Decky embarque ses propres bibliothèques, qui casseraient curl et python."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
+    return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, check=True).stdout
+
+
+def _current_version() -> str:
+    try:
+        return VERSION_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _latest_version() -> str:
+    sha = _run(["curl", "-fsSL", "-H", "Accept: application/vnd.github.sha",
+                f"https://api.github.com/repos/{REPO}/commits/main"], 30).strip()
+    if len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
+        raise ValueError("réponse de GitHub inattendue")
+    return sha
+
+
+def _update_status(latest: str, **extra) -> dict:
+    current = _current_version()
+    return {"current": current[:7] or "inconnue", "latest": latest[:7], "available": latest != current, **extra}
+
+
+def _install_version(sha: str) -> None:
+    """Télécharge cette version, la construit, la vérifie, puis remplace le module."""
+    if not os.access(PLUGIN_DIR, os.W_OK):
+        raise PermissionError("droits insuffisants : relance une fois la commande d'installation")
+    with tempfile.TemporaryDirectory() as tmp:
+        archive, source, out = Path(tmp, "src.tar.gz"), Path(tmp, "src"), Path(tmp, "out")
+        _run(["curl", "-fsSL", f"https://codeload.github.com/{REPO}/tar.gz/{sha}", "-o", str(archive)])
+        source.mkdir()
+        _run(["tar", "-xzf", str(archive), "-C", str(source), "--strip-components=1"])
+        package = Path(tmp, "Clavithor.zip")
+        _run(["/usr/bin/python3", "-B", str(source / "scripts/build-release.py"), str(package)])
+        _run(["/usr/bin/python3", "-I", "-m", "zipfile", "-e", str(package), str(out)])
+        new = out / "thor-input"
+        compile((new / "main.py").read_bytes(), "main.py", "exec")  # une version illisible n'est pas installée
+        json.loads((new / "plugin.json").read_text(encoding="utf-8"))
+        shutil.rmtree(PLUGIN_DIR / "driver", ignore_errors=True)
+        shutil.copytree(new, PLUGIN_DIR, dirs_exist_ok=True)
+    VERSION_FILE.write_text(sha + "\n", encoding="utf-8")
+
+
+def _restart_decky() -> None:
+    # différé et détaché : le redémarrage ne doit pas tuer la réponse
+    _run(["systemd-run", "--on-active=3", "systemctl", "restart", "plugin_loader.service"], 15)
+
+
 class Plugin:
     def __init__(self) -> None:
         self.logger = DebugLogger("plugin")
@@ -393,6 +449,29 @@ class Plugin:
             return {"ok": False}
 
         return await asyncio.to_thread(_set)
+
+    async def check_update(self) -> dict:
+        def _check():
+            try:
+                return _update_status(_latest_version())
+            except Exception as err:
+                return {"error": f"GitHub injoignable : {err}"[:200]}
+
+        return await asyncio.to_thread(_check)
+
+    async def apply_update(self) -> dict:
+        def _apply():
+            try:
+                sha = _latest_version()
+                _install_version(sha)
+                _restart_decky()
+                return _update_status(sha, updated=True)
+            except Exception as err:
+                detail = getattr(err, "stderr", "") or str(err)
+                self.logger.log(DebugCode.ERR_SERVICE_START, f"update: {detail}")
+                return {"error": f"Mise à jour impossible : {detail}"[:200]}
+
+        return await asyncio.to_thread(_apply)
 
     async def run_diagnostics(self) -> dict:
         return await asyncio.to_thread(run_self_diagnostics)

@@ -16,11 +16,13 @@ button{cursor:pointer}button:hover,button.on{border-color:var(--acc)}
 header{display:flex;gap:8px;padding:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 header b{margin-right:8px}#status{color:var(--sub);margin-left:auto}
 main{flex:1;display:flex;min-height:0;min-width:0}
-#screens{flex:1;display:flex;flex-direction:column;gap:8px;padding:8px;min-width:0;min-height:0}
+#screens{flex:1;display:flex;flex-direction:column;gap:2px;padding:8px;min-width:0;min-height:0}
 #screens video{background:#000;width:100%;min-width:0;min-height:0;object-fit:contain;outline:1px solid var(--line);touch-action:none;cursor:crosshair}
-#top{flex:16 1 0}#bottom{flex:9 1 0}
+#top{flex:var(--a,.64) 1 0}#bottom{flex:var(--b,.36) 1 0}
+#split{flex:none;height:10px;border-radius:5px;background:var(--line);cursor:row-resize;touch-action:none}
+#split:hover{background:var(--acc)}
+#screens.side #split{height:auto;width:10px;cursor:col-resize}
 #screens.side{flex-direction:row}
-#screens.side #top{flex:178 1 0}#screens.side #bottom{flex:115 1 0}
 #screens.side video{height:100%}
 #cursor{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;border:2px solid #000;box-shadow:0 0 0 1px #fff;pointer-events:none;z-index:9}
 body{overflow:hidden}
@@ -44,6 +46,7 @@ textarea{width:100%;height:110px;resize:vertical}
     <button id="capture">Capturer la souris</button>
     <label title="Pour viser dans un jeu : le curseur n'est alors pas dessiné ici"><input type="checkbox" id="relative"> Souris de jeu</label>
     <button id="sound">Activer le son</button>
+    <select id="view"><option value="both">Les deux écrans</option><option value="top">Écran du haut seul</option><option value="bottom">Écran du bas seul</option></select>
     <button id="layout">Écrans côte à côte</button>
     <button id="full">Plein écran</button>
     <select id="codec"><option value="h264">Vidéo : matérielle</option><option value="vp8">Vidéo : compatible</option></select>
@@ -53,11 +56,13 @@ textarea{width:100%;height:110px;resize:vertical}
     <button data-combo="2" title="Menu rapide (Ctrl+2)">Menu rapide</button>
     <button data-combo="tab">Alt+Tab</button>
     <button data-combo="meta">Win</button>
+    <button id="quit" title="Ferme le contrôle à distance sur la Thor">Arrêter l'IPKVM</button>
     <span id="status">Connexion…</span><pre id="report" hidden style="width:100%;margin:0;user-select:text"></pre><span id="stats" style="color:var(--sub);width:100%;font-size:12px"></span>
   </header>
   <main>
     <div id="screens">
       <video id="top" autoplay playsinline muted></video>
+      <div id="split" title="Glisse pour changer la taille des écrans"></div>
       <video id="bottom" autoplay playsinline muted></video>
       <audio id="audio" autoplay></audio>
       <div id="cursor" hidden></div>
@@ -102,7 +107,7 @@ async function connect() {
   if (pc) pc.close();
   status("Connexion…");
   const peer = pc = new RTCPeerConnection();
-  const offer = await api("/api/offer", {codec: $("codec").value});
+  const offer = await api("/api/offer", {codec: $("codec").value, view: $("view").value});
   if (peer !== pc) return;
   desktop = offer.desktop;
   direct = offer.direct;
@@ -118,7 +123,7 @@ async function connect() {
     $(name).srcObject = new MediaStream([e.track]);
     if (e.receiver.jitterBufferTarget !== undefined) e.receiver.jitterBufferTarget = 0;
   };
-  $("bottom").hidden = !videos.includes("bottom");
+  applyView(videos);
   peer.ondatachannel = e => {
     channel = e.channel;
     channel.onopen = () => status(desktop ? "Connecté · mode bureau" : "Connecté · mode jeu");
@@ -271,7 +276,59 @@ $("sound").onclick = () => {
   $("sound").classList.toggle("on", on); $("sound").textContent = on ? "Couper le son" : "Activer le son";
 };
 $("audio").muted = true;
-$("layout").onclick = () => { $("screens").classList.toggle("side"); drawCursor(); };
+/* Disposition, retenue par ce navigateur */
+const memory = {get: k => { try { return localStorage.getItem("kvm." + k); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem("kvm." + k, v); } catch {} }};
+let shown = ["top", "bottom"];
+function applyView(videos) {
+  shown = videos || shown;
+  const view = $("view").value;
+  for (const name of ["top", "bottom"]) $(name).hidden = !shown.includes(name) || (view !== "both" && view !== name);
+  $("split").hidden = $("top").hidden || $("bottom").hidden;
+  drawCursor();
+}
+function setShare(a) {
+  a = Math.min(0.9, Math.max(0.1, a));
+  $("screens").style.setProperty("--a", a); $("screens").style.setProperty("--b", 1 - a);
+  memory.set("share", a); drawCursor();
+}
+function setSide(on) {
+  $("screens").classList.toggle("side", on); $("layout").classList.toggle("on", on);
+  memory.set("side", on ? "1" : "0"); drawCursor();
+}
+$("view").value = memory.get("view") || "both";
+$("view").onchange = () => { memory.set("view", $("view").value); $("view").blur(); applyView(); connect().catch(fail); };
+$("layout").onclick = () => setSide(!$("screens").classList.contains("side"));
+if (memory.get("side") === "1") setSide(true);
+if (memory.get("share")) setShare(+memory.get("share"));
+const split = $("split");
+split.addEventListener("pointerdown", e => { e.preventDefault(); split.setPointerCapture(e.pointerId); });
+split.addEventListener("pointermove", e => {
+  if (!split.hasPointerCapture(e.pointerId)) return;
+  const r = $("screens").getBoundingClientRect(), side = $("screens").classList.contains("side");
+  setShare(side ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height);
+});
+split.addEventListener("dblclick", () => setShare(0.64));
+$("quit").onclick = async () => {
+  if (!confirm("Arrêter le contrôle à distance ? Il faudra le réactiver sur la Thor.")) return;
+  await api("/api/quit", {}).catch(() => {});
+  clearTimeout(retry); if (pc) { pc.close(); pc = null; }
+  status("IPKVM arrêté");
+};
+const bye = () => pc && pc.connectionState === "connected" &&  /* pas une page remplacée par une autre */
+  fetch("/api/bye", {method: "POST", keepalive: true, headers: {"X-KVM": "1"}, body: "{}"});
+addEventListener("pagehide", bye);
+/* onglet caché depuis une minute, son coupé : la Thor arrête de filmer */
+let away = 0, paused = false;
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(away);
+  if (document.hidden) away = setTimeout(() => {
+    if (!pc || !document.querySelector("audio").muted) return;
+    bye(); pc.close(); pc = null; paused = true; clearTimeout(retry); status("En pause");
+  }, 60000);
+  else if (paused) { paused = false; connect().catch(fail); }
+});
+addEventListener("pageshow", e => e.persisted && connect().catch(fail));
 addEventListener("resize", drawCursor);
 $("full").onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();

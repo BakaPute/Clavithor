@@ -302,15 +302,16 @@ def isolate(description: str, names: list[str]) -> tuple[str, str]:
     """
     web = "webrtcbin name=web bundle-policy=max-bundle latency=0"
     capture, audio = description.replace(web, "").rsplit("  ", 1)
-    feeds = []
+    feeds, done = [], 0
     for name in names:
         if name == "audio":
             continue
-        start = capture.index("application/x-rtp,", 0 if name == "top" else capture.index("name=out_top"))
+        start = capture.index("application/x-rtp,", done)
         end = capture.index(" ! web.", start)
         caps = capture[start:end]
         capture = (capture[:end] + f" ! appsink name=out_{name} emit-signals=true sync=false async=false max-buffers=600"
                    + capture[end + len(" ! web."):])
+        done = capture.index(f"name=out_{name}")
         feeds.append(f'appsrc name=in_{name} is-live=true format=time caps="{caps}" ! web.')
     return capture, "  ".join([web, *feeds, audio])
 

@@ -37,6 +37,8 @@ class DebugCode(IntEnum):
     ERR_SOCKET_CONNECT = 302    # Cannot connect to running daemon
     ERR_SOCKET_PROTOCOL = 303   # Bad JSON or unrecognized action
     ERR_SOCKET_TIMEOUT = 304    # Timeout waiting for response
+    ERR_SERVICE_START = 305     # systemctl start failed, or the plugin could not install or update
+    ERR_SERVICE_STOP = 306      # systemctl stop failed
 
     # 4xx: Display / Window Subsystem (Gamescope secondary display :2)
     DISPLAY_OK = 400

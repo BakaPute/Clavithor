@@ -28,6 +28,11 @@ def top_socket(runtime: str) -> str | None:
     return found[0] if found else None
 
 
+def surface_size(window: tuple, screen: tuple) -> tuple:
+    """La fenêtre sous la souris si c'est un jeu ou l'interface ; une bulle ou un menu ne comptent pas."""
+    return window if window[0] >= screen[0] * 0.6 and window[1] >= screen[1] * 0.6 else screen
+
+
 class SurfaceSize:
     """La taille de la fenêtre sous la souris (un jeu en 720p n'a pas les coordonnées de l'interface Steam)."""
 
@@ -83,7 +88,11 @@ class SurfaceSize:
         x, y, w, h, border, depth = C.c_int(), C.c_int(), C.c_uint(), C.c_uint(), C.c_uint(), C.c_uint()
         ok = self.x.XGetGeometry(display, window, C.byref(root), C.byref(x), C.byref(y), C.byref(w), C.byref(h),
                                  C.byref(border), C.byref(depth))
-        return (w.value, h.value) if ok and w.value >= 320 and h.value >= 200 else DEFAULT_SIZE
+        screen_w, screen_h = C.c_uint(), C.c_uint()
+        self.x.XGetGeometry(display, self.x.XDefaultRootWindow(display), C.byref(root), C.byref(x), C.byref(y),
+                            C.byref(screen_w), C.byref(screen_h), C.byref(border), C.byref(depth))
+        screen = (screen_w.value, screen_h.value) if screen_w.value else DEFAULT_SIZE
+        return surface_size((w.value, h.value) if ok else (0, 0), screen)
 
 
 class Warp:

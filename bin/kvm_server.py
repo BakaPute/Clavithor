@@ -30,8 +30,9 @@ from kvm_page import PAGE
 
 PORT = int(os.environ.get("CLAVITHOR_KVM_PORT", "8443"))
 STATE_DIR = os.path.expanduser("~/.config/thor-input/kvm")
-IDLE_OFF_S = 15 * 60          # personne de connecté : le serveur s'éteint
+IDLE_OFF_S = 5 * 60           # personne de connecté : le serveur s'éteint
 SESSION_IDLE_S = 60 * 60
+SILENT_OFF_S = 90             # page disparue sans prévenir : la capture s'arrête
 MAX_UPLOAD = 4 * 1024 ** 3
 MAX_JSON = 200_000
 
@@ -156,6 +157,14 @@ def free_path(folder: str, name: str) -> str:
     return path
 
 
+def only(found: dict, view: str) -> dict:
+    """Ne capturer que l'écran regardé. L'image unique de KDE se découpe à partir de celle du haut : on garde tout."""
+    other = {"top": "bottom", "bottom": "top"}.get(view)
+    if other and "workspace" not in found and view in found:
+        return {k: v for k, v in found.items() if k != other}
+    return found
+
+
 class State:
     def __init__(self) -> None:
         self.auth = Auth()
@@ -168,6 +177,9 @@ class State:
         self.error = ""
         self.last_active = time.monotonic()
         self.lock = threading.Lock()
+        self.heard = time.monotonic()  # dernier signe de la page
+        self.quit = threading.Event()
+        self.asked_to_quit = False
         self._last_line = ""
 
     def emit(self) -> None:
@@ -202,12 +214,13 @@ class State:
             time.sleep(0.5)
             return kvm_media.bench(lambda: kvm_media.sources(self.portal), motion)
 
-    def open_session(self, codec: str) -> tuple[str, list]:
+    def open_session(self, codec: str, view: str = "both") -> tuple[str, list]:
         with self.lock:
             if self.session:
                 self.session.close()
             inp = self.input_ready()
-            found = kvm_media.sources(self.portal)
+            found = only(kvm_media.sources(self.portal), view)
+            self.heard = time.monotonic()
             if not self.portal and not inp.warp:
                 try:
                     inp.warp = kvm_gamescope.Warp()
@@ -268,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
     def signed_in(self) -> bool:
         cookie = re.search(r"(?:^|;\s*)kvm=([\w-]+)", self.headers.get("Cookie", ""))
         if cookie and self.state.auth.check(cookie[1], time.monotonic()):
-            self.state.last_active = time.monotonic()
+            self.state.last_active = self.state.heard = time.monotonic()
             return True
         self.reply(401, {"error": "Code demandé"})
         return False
@@ -345,11 +358,19 @@ class Handler(BaseHTTPRequestHandler):
             data = self.body()
             if url.path == "/api/offer":
                 codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
-                sdp, tracks = self.state.open_session(codec)
+                sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")))
                 self.state.error = ""
                 self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
                                  "direct": bool(self.state.portal or self.state.input.warp),
                                  "best": self.state.codec})
+            elif url.path == "/api/bye":  # page fermée
+                if self.state.session:
+                    self.state.session.close()
+                self.reply(200, {"ok": True})
+            elif url.path == "/api/quit":
+                self.reply(200, {"ok": True})
+                self.state.asked_to_quit = True
+                self.state.quit.set()
             elif url.path == "/api/bench":
                 self.reply(200, {"lines": self.state.bench()})
             elif url.path == "/api/answer" and self.state.session:
@@ -431,16 +452,23 @@ def main() -> None:
     stop = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
     state.auth.save(kvm_control.FLAG)
+    state.quit = stop
     while not stop.wait(1.0):
         state.emit()
+        if state.session and not state.session.closed and time.monotonic() - state.heard > SILENT_OFF_S:
+            state.session.close()
         if state.session and state.session.connected:
             state.last_active = time.monotonic()
         if state.auth.burned or time.monotonic() - state.last_active > IDLE_OFF_S:
             if os.path.exists(kvm_control.FLAG):
                 os.remove(kvm_control.FLAG)
             print(json.dumps({"fatal": "Arrêt : trop de codes faux" if state.auth.burned
-                              else "Arrêt automatique : personne depuis 15 min"}), flush=True)
+                              else "Arrêt automatique : personne depuis 5 min"}), flush=True)
             break
+    if state.asked_to_quit:
+        if os.path.exists(kvm_control.FLAG):
+            os.remove(kvm_control.FLAG)
+        print(json.dumps({"fatal": "Arrêté depuis la page web"}), flush=True)
     if state.session:
         state.session.close()
     if state.input:

@@ -83,3 +83,21 @@ def test_the_code_and_session_survive_a_mode_switch(tmp_path):
     second = kvm_server.Auth()
     second.restore(str(path))
     assert second.code == first.code and second.check(token, kvm_server.time.monotonic())
+
+
+def test_small_window_under_the_pointer_is_not_the_screen():
+    import kvm_gamescope
+    assert kvm_gamescope.surface_size((500, 400), (1920, 1080)) == (1920, 1080)
+    assert kvm_gamescope.surface_size((1280, 720), (1920, 1080)) == (1280, 720)
+    assert kvm_gamescope.surface_size((0, 0), (1280, 800)) == (1280, 800)
+
+
+def test_only_the_watched_screen_is_captured():
+    import kvm_server
+    both = {"top": 1, "bottom": 2, "audio": "a"}
+    assert kvm_server.only(both, "top") == {"top": 1, "audio": "a"}
+    assert kvm_server.only(both, "bottom") == {"bottom": 2, "audio": "a"}
+    assert kvm_server.only(both, "both") == both
+    assert kvm_server.only({"top": 1, "audio": "a"}, "bottom") == {"top": 1, "audio": "a"}  # pas de bas : rien à retirer
+    split = {**both, "workspace": (1280, 1440)}
+    assert kvm_server.only(split, "bottom") == split  # l'image unique se découpe à partir du haut

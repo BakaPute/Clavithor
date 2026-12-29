@@ -21,6 +21,10 @@ main() {
     echo "==> Installation du module (ton mot de passe peut etre demande)"
     sudo rm -rf "$plugins/thor-input/driver"
     sudo python3 -I -m zipfile -e "$tmp/Clavithor.zip" "$plugins/"
+    # version installée, pour le bouton de mise à jour du module
+    if sha="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/$branch" 2>/dev/null)"; then
+        echo "$sha" | sudo tee "$plugins/thor-input/VERSION" >/dev/null
+    fi
 
     echo "==> Clavier francais"
     mkdir -p "$HOME/.config/environment.d"

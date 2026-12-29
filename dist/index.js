@@ -23,6 +23,8 @@ const toggleMute = () => call("toggle_mute");
 const setBrightness = (target, percent) => call("set_brightness", target, percent);
 const setPenMode = (mode) => call("set_pen_mode", mode);
 const runDiagnostics = () => call("run_diagnostics");
+const checkUpdate = () => call("check_update");
+const applyUpdate = () => call("apply_update");
 
 // --- panel logic (pure functions, tested by tests/test_panel_logic.cjs) ---
 const HOLD_MS = 3000;
@@ -85,6 +87,44 @@ function makeThrottle(setTimer, gapMs) {
     return throttled;
 }
 // --- end panel logic ---
+
+function UpdateSection() {
+    const [info, setInfo] = SP_REACT.useState(null);
+    const [busy, setBusy] = SP_REACT.useState("");
+    const run = async (label, action) => {
+        setBusy(label);
+        try {
+            const res = await action();
+            setInfo(res);
+            if (res && res.error) toaster.toast({ title: "Clavithor", body: res.error });
+        } catch (e) {
+            toaster.toast({ title: "Clavithor", body: "Mise à jour impossible : " + String(e) });
+        } finally {
+            setBusy("");
+        }
+    };
+    SP_REACT.useEffect(() => { run("check", checkUpdate); }, []);
+    const text = !info ? "Vérification…"
+        : info.error ? info.error
+        : info.updated ? "Installée. Decky redémarre…"
+        : info.available ? `Nouvelle version ${info.latest} (installée : ${info.current})`
+        : `À jour (${info.current})`;
+    return SP_JSX.jsxs(DFL.PanelSection, {
+        title: "Mise à jour",
+        children: [
+            SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Clavithor", description: text }) }),
+            SP_JSX.jsx(DFL.PanelSectionRow, {
+                children: SP_JSX.jsx(DFL.ButtonItem, {
+                    layout: "below",
+                    disabled: busy !== "",
+                    onClick: () => (info && info.available) ? run("apply", applyUpdate) : run("check", checkUpdate),
+                    children: busy === "apply" ? "Installation…" : busy === "check" ? "Vérification…"
+                        : (info && info.available) ? "Mettre à jour" : "Rechercher une mise à jour"
+                })
+            })
+        ]
+    });
+}
 
 function Content() {
     const [status, setStatus] = SP_REACT.useState({
@@ -152,7 +192,7 @@ function Content() {
             const res = await setEnabled(val);
             if (res) setStatus((prev) => ({ ...prev, ...res }));
         } catch (e) {
-            toaster.toast({ title: "Clavithor", body: "Failed to toggle: " + String(e) });
+            toaster.toast({ title: "Clavithor", body: "Activation impossible : " + String(e) });
             refreshStatus();
         } finally {
             setInFlight(false);
@@ -165,7 +205,7 @@ function Content() {
         try {
             await setMode(newMode);
         } catch (e) {
-            toaster.toast({ title: "Clavithor", body: "Failed to set mode: " + String(e) });
+            toaster.toast({ title: "Clavithor", body: "Changement de mode impossible : " + String(e) });
             refreshStatus();
         }
     };
@@ -267,17 +307,17 @@ function Content() {
             const rep = await runDiagnostics();
             if (rep && rep.all_passed) {
                 toaster.toast({
-                    title: "Diagnostics: PASSED [DBG-000]",
-                    body: "uinput, touchscreen digitizer, and secondary display all healthy."
+                    title: "Diagnostic : tout va bien",
+                    body: "Saisie virtuelle, écran tactile et écran du bas fonctionnent."
                 });
             } else {
                 toaster.toast({
-                    title: "Diagnostics: WARNING",
+                    title: "Diagnostic : à vérifier",
                     body: JSON.stringify(rep?.checks || {})
                 });
             }
         } catch (e) {
-            toaster.toast({ title: "Diagnostics Error", body: String(e) });
+            toaster.toast({ title: "Erreur de diagnostic", body: String(e) });
         } finally {
             setDiagRunning(false);
             refreshStatus();
@@ -285,11 +325,11 @@ function Content() {
     };
 
     const modeOptions = [
-        { data: "trackpad", label: "Trackpad" },
-        { data: "split", label: "Split (Mouse + Keyboard)" },
-        { data: "keyboard", label: "Keyboard" },
-        { data: "settings", label: "Quick Settings & Controls" },
-        { data: "ps", label: "PS Touchpad (Chiaki-NG)" }
+        { data: "trackpad", label: "Pavé tactile" },
+        { data: "split", label: "Mixte (pavé + clavier)" },
+        { data: "keyboard", label: "Clavier" },
+        { data: "settings", label: "Accès rapide" },
+        { data: "ps", label: "Pavé PS (Chiaki-NG)" }
     ];
 
     const telem = status.telemetry || {};
@@ -298,12 +338,12 @@ function Content() {
     return SP_JSX.jsxs(SP_JSX.Fragment, {
         children: [
             SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Clavithor: Mode & Status",
+                title: "Clavithor : mode et état",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Enable Bottom Screen",
-                            description: "Turns bottom AMOLED screen into virtual trackpad & keyboard",
+                            label: "Activer l'écran du bas",
+                            description: "Fait de l'écran du bas un pavé tactile et un clavier",
                             checked: status.enabled,
                             disabled: loading || inFlight,
                             onChange: handleToggleEnabled
@@ -311,17 +351,17 @@ function Content() {
                     }),
                     status.enabled && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Haptic feedback",
+                            label: "Vibrations",
                             description: status.haptics_available
-                                ? "A short buzz for every tap click, key, on-screen button and PS button"
-                                : "A short buzz for every tap click, key and button (the haptics motor was not found)",
+                                ? "Une courte vibration à chaque clic, touche et bouton"
+                                : "Une courte vibration à chaque clic et touche (moteur de vibration introuvable)",
                             checked: status.haptics ?? true,
                             onChange: (val) => updateSetting("haptics", val)
                         })
                     }),
                     status.enabled && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.Field, {
-                            label: "Input Mode",
+                            label: "Mode de saisie",
                             childrenLayout: "below",
                             childrenContainerWidth: "max",
                             children: SP_JSX.jsx(DFL.Dropdown, {
@@ -334,11 +374,11 @@ function Content() {
                 ]
             }),
             status.enabled && SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Quick Hardware Controls",
+                title: "Volume et luminosité",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Master Volume: ${hw.vol_pct ?? 40}%` + (hw.vol_muted ? " [MUTED]" : ""),
+                            label: `Volume : ${hw.vol_pct ?? 40} %` + (hw.vol_muted ? " [COUPÉ]" : ""),
                             value: hw.vol_pct ?? 40,
                             min: 0,
                             max: 100,
@@ -349,14 +389,14 @@ function Content() {
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Mute Audio",
+                            label: "Couper le son",
                             checked: hw.vol_muted ?? false,
                             onChange: handleMuteToggle
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Top Screen Brightness: ${hw.top_bright_pct ?? 100}%`,
+                            label: `Luminosité du haut : ${hw.top_bright_pct ?? 100} %`,
                             value: hw.top_bright_pct ?? 100,
                             min: 1,
                             max: 100,
@@ -367,7 +407,7 @@ function Content() {
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Bottom AMOLED Brightness: ${hw.bot_bright_pct ?? 100}%`,
+                            label: `Luminosité du bas : ${hw.bot_bright_pct ?? 100} %`,
                             value: hw.bot_bright_pct ?? 100,
                             min: 1,
                             max: 100,
@@ -379,31 +419,31 @@ function Content() {
                 ]
             }),
             status.enabled && status.mode !== "keyboard" && status.mode !== "settings" && SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Trackpad & Pointer Dynamics",
+                title: "Pavé tactile et pointeur",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Pointer Sensitivity: ${status.sensitivity}x`,
+                            label: `Vitesse du pointeur : ${status.sensitivity}x`,
                             value: status.sensitivity,
-                            min: 0.5,
-                            max: 3.5,
-                            step: 0.1,
+                            min: 0.15,
+                            max: 1.6,
+                            step: 0.05,
                             showValue: true,
-                            onChange: (val) => updateSetting("sensitivity", Math.round(val * 10) / 10)
+                            onChange: (val) => updateSetting("sensitivity", Math.round(val * 100) / 100)
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Momentum Glide (Ball Mode)",
-                            description: "Cursor coasts smoothly when flicked across the glass",
+                            label: "Inertie du curseur",
+                            description: "Le curseur continue sur sa lancée après un geste vif",
                             checked: status.glide,
                             onChange: (val) => updateSetting("glide", val)
                         })
                     }),
                     status.glide && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Glide Friction: ${status.friction ?? 5}/10 ` + (status.friction <= 3 ? "(Slick)" : status.friction >= 8 ? "(Heavy Drag)" : "(Balanced)"),
-                            description: "Adjust deceleration rate when flicking the cursor",
+                            label: `Freinage : ${status.friction ?? 5}/10 ` + (status.friction <= 3 ? "(glissant)" : status.friction >= 8 ? "(freiné)" : "(équilibré)"),
+                            description: "Vitesse à laquelle le curseur s'arrête après un geste vif",
                             value: status.friction ?? 5,
                             min: 1,
                             max: 10,
@@ -414,8 +454,8 @@ function Content() {
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Scroll Speed: ${status.scroll_speed ?? 3}/5`,
-                            description: "Precision vs fast scrolling velocity",
+                            label: `Vitesse de défilement : ${status.scroll_speed ?? 3}/5`,
+                            description: "De précis à rapide",
                             value: status.scroll_speed ?? 3,
                             min: 1,
                             max: 5,
@@ -427,27 +467,27 @@ function Content() {
                 ]
             }),
             status.enabled && status.mode !== "keyboard" && status.mode !== "settings" && SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Gestures & Clicks",
+                title: "Gestes et clics",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Tap to Click",
-                            description: "1-finger tap performs primary left click",
+                            label: "Toucher pour cliquer",
+                            description: "Un doigt : clic gauche",
                             checked: status.tap_to_click ?? true,
                             onChange: (val) => updateSetting("tap_to_click", val)
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Long-Press for Right Click",
-                            description: "Hold 1 finger still to trigger secondary right click",
+                            label: "Appui long pour le clic droit",
+                            description: "Garder un doigt immobile fait un clic droit",
                             checked: status.long_press_right_click ?? false,
                             onChange: (val) => updateSetting("long_press_right_click", val)
                         })
                     }),
                     (status.long_press_right_click ?? false) && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Long-Press Delay: ${status.long_press_delay_ms ?? 450} ms`,
+                            label: `Durée de l'appui long : ${status.long_press_delay_ms ?? 450} ms`,
                             value: status.long_press_delay_ms ?? 450,
                             min: 250,
                             max: 900,
@@ -458,24 +498,24 @@ function Content() {
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Two-Finger Right Click Tap",
-                            description: "2-finger tap emits right click",
+                            label: "Clic droit à deux doigts",
+                            description: "Toucher à deux doigts : clic droit",
                             checked: status.two_finger_right_click ?? true,
                             onChange: (val) => updateSetting("two_finger_right_click", val)
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Three-Finger Middle Click Tap",
-                            description: "3-finger tap emits middle click",
+                            label: "Clic central à trois doigts",
+                            description: "Toucher à trois doigts : clic central",
                             checked: status.three_finger_middle_click ?? false,
                             onChange: (val) => updateSetting("three_finger_middle_click", val)
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Three-Finger Navigation Swipes",
-                            description: "Up = Super/Steam, Down = Escape, Left/Right = Alt+Tab",
+                            label: "Balayages à trois doigts",
+                            description: "Haut : Super/Steam, bas : Échap, côtés : Alt+Tab",
                             checked: status.three_finger_swipe_enabled ?? false,
                             onChange: (val) => updateSetting("three_finger_swipe_enabled", val)
                         })
@@ -483,30 +523,30 @@ function Content() {
                 ]
             }),
             SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Screens",
+                title: "Écrans",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Dim bottom screen with the top",
-                            description: "Dims the bottom screen after Steam's idle-dim delay (Steam > Settings > Display) and restores it on any input",
+                            label: "Assombrir le bas avec le haut",
+                            description: "Assombrit l'écran du bas après le délai de Steam (Paramètres > Affichage), rétabli à la première action",
                             checked: status.mirror_dim ?? false,
                             onChange: (val) => updateSetting("mirror_dim", val)
                         })
                     }),
                     (status.gleipnir_available || status.gleipnir_ribbon) && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Show Gleipnir in the status ribbon",
-                            description: "The battery item shows the 80 % cap (held, charging toward it, or off), and Quick Controls gets a Gleipnir status line. Read-only.",
+                            label: "Afficher Gleipnir dans le bandeau",
+                            description: "La batterie indique la limite de charge à 80 %, et l'accès rapide affiche l'état de Gleipnir. Lecture seule.",
                             checked: status.gleipnir_ribbon ?? false,
                             onChange: (val) => updateSetting("gleipnir_ribbon", val)
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "PS touchpad while Chiaki-NG has focus",
+                            label: "Pavé PS quand Chiaki-NG est au premier plan",
                             description: status.ps_focused
-                                ? "Chiaki-NG has focus: the bottom screen is the PS5 touchpad (tap to click, hold to keep it pressed) with Create, PS, Options and Mic"
-                                : "Switches the bottom screen to the PS5 touchpad and PS buttons while Chiaki-NG streams, and back afterwards",
+                                ? "Chiaki-NG est au premier plan : l'écran du bas est le pavé PS5, avec les boutons Create, PS, Options et Micro"
+                                : "Passe l'écran du bas en pavé PS5 pendant que Chiaki-NG diffuse, puis revient",
                             checked: status.ps_mode_auto ?? true,
                             onChange: (val) => updateSetting("ps_mode_auto", val)
                         })
@@ -514,11 +554,11 @@ function Content() {
                 ]
             }),
             status.enabled && SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Keyboard",
+                title: "Clavier",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Key Repeat Delay: ${status.keyboard_repeat_delay_ms ?? 350} ms`,
+                            label: `Délai avant répétition : ${status.keyboard_repeat_delay_ms ?? 350} ms`,
                             value: status.keyboard_repeat_delay_ms ?? 350,
                             min: 150,
                             max: 800,
@@ -529,7 +569,7 @@ function Content() {
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Key Repeat Interval: ${status.keyboard_repeat_interval_ms ?? 60} ms`,
+                            label: `Intervalle de répétition : ${status.keyboard_repeat_interval_ms ?? 60} ms`,
                             value: status.keyboard_repeat_interval_ms ?? 60,
                             min: 20,
                             max: 200,
@@ -540,7 +580,7 @@ function Content() {
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.SliderField, {
-                            label: `Caps Lock Double-Tap: ${status.keyboard_caps_window_ms ?? 350} ms`,
+                            label: `Double appui pour Verr. Maj : ${status.keyboard_caps_window_ms ?? 350} ms`,
                             value: status.keyboard_caps_window_ms ?? 350,
                             min: 150,
                             max: 800,
@@ -552,43 +592,44 @@ function Content() {
                 ]
             }),
             status.enabled && SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Pen",
+                title: "Stylet",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Pen mode",
-                            description: "For a stylus: one touch moves the pointer, double-tap clicks, hold right-clicks, the edge strips scroll. Gestures are off.",
+                            label: "Mode stylet",
+                            description: "Pour un stylet : toucher déplace, double toucher clique, maintenir fait un clic droit, les bords font défiler. Gestes désactivés.",
                             checked: (status.pen_mode ?? "off") !== "off",
                             onChange: (val) => handlePenMode(val ? ((status.pen_mode ?? "off") === "pen_plus" ? "pen_plus" : "pen") : "off")
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Pen +",
+                            label: "Stylet +",
                             description: (status.pen_mode ?? "off") === "pen_plus"
                                 ? (status.cursor_stay_visible_active
-                                    ? "On: Game Mode no longer hides the pointer, so no nudges are needed."
-                                    : "On, but the running Game Mode still has the old setting. Reboot or restart Game Mode to apply; until then Pen's nudges stay on.")
-                                : "Also keeps Game Mode's pointer visible so scrolling needs no nudges. Takes effect the next time Game Mode starts.",
+                                    ? "Activé : le mode jeu ne cache plus le pointeur."
+                                    : "Activé, mais il faut redémarrer le mode jeu pour l'appliquer.")
+                                : "Garde aussi le pointeur visible en mode jeu. Prend effet au prochain démarrage du mode jeu.",
                             checked: (status.pen_mode ?? "off") === "pen_plus",
                             onChange: (val) => handlePenMode(val ? "pen_plus" : ((status.pen_mode ?? "off") === "off" ? "off" : "pen"))
                         })
                     })
                 ]
             }),
+            SP_JSX.jsx(UpdateSection, {}),
             SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Diagnostics & Telemetry",
+                title: "Diagnostic et mesures",
                 children: [
                     status.enabled && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.Field, {
-                            label: "System Health Monitor",
-                            description: `Bat: ${hw.bat_cap ?? 0}% (${hw.bat_watts ?? 0}W) | CPU: ${hw.cpu_load ?? 0}% (${hw.cpu_temp ?? 0}°C) | GPU: ${hw.gpu_mhz ?? 0}M (${hw.gpu_temp ?? 0}°C) | RAM: ${hw.ram_used_gb ?? 0}/${hw.ram_total_gb ?? 0}G`
+                            label: "État du système",
+                            description: `Batterie : ${hw.bat_cap ?? 0}% (${hw.bat_watts ?? 0}W) | CPU: ${hw.cpu_load ?? 0}% (${hw.cpu_temp ?? 0}°C) | GPU: ${hw.gpu_mhz ?? 0}M (${hw.gpu_temp ?? 0}°C) | RAM: ${hw.ram_used_gb ?? 0}/${hw.ram_total_gb ?? 0}G`
                         })
                     }),
                     status.enabled && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.Field, {
-                            label: "Input Telemetry Stats",
-                            description: `Moves: ${telem.mouse_moves || 0} | Scrolls: ${telem.scrolls || 0} | Clicks: ${(telem.clicks_left || 0) + (telem.clicks_right || 0)} | Keys: ${telem.keystrokes || 0}`
+                            label: "Statistiques de saisie",
+                            description: `Mouvements : ${telem.mouse_moves || 0} | Défilements : ${telem.scrolls || 0} | Clics : ${(telem.clicks_left || 0) + (telem.clicks_right || 0)} | Touches : ${telem.keystrokes || 0}`
                         })
                     }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
@@ -596,7 +637,7 @@ function Content() {
                             layout: "below",
                             disabled: diagRunning,
                             onClick: handleRunDiagnostics,
-                            children: diagRunning ? "Testing..." : "Run Self-Test Diagnostics"
+                            children: diagRunning ? "Test en cours…" : "Lancer le diagnostic"
                         })
                     })
                 ]

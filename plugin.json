@@ -1,6 +1,6 @@
 {
   "name": "Clavithor",
   "author": "Ven",
-  "flags": [],
+  "flags": ["_root"],
   "api_version": 1
 }
