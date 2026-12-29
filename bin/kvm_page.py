@@ -47,11 +47,12 @@ textarea{width:100%;height:110px;resize:vertical}
     <button id="full">Plein écran</button>
     <select id="codec"><option value="h264">Vidéo : matérielle</option><option value="vp8">Vidéo : compatible</option></select>
     <button id="again">Reconnecter</button>
+    <button id="bench" title="Essaie plusieurs réglages de capture (30 s)">Mesurer</button>
     <button data-combo="1" title="Menu Steam (Ctrl+1)">Menu Steam</button>
     <button data-combo="2" title="Menu rapide (Ctrl+2)">Menu rapide</button>
     <button data-combo="tab">Alt+Tab</button>
     <button data-combo="meta">Win</button>
-    <span id="status">Connexion…</span><span id="stats" style="color:var(--sub);width:100%;font-size:12px"></span>
+    <span id="status">Connexion…</span><pre id="report" hidden style="width:100%;margin:0;user-select:text"></pre><span id="stats" style="color:var(--sub);width:100%;font-size:12px"></span>
   </header>
   <main>
     <div id="screens">
@@ -275,6 +276,15 @@ $("full").onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();
   await $("app").requestFullscreen();
   if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});  /* Alt+Tab, Échap… */
+};
+$("bench").onclick = async () => {
+  status("Mesure en cours, 30 s : ne touche à rien");
+  if (pc) { pc.close(); pc = null; }
+  try {
+    const r = await api("/api/bench", {});
+    $("report").textContent = r.lines.join("\n"); $("report").hidden = false;
+  } catch (e) { fail(e); }
+  connect().catch(fail);
 };
 $("again").onclick = () => connect().catch(fail);
 $("codec").onchange = () => connect().catch(fail);

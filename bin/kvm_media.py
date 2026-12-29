@@ -263,9 +263,9 @@ def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
             continue
         width, height, bitrate = OUTPUT[name]
         read = src.get("desc") or ("pipewiresrc " + (f"fd={src['fd']} " if "fd" in src else "")
-                                   + f"path={src.get('path')} do-timestamp=true keepalive-time=100"
-                                   # bureau : KWin n'a que quelques images en réserve, il faut les lui rendre tout de suite
-                                   + (" always-copy=true" if "fd" in src else ""))
+                                   + f"path={src.get('path')} do-timestamp=true"
+                                   # gamescope seulement : en bureau, ce renvoi d'images ralentit la capture
+                                   + ("" if "fd" in src else " keepalive-time=100"))
         if not workspace or name == "top":
             read += f" ! identity name=capture_{name}"
         if workspace:  # lu et réduit une seule fois, puis découpé
@@ -288,6 +288,62 @@ def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
                  "application/x-rtp,media=audio,encoding-name=OPUS,payload=111,clock-rate=48000 ! web.")
     names.append("audio")
     return "  ".join(parts), names
+
+
+def bench(found_of, motion, seconds: float = 4.0) -> list[str]:
+    """Images par seconde obtenues avec plusieurs réglages de capture, l'écran étant animé par `motion`."""
+    convert = " ! videoconvert n-threads=4 ! videoscale n-threads=4 ! video/x-raw,format=NV12,width=1280,height=720"
+    queue = " ! queue max-size-buffers=2 leaky=downstream"
+    variants = [("lecture seule", "", ""), ("renvoi d'images", " keepalive-time=100", ""),
+                ("copie", " always-copy=true", ""), ("conversion", "", convert),
+                ("file + conversion", "", queue + convert),
+                ("limite à 30", "", queue + " ! videorate drop-only=true max-rate=30" + convert),
+                ("chaîne complète", None, None)]
+    results, stop = [], threading.Event()
+
+    def move():
+        i = 0
+        while not stop.wait(1 / 60):
+            motion(i)
+            i += 1
+
+    threading.Thread(target=move, daemon=True).start()
+    try:
+        for label, options, tail in variants:
+            found = found_of()
+            if options is None:
+                description, names = pipeline_description(found, "h264" if hardware_h264_works() else "vp8")
+                description = description.replace("webrtcbin name=web bundle-policy=max-bundle latency=0", "")
+                for name in names:
+                    description = description.replace("! web.", f"! fakesink name=end_{name} sync=false async=false", 1)
+                probe_on = "capture_top"
+            else:
+                src = found["top"]
+                read = src.get("desc") or f"pipewiresrc fd={src.get('fd', -1)} path={src.get('path')} do-timestamp=true"
+                description = f"{read}{'' if 'desc' in src else options} ! identity name=capture_top{tail} ! fakesink name=end_top sync=false"
+                probe_on = "end_top"
+            pipe, count = Gst.parse_launch(description), [0]
+
+            def seen(_pad, info):
+                if label != "chaîne complète" or info.get_buffer() is not None:
+                    count[0] += 1
+                return Gst.PadProbeReturn.OK
+
+            element = pipe.get_by_name(probe_on)
+            element.get_static_pad("src" if probe_on.startswith("capture") else "sink").add_probe(Gst.PadProbeType.BUFFER, seen)
+            start_cpu, start = sum(os.times()[:2]), time.monotonic()
+            pipe.set_state(Gst.State.PLAYING)
+            error = pipe.get_bus().timed_pop_filtered(int(seconds * Gst.SECOND), Gst.MessageType.ERROR)
+            elapsed = time.monotonic() - start
+            line = f"{label} : {count[0] / elapsed:.1f} images/s, processeur {100 * (sum(os.times()[:2]) - start_cpu) / elapsed:.0f} %"
+            results.append(line + (f" (erreur : {error.parse_error()[0].message})" if error else ""))
+            pipe.set_state(Gst.State.NULL)
+            for s in found.values():
+                if isinstance(s, dict) and "fd" in s:
+                    os.close(s["fd"])
+    finally:
+        stop.set()
+    return results
 
 
 class Session:
