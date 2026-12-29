@@ -201,19 +201,6 @@ class State:
             if self.input:
                 self.input.nudge()
 
-    def bench(self) -> list:
-        with self.lock:
-            if self.session:
-                self.session.close()
-            inp = self.input_ready()
-
-            def motion(i: int) -> None:  # le curseur tourne sur l'écran du haut : l'image change sans arrêt
-                angle = i / 20
-                inp.handle({"t": "a", "x": 0.5 + 0.2 * math.cos(angle), "y": 0.5 + 0.2 * math.sin(angle)})
-
-            time.sleep(0.5)
-            return kvm_media.bench(lambda: kvm_media.sources(self.portal), motion)
-
     def open_session(self, codec: str, view: str = "both") -> tuple[str, list]:
         with self.lock:
             if self.session:
@@ -371,8 +358,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {"ok": True})
                 self.state.asked_to_quit = True
                 self.state.quit.set()
-            elif url.path == "/api/bench":
-                self.reply(200, {"lines": self.state.bench()})
             elif url.path == "/api/answer" and self.state.session:
                 self.state.session.answer(str(data.get("sdp", "")))
                 threading.Thread(target=self.state.wake_screen, daemon=True).start()

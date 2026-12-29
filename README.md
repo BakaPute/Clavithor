@@ -40,17 +40,17 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 
 | Tu veux | Comment |
 |---|---|
-| Cliquer sur l'écran du haut | directement sur sa vue (**Capturer la souris** pour rester dedans, **Souris de jeu** pour viser) |
+| Cliquer sur l'écran du haut | directement sur sa vue (bouton **Souris** pour rester dedans ; **Souris de jeu**, dans les réglages, pour viser) |
 | Toucher l'écran du bas | clique sur sa vue |
-| Voir un seul écran, ou changer leur taille | menu **Les deux écrans**, et la barre entre les deux (double clic pour revenir) |
-| Entendre le son | **Activer le son** |
+| Voir un seul écran, ou changer leur taille | boutons **Haut / Les deux / Bas** en haut de page, et la barre entre les deux (double clic pour revenir) |
+| Entendre le son | bouton **Son** |
 | Envoyer du texte | colle-le, puis **Taper sur la Thor** (ou copie dans le presse-papiers en mode bureau) |
 | Envoyer un fichier | glisse-le sur la page ; il arrive dans `Téléchargements/Clavithor` |
 | Récupérer un fichier | place-le dans ce dossier, puis clique son nom |
 
 En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **choisis les deux écrans**.
 
-**Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 5 minutes sans personne. Fermer la page arrête la capture ; **Arrêter l'IPKVM** ferme tout. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
+**Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 5 minutes sans personne. Fermer la page arrête la capture ; **Arrêter l'IPKVM**, dans les réglages de la page, ferme tout. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
 
 ## Installer
 
