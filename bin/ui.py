@@ -106,6 +106,10 @@ def arrow(cr, code, cx, cy, color, size=15.0):
     cr.fill()
 
 
+# Créé au premier réveil de l'écran. En mémoire vive : au démarrage de la console il n'existe pas.
+AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "clavithor-awake")
+
+
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "natural_scroll": False}
@@ -119,10 +123,22 @@ class ModernApp(core.ThorApp):
         except (OSError, ValueError, AttributeError):
             pass
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
+        self._started = False
+        asleep = not os.path.exists(AWAKE_FLAG)
         super().__init__()
         self.gesture.natural_scroll = bool(self.prefs["natural_scroll"])
         if kvm_control.wanted():  # activé avant le changement de mode
             self.kvm.start()
+        self.screen_off = asleep  # console tout juste allumée : écran noir jusqu'au premier toucher
+        self._started = True
+
+    def _wake_screen(self) -> None:
+        super()._wake_screen()
+        if self._started:
+            try:
+                open(AWAKE_FLAG, "a").close()
+            except OSError:
+                pass
 
     # -- settings ---------------------------------------------------------------------------------------
     def pref(self, key, value) -> None:

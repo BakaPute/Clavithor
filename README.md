@@ -18,7 +18,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 - **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
 - **Réglages** : vitesse du pointeur, couleur, défilement naturel, délais d'extinction.
-- **Écran économe** : il s'éteint après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
+- **Écran économe** : éteint au démarrage de la console, puis après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
 - **Mode jeu et mode bureau**, avec le même fonctionnement.
 - **Contrôle à distance (IPKVM)** : les deux écrans et le son dans le navigateur de ton PC. [Mode d'emploi](#contrôle-à-distance-ipkvm).
 
