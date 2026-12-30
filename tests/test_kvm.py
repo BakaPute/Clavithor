@@ -161,8 +161,7 @@ def test_game_mode_can_keep_the_bottom_screen():
     game = kvm_media.clean_game({"height": 720, "fps": 60})
     text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "vp8", game)
     assert tracks == ["top", "bottom", "audio"]
-    top, bottom = text.index("path=83"), text.index("path=85")
-    assert "videorate" not in text[top:bottom] and "videorate" in text[bottom:]  # seul le haut est réglé pour jouer
+    assert "path=83" in text and "path=85" in text and "videorate" not in text
     assert text.count("pt=96") == 1 and text.count("pt=97") == 1
 
 
@@ -183,3 +182,22 @@ def test_steam_never_counts_as_a_hidden_cursor():
     assert watch.hidden() is False
     watch.fixes = None
     assert watch.hidden() is None  # bibliothèque absente : la page garde le curseur visible
+
+
+def test_an_idle_screen_does_not_date_the_next_pictures_in_the_past():
+    """pipewiresrc date les images répétées de l'heure de l'horloge : le temps écoulé doit se compter de la même façon."""
+    kvm_media.Gst.init(None)
+    fake = {"top": {"desc": "videotestsrc is-live=true"}, "audio": "audiotestsrc is-live=true"}
+    session = kvm_media.Session(fake, "vp8", lambda text: None, lambda: None)
+    assert session.pipe.get_base_time() == 0 and session.pipe.get_start_time() == kvm_media.Gst.CLOCK_TIME_NONE
+    assert "videorate" not in kvm_media.pipeline_description({"top": {"path": "83"}}, "vp8")[0]
+    session.close(wait=True)
+    assert session.pipe.get_state(0)[1] == kvm_media.Gst.State.NULL  # vraiment arrêtée avant la suivante
+
+
+def test_the_object_list_can_come_in_several_parts():
+    def node(i, width):
+        return {"id": i, "info": {"props": {"media.class": "Video/Source", "node.name": "gamescope"},
+                                  "params": {"EnumFormat": [{"size": {"width": width}}]}}}
+    dump = json.dumps([node(83, 1920), node(85, 1240), node(90, 640)]) + "\n" + json.dumps([{"id": 90, "info": None}])
+    assert kvm_media.gamescope_sources(dump) == {"top": {"path": "83"}, "bottom": {"path": "85"}}

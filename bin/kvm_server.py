@@ -221,7 +221,7 @@ class State:
     def open_session(self, codec: str, view: str = "both", game: dict | None = None) -> tuple[str, list]:
         with self.lock:
             if self.session:
-                self.session.close()
+                self.session.close(wait=True)
             inp = self.input_ready()
             if self.portal:
                 game = None  # le mode jeu lit directement gamescope, absent du bureau
@@ -252,7 +252,7 @@ class State:
             try:
                 return self.session.offer(inp.nudge), self.session.tracks
             except Exception:
-                self.session.close()
+                self.session.close(wait=True)
                 if self.portal:
                     self.portal.session = None  # le partage a pu être arrêté côté KDE : redemander
                 raise

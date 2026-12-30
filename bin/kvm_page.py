@@ -52,7 +52,7 @@ input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}input
 main{flex:1;display:flex;min-height:0;min-width:0}
 #stage{flex:1;position:relative;display:flex;min-width:0;min-height:0}
 #screens{flex:1;display:flex;flex-direction:column;padding:12px;min-width:0;min-height:0}
-#screens video{width:100%;min-width:0;min-height:0;object-fit:contain;touch-action:none;cursor:crosshair}
+#screens video{width:100%;min-width:0;min-height:0;object-fit:contain;touch-action:none;cursor:default}
 #top{flex:var(--a,.64) 1 0}#bottom{flex:var(--b,.36) 1 0}
 #screens.single video{flex:1 1 0}
 #split{flex:none;height:14px;display:grid;place-items:center;cursor:row-resize;touch-action:none}
@@ -69,7 +69,7 @@ main{flex:1;display:flex;min-height:0;min-width:0}
 #play input[type=range]{flex:1;min-width:0;padding:0;accent-color:var(--acc)}#play .primary{justify-content:center;background:var(--acc);padding:10px}
 #play .primary:hover{background:#63d8ee}#play p{margin:0;padding:4px 12px;color:var(--sub);font-size:12.5px}
 #speedResult b{display:block;color:var(--txt);font-size:14px;margin-bottom:2px}
-#app.playing #top{cursor:default}#app.playing [data-view=bottom]{display:none}
+#app.playing [data-view=bottom]{display:none}
 #app.playing:fullscreen header,#app.playing:fullscreen #panel,#app.playing:fullscreen #stats{display:none}
 #app.playing:fullscreen #screens.single{padding:0;background:#000}
 #hud{position:absolute;left:10px;top:10px;padding:5px 11px;border-radius:8px;background:#000b;color:#dfe6f3;font:12px ui-monospace,Consolas,monospace;pointer-events:none;z-index:5}
@@ -306,13 +306,21 @@ $("login").onsubmit = e => {
 };
 api("/api/files").then(start, showLogin);
 
+let stuck = 0, shownBefore = -1, healedAt = 0;
 /* Mesures : images par seconde lues sur la Thor, envoyées, puis affichées ici */
 setInterval(async () => {
   if ($("app").hidden || !pc || pc.connectionState !== "connected") return;
   try {
-    const s = await api("/api/stats"), got = [];
-    (await pc.getStats()).forEach(r => r.type === "inbound-rtp" && r.kind === "video" &&
-      got.push((r.frameWidth > 1000 ? "haut " : "bas ") + (r.framesPerSecond || 0)));
+    const peer = pc, s = await api("/api/stats"), got = [];
+    let shownNow = 0;
+    (await peer.getStats()).forEach(r => r.type === "inbound-rtp" && r.kind === "video" && (shownNow += r.framesDecoded || 0,
+      got.push((r.frameWidth > 1000 ? "haut " : "bas ") + (r.framesPerSecond || 0))));
+    /* la Thor filme mais plus rien ne s'affiche : reconnecter, au plus toutes les 15 s */
+    stuck = shownNow === shownBefore && (s.rates.capture_top || s.rates.capture_bottom || 0) > 3 ? stuck + 1 : 0;
+    shownBefore = shownNow;
+    if (stuck >= 2 && peer === pc && Date.now() - healedAt > 15000) {
+      stuck = 0; healedAt = Date.now(); toast("Image arrêtée : reconnexion"); return connect().catch(fail);
+    }
     const list = prefix => ["top", "bottom"].filter(n => prefix + n in s.rates)
       .map(n => (n === "top" ? "haut " : "bas ") + s.rates[prefix + n]).join(", ") || "0";
     lastSound = s.sound || {}; checkSound();
@@ -325,21 +333,29 @@ setInterval(async () => {
 }, 3000);
 
 /* Clavier */
+/* la lettre écrite sur la touche : sur un AZERTY, « Q » n'est pas à la même place que sur un QWERTY */
+let letters = null;
+if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => { letters = m; }, () => {});
+const letterOf = e => {
+  const c = (letters && letters.get(e.code)) || e.key;
+  return c.length === 1 ? c.toLowerCase() : "";
+};
 const typingHere = () => ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "checkbox";
 function onKey(e, down) {
   if ($("app").hidden || typingHere()) return;
   const code = KEYS[e.code];
   if (!code) return;
   e.preventDefault();
-  if (playing && e.ctrlKey && e.altKey && e.shiftKey && ["KeyQ", "KeyM", "KeyS"].includes(e.code)) {
+  const letter = playing && e.ctrlKey && e.altKey && e.shiftKey ? letterOf(e) : "";
+  if (letter && "qms".includes(letter)) {
     if (!down || e.repeat) return;
     releaseAll();
-    if (e.code === "KeyQ") stopGame();
-    if (e.code === "KeyM") {  /* l'autre souris ; « automatique » si c'est ce qu'il donnerait */
+    if (letter === "q") stopGame();
+    if (letter === "m") {  /* l'autre souris ; « automatique » si c'est ce qu'il donnerait */
       const want = !aiming();
       $("gMouse").value = (hides === true) === want ? "auto" : want ? "aim" : "cursor"; saveGame(); followAim();
     }
-    if (e.code === "KeyS") { $("gHud").checked = !$("gHud").checked; saveGame(); }
+    if (letter === "s") { $("gHud").checked = !$("gHud").checked; saveGame(); }
     return;
   }
   if (e.repeat && playing) return;
@@ -709,9 +725,9 @@ setInterval(async () => {
                wait: v.jitterBufferDelay, out: v.jitterBufferEmittedCount, work: v.totalDecodeTime};
   const b = before; before = now;
   if (!b || now.frames < b.frames) return;
-  const s = (now.at - b.at) / 1000, frames = Math.max(1, now.frames - b.frames);
+  const s = (now.at - b.at) / 1000, frames = now.frames - b.frames;
   const loss = (now.lost - b.lost) / Math.max(1, now.got - b.got + now.lost - b.lost);
-  const buffer = 1000 * (now.wait - b.wait) / Math.max(1, now.out - b.out), decode = 1000 * (now.work - b.work) / frames;
+  const buffer = 1000 * (now.wait - b.wait) / Math.max(1, now.out - b.out), decode = 1000 * (now.work - b.work) / Math.max(1, frames);
   if (trip !== null) bestTrip = Math.min(bestTrip, trip);
   const target = $("gRate").value * 1e6;
   if (!rateNow) rateNow = tuned ? tuned.bitrate : target;

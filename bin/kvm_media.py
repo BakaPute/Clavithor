@@ -77,10 +77,23 @@ def ensure_pipewiresrc(say=lambda m: None) -> None:
     raise RuntimeError(f"Module de capture introuvable pour PipeWire {version}. Internet est-il actif ? {problem}"[:200])
 
 
+def dumped_objects(dump: str) -> list[dict]:
+    """Les objets de « pw-dump ». Si quelque chose change pendant la lecture, il écrit plusieurs listes à la suite."""
+    objects, at, decoder = {}, 0, json.JSONDecoder()
+    while at < len(dump):
+        if dump[at].isspace():
+            at += 1
+            continue
+        part, at = decoder.raw_decode(dump, at)
+        for obj in part:
+            objects[obj.get("id")] = dict(objects.get(obj.get("id"), {}), **obj)
+    return [obj for obj in objects.values() if obj.get("info")]  # « info » vide : objet disparu
+
+
 def gamescope_sources(dump: str) -> dict:
     """Les flux des deux gamescope, reconnus à leur taille : le plus large est l'écran du haut."""
     found = []
-    for obj in json.loads(dump):
+    for obj in dumped_objects(dump):
         info = obj.get("info") or {}
         props = info.get("props") or {}
         if props.get("media.class") != "Video/Source" or props.get("node.name") != "gamescope":
@@ -379,7 +392,9 @@ def pipeline_description(found: dict, codec: str, game: dict | None = None) -> t
             left, top, right, bottom = src["crop"]
             read = f"whole. ! queue max-size-buffers=2 leaky=downstream ! videocrop left={left} top={top} right={right} bottom={bottom}"
         else:
-            read += " ! queue max-size-buffers=2 leaky=downstream ! videorate drop-only=true max-rate=30"
+            read += " ! queue max-size-buffers=2 leaky=downstream"
+            if "fd" in src:  # bureau ; ailleurs, _limit écarte les images en trop dès la capture
+                read += " ! videorate drop-only=true max-rate=30"
         parts.append(
             f"{read} ! videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
             f"video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 ! videoconvert ! "
@@ -431,10 +446,17 @@ class Session:
             self._bridge()
         # l'horloge du système, jamais celle d'un flux : gamescope arrête la sienne quand l'image est immobile
         self.pipe.use_clock(Gst.SystemClock.obtain())
+        if not self.capture:
+            # Écran immobile : pipewiresrc renvoie la dernière image datée de l'heure absolue de l'horloge, et non du
+            # temps écoulé. On compte donc le temps depuis zéro pour les deux ; sinon les images suivantes, « plus
+            # vieilles » de plusieurs heures, sont toutes jetées et l'image reste figée.
+            self.pipe.set_start_time(Gst.CLOCK_TIME_NONE)
+            self.pipe.set_base_time(0)
         self.web = self.pipe.get_by_name("web")
         self._audio, self._audio_at = self.pipe.get_by_name("in_audio"), None
         self.sound = kvm_audio.Sound(self._push_audio, found.get("audio"))
-        self._due, self._entered, self._delays = 0.0, {}, []
+        self._stopping: threading.Thread | None = None
+        self._entered, self._delays = {}, []
         self.channel = self.mouse = None
         self.error = ""
         self.counts: dict[str, int] = {}
@@ -447,8 +469,11 @@ class Session:
                 trans.set_property("direction", GstWebRTC.WebRTCRTPTransceiverDirection.SENDONLY)
                 if self.game and self.tracks[i] == "top":  # un paquet perdu est renvoyé, sans attendre une image complète
                     trans.set_property("do-nack", True)
-        if self.game:
-            self._pace()
+        for name in ("top", "bottom"):
+            fps = self.game["fps"] if self.game and name == "top" else 30
+            source = None if self.capture else self.pipe.get_by_name(f"capture_{name}")
+            if source:
+                self._limit(source, fps, timed=bool(self.game) and name == "top")
         self._count_frames()
         self.pipe.set_state(Gst.State.PAUSED)
         self.channel = self.web.emit("create-data-channel", "input", None)
@@ -544,18 +569,20 @@ class Session:
         elif enc.find_property("extra-controls"):
             enc.set_property("extra-controls", Gst.Structure.new_from_string(f"controls,video_bitrate=(int){bitrate}"))
 
-    def _pace(self) -> None:
-        """Limite les images par seconde sans en retenir aucune, et chronomètre leur passage dans la Thor."""
-        period = 1.0 / self.game["fps"]
+    def _limit(self, source, fps: int, timed: bool) -> None:
+        """Limite les images par seconde sans en retenir aucune ; « timed » : chronomètre leur passage dans la Thor."""
+        period, due = 1.0 / fps, 0.0
 
         def enter(_pad, info):
+            nonlocal due
             now = time.monotonic()
-            if now < self._due - 0.3 * period:
+            if now < due - 0.3 * period:
                 return Gst.PadProbeReturn.DROP
-            self._due = max(self._due + period, now)
-            if len(self._entered) > 200:
-                self._entered.clear()
-            self._entered[info.get_buffer().pts] = now
+            due = max(due + period, now)
+            if timed:
+                if len(self._entered) > 200:
+                    self._entered.clear()
+                self._entered[info.get_buffer().pts] = now
             return Gst.PadProbeReturn.OK
 
         def leave(_pad, info):
@@ -564,8 +591,9 @@ class Session:
                 self._delays.append(time.monotonic() - began)
             return Gst.PadProbeReturn.OK
 
-        self.pipe.get_by_name("capture_top").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, enter)
-        self.web.sinkpads[0].add_probe(Gst.PadProbeType.BUFFER, leave)
+        source.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, enter)
+        if timed:
+            self.web.sinkpads[0].add_probe(Gst.PadProbeType.BUFFER, leave)
 
     def delay_ms(self) -> float | None:
         """Temps moyen entre l'arrivée d'une image et son départ, depuis le dernier appel."""
@@ -633,8 +661,11 @@ class Session:
     def connected(self) -> bool:
         return not self.closed and self.web.get_property("connection-state") == GstWebRTC.WebRTCPeerConnectionState.CONNECTED
 
-    def close(self) -> None:
+    def close(self, wait: bool = False) -> None:
+        """« wait » : ne rend la main qu'une fois la capture arrêtée. gamescope ne sert qu'un format à la fois."""
         if self.closed:
+            if wait and self._stopping:
+                self._stopping.join(4.0)
             return
         self.closed = True
         self.sound.stop()
@@ -645,4 +676,7 @@ class Session:
                 self.capture.set_state(Gst.State.NULL)
             self.pipe.set_state(Gst.State.NULL)
 
-        threading.Thread(target=stop, daemon=True).start()  # jamais depuis un fil de GStreamer
+        self._stopping = threading.Thread(target=stop, daemon=True)  # jamais depuis un fil de GStreamer
+        self._stopping.start()
+        if wait:
+            self._stopping.join(4.0)

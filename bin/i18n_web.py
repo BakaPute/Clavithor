@@ -5,6 +5,7 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
+    "Image arrêtée : reconnexion": ("Picture stopped: reconnecting", "Imagen detenida: reconectando", "Bild steht: neu verbinden", "Immagine ferma: riconnessione"),
     "Quitter : Ctrl+Alt+Maj+Q. Curseur ou visée : Ctrl+Alt+Maj+M.": ("Leave: Ctrl+Alt+Shift+Q. Cursor or aiming: Ctrl+Alt+Shift+M.", "Salir: Ctrl+Alt+Mayús+Q. Cursor o puntería: Ctrl+Alt+Mayús+M.", "Beenden: Strg+Alt+Umschalt+Q. Zeiger oder Zielen: Strg+Alt+Umschalt+M.", "Esci: Ctrl+Alt+Maiusc+Q. Cursore o mira: Ctrl+Alt+Maiusc+M."),
     "Quitter le mode jeu": ("Leave game mode", "Salir del modo juego", "Spielmodus beenden", "Esci dalla modalità gioco"),
     "Automatique": ("Automatic", "Automático", "Automatisch", "Automatico"),
