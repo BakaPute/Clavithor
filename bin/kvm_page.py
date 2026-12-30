@@ -83,7 +83,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
   main{flex-direction:column}#stage{height:70vh;flex:none}#panel{width:auto;border-left:0}
 }
 </style></head><body>
-<svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol></svg>
+<svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol></svg>
 <form id="login"><div class="card">
   <svg class="i"><use href="#i-logo"/></svg>
   <h1>Clavithor KVM</h1>
@@ -107,6 +107,13 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
           <button data-combo="2">Menu rapide<kbd>Ctrl+2</kbd></button>
           <button data-combo="tab">Changer de fenêtre<kbd>Alt+Tab</kbd></button>
           <button data-combo="meta">Touche Windows<kbd>Win</kbd></button>
+        </div>
+      </div>
+      <div class="pop">
+        <button data-menu="shots" id="shotButton" title="Enregistrer l'image de la console sur ce PC"><svg class="i"><use href="#i-shot"/></svg><span class="label" id="shotLabel">Capture</span></button>
+        <div class="menu" id="shots" hidden>
+          <button id="snap">Photo de l'écran<kbd>PNG</kbd></button>
+          <button id="record">Filmer<kbd>vidéo</kbd></button>
         </div>
       </div>
       <button id="toggle" title="Texte et fichiers"><svg class="i"><use href="#i-panel"/></svg><span class="label">Partage</span></button>
@@ -185,6 +192,7 @@ const send = m => { if (channel && channel.readyState === "open") channel.send(J
 
 async function connect() {
   clearTimeout(retry);
+  stopRecording();  /* avant de couper : le film déjà pris est gardé */
   if (pc) pc.close();
   status("Connexion…");
   const peer = pc = new RTCPeerConnection();
@@ -369,6 +377,76 @@ $("sound").onclick = () => {
   $("sound").querySelector("use").setAttribute("href", on ? "#i-sound" : "#i-mute");
 };
 $("audio").muted = true;
+/* Capture : tout se passe dans ce navigateur, rien n'est gardé sur la Thor */
+const stamp = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", " ").replace(/:/g, "-");
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  toast("Enregistré dans tes téléchargements : " + name);
+}
+const visibleScreens = () => ["top", "bottom"].map($).filter(v => !v.hidden && v.videoWidth);
+/* les écrans affichés, assemblés comme sur la page : l'un sur l'autre ou côte à côte */
+function paintScreens(canvas, videos) {
+  const beside = $("screens").classList.contains("side");
+  const w = videos.map(v => v.videoWidth), h = videos.map(v => v.videoHeight);
+  const sum = a => a.reduce((x, y) => x + y, 0);
+  if (!canvas.width) { canvas.width = beside ? sum(w) : Math.max(...w); canvas.height = beside ? Math.max(...h) : sum(h); }
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, canvas.width, canvas.height);
+  let at = 0;
+  videos.forEach((v, i) => {
+    g.drawImage(v, beside ? at : (canvas.width - w[i]) / 2, beside ? (canvas.height - h[i]) / 2 : at, w[i], h[i]);
+    at += beside ? w[i] : h[i];
+  });
+}
+$("snap").onclick = () => {
+  closeMenus();
+  const videos = visibleScreens();
+  if (!videos.length) return toast("Pas encore d'image");
+  const canvas = document.createElement("canvas");
+  canvas.width = 0;
+  paintScreens(canvas, videos);
+  canvas.toBlob(b => download(b, `Thor ${stamp()}.png`), "image/png");
+};
+let recording = null;
+const stopRecording = () => { if (recording) recording.stop(); };
+function startRecording() {
+  const videos = visibleScreens();
+  if (!videos.length) return toast("Pas encore d'image");
+  let stream, painter = 0;
+  if (videos.length === 1) stream = new MediaStream(videos[0].srcObject.getVideoTracks());
+  else {
+    const canvas = document.createElement("canvas");
+    canvas.width = 0;
+    paintScreens(canvas, videos);
+    painter = setInterval(() => paintScreens(canvas, videos), 33);
+    stream = canvas.captureStream(30);
+  }
+  const sound = $("audio").srcObject;
+  if (sound) sound.getAudioTracks().forEach(t => stream.addTrack(t));
+  const type = ["video/mp4;codecs=avc1,opus", "video/webm;codecs=vp9,opus", "video/webm"].find(t => MediaRecorder.isTypeSupported(t));
+  const recorder = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 12e6});
+  const parts = [], name = `Thor ${stamp()}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`, began = Date.now();
+  const clock = () => {
+    const s = Math.floor((Date.now() - began) / 1000);
+    $("shotLabel").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  const timer = setInterval(clock, 1000);
+  recorder.ondataavailable = e => e.data.size && parts.push(e.data);
+  recorder.onstop = () => {
+    clearInterval(timer); clearInterval(painter); recording = null;
+    $("shotButton").classList.remove("on"); $("shotLabel").textContent = "Capture";
+    $("record").firstChild.textContent = "Filmer";
+    if (parts.length) download(new Blob(parts, {type}), name);
+  };
+  recorder.start(1000);
+  recording = recorder;
+  $("shotButton").classList.add("on"); $("record").firstChild.textContent = "Arrêter le film";
+  clock();
+  toast(painter ? "Film en cours · garde cet onglet à l'écran" : "Film en cours");
+}
+$("record").onclick = () => { closeMenus(); recording ? stopRecording() : startRecording(); };
 /* Disposition, retenue par ce navigateur */
 const memory = {get: k => { try { return localStorage.getItem("kvm." + k); } catch { return null; } },
                 set: (k, v) => { try { localStorage.setItem("kvm." + k, v); } catch {} }};
@@ -437,7 +515,7 @@ split.addEventListener("dblclick", () => setShare(0.64));
 $("quit").onclick = async () => {
   if (!confirm("Arrêter le contrôle à distance ? Il faudra le réactiver sur la Thor.")) return;
   await api("/api/quit", {}).catch(() => {});
-  clearTimeout(retry); if (pc) { pc.close(); pc = null; }
+  clearTimeout(retry); stopRecording(); if (pc) { pc.close(); pc = null; }
   closeMenus(); status("IPKVM arrêté", "off");
 };
 const bye = () => pc && pc.connectionState === "connected" &&  /* pas une page remplacée par une autre */
@@ -449,7 +527,7 @@ document.addEventListener("visibilitychange", () => {
   clearTimeout(away);
   if (document.hidden) away = setTimeout(() => {
     if (!pc || !document.querySelector("audio").muted) return;
-    bye(); pc.close(); pc = null; paused = true; clearTimeout(retry); status("En pause");
+    stopRecording(); bye(); pc.close(); pc = null; paused = true; clearTimeout(retry); status("En pause");
   }, 60000);
   else if (paused) { paused = false; connect().catch(fail); }
 });

@@ -17,6 +17,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 - **Clavier AZERTY français** complet, avec AltGr, chiffres, accents et flèches.
 - **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre, ou pour faire défiler les listes de Steam en mode jeu.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
+- **Page « Jeu »** : profils Éco / Équilibré / Performance d'Armada Control avec la courbe du ventilateur, réglages LSFG du jeu en cours (avec Decky LSFG-VK), bilan de la dernière partie et alertes batterie ou chaleur.
 - **Tableau de bord** : processeur, puce graphique, images par seconde, mémoire, batterie, stockage et températures. C'est la première page au réveil après un démarrage.
 - **Réglages** : pointeur, gestes, couleur, délais d'extinction, stylet, pavé PS.
 - **Écran économe** : éteint au démarrage de la console, puis après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
@@ -30,6 +31,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 | <img src="docs/images/quick.png" width="400" alt="Accès rapide"> | <img src="docs/images/settings.png" width="400" alt="Réglages"> |
 | **Contrôle à distance** | **Tableau de bord** |
 | <img src="docs/images/ipkvm.png" width="400" alt="Contrôle à distance"> | <img src="docs/images/dashboard.png" width="400" alt="Tableau de bord"> |
+| <img src="docs/images/game.png" width="400" alt="Page Jeu"> | |
 
 *Captures générées par le programme, avec des valeurs d'exemple.*
 
@@ -47,6 +49,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 | Entendre le son | bouton **Son** |
 | Envoyer du texte | colle-le, puis **Taper sur la Thor** (ou copie dans le presse-papiers en mode bureau) |
 | Envoyer un fichier | glisse-le sur la page ; il arrive dans `Téléchargements/Clavithor` |
+| Photo ou film de la console | bouton **Capture** ; le fichier arrive dans les téléchargements du PC |
 | Récupérer un fichier | place-le dans ce dossier, puis clique son nom |
 
 En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **choisis les deux écrans**.
