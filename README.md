@@ -7,7 +7,7 @@
 Clavier, tableau de bord, génération d'images, ventilateur, batterie, lumières, et ta Thor jouable depuis un PC.<br>
 Pour Armada OS, en mode jeu comme en mode bureau. Gratuit et open source.
 
-**[⚡ Installer en une ligne](#installer)** · [Mettre à jour](#mettre-à-jour) · [🇬🇧 English](README.en.md)
+**[⚡ Installer depuis Decky](#installer)** · [Mettre à jour](#mettre-à-jour) · [🇬🇧 English](README.en.md)
 
 </div>
 
@@ -207,6 +207,21 @@ Rien n'est limité tant que le test n'a pas réussi sur ta console. Après une m
 
 **Il faut** : une AYN Thor sous Armada OS, avec Decky Loader et une connexion internet.
 
+### Depuis Decky, sans terminal
+
+1. Menu rapide → **Decky** → roue dentée → **Général** → active **Mode développeur**.
+2. Dans l'onglet **Développeur** qui vient d'apparaître, à **Installer le plugin à partir d'une URL**, mets cette adresse puis **Installer** :
+
+```text
+https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip
+```
+
+3. Confirme, attends que **OmniThor** apparaisse dans Decky, puis **redémarre la Thor**.
+
+L'adresse est longue à taper ? Télécharge [OmniThor.zip](https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip) avec le navigateur du mode bureau, puis choisis **Installer le plugin à partir d'un fichier ZIP** au même endroit.
+
+### En une ligne, depuis un terminal
+
 1. Ouvre un terminal sur la Thor : **Konsole** en mode bureau, ou SSH depuis un PC (à activer dans Armada Control, puis `ssh armada@ADRESSE-DE-LA-THOR`). Si tu n'as jamais changé le mot de passe, fais-le avec `passwd`.
 2. Colle cette ligne :
 
@@ -219,14 +234,14 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh |
 Le module apparaît dans Decky (menu rapide de Steam) sous le nom **OmniThor**.
 
 <details>
-<summary>Ce que le script change sur la console</summary>
+<summary>Ce que l'installation change sur la console</summary>
 
 | Élément | Emplacement |
 |---|---|
 | Module Decky | `~/homebrew/plugins/thor-input/` |
 | Programme | `~/.local/share/thor-input/` |
 | Service | `~/.config/systemd/user/touch-master.service` (et `.d/reveil.conf`) |
-| Clavier français | `~/.config/environment.d/90-clavier-fr.conf` |
+| Disposition du clavier | `~/.config/environment.d/90-clavier-fr.conf` (selon ta langue depuis Decky, française avec le terminal) |
 | Mode bureau | `~/.config/autostart/ratatoskr-bureau.desktop` |
 | Luminosité du bas | propriétaire de `/etc/armada/bottom-screen-brightness` |
 
@@ -248,6 +263,10 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh |
 - **N'installe pas de mise à jour « Ratatoskr »** depuis un magasin de modules : elle remplacerait OmniThor. Si c'est arrivé, relance la ligne.
 
 ## Désinstaller
+
+**Depuis Decky** : roue dentée → **Plugins** → **⋯** à côté d'OmniThor → **Désinstaller**. L'écran du bas d'origine revient au bout d'une demi-minute, et tes réglages sont gardés.
+
+**Depuis un terminal** :
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/uninstall.sh | bash

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build OmniThor.zip, the Decky plugin archive the Armada Store installs.
+"""Build OmniThor.zip, the Decky plugin archive that Decky ("Install plugin from URL") and the Armada Store install.
 
 One top-level folder, thor-input/ (the name existing installs use, so a Store install replaces a deploy.sh install
 instead of loading a second copy). It holds the plugin files plus the driver under driver/, which main.py copies into
@@ -53,6 +53,10 @@ def main() -> None:
             info = zipfile.ZipInfo(f"{TOP}/{dst}", date_time=(2026, 1, 1, 0, 0, 0))
             info.external_attr = (0o755 if src.endswith((".desktop",)) else 0o644) << 16
             z.writestr(info, data, zipfile.ZIP_DEFLATED)
+        if from_git:  # la version installée, pour le bouton de mise à jour du module
+            info = zipfile.ZipInfo(f"{TOP}/VERSION", date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o644 << 16
+            z.writestr(info, git("rev-parse", "HEAD"))
     print(f"{out}: {len(files)} files, top-level folder {TOP}/")
 
 

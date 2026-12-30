@@ -52,5 +52,5 @@ bash -n scripts/deploy.sh
 ## Releasing
 1. In a pull request, turn the changes into a `## X.Y.Z (date)` section of `CHANGELOG.md` and set `version` in `package.json`. Merge it.
 2. Tag the merge commit on `main` as `vX.Y.Z` and push the tag.
-3. Check the tag out (a detached worktree is fine) and run `python scripts/build-release.py`. It builds `release/Ratatoskr.zip` from `HEAD`'s committed files, with one top-level `thor-input/` folder.
-4. Create the GitHub release from the tag and attach the zip as `Ratatoskr.zip`, the name the Armada Store matches (`^Ratatoskr\.zip$`). Mark it a pre-release while parts are untested on hardware, and say in the notes what was and wasn't tested.
+3. Check the tag out (a detached worktree is fine) and run `python scripts/build-release.py`. It builds `release/OmniThor.zip` from `HEAD`'s committed files, with one top-level `thor-input/` folder.
+4. Create the GitHub release from the tag and attach the zip as `OmniThor.zip`: the README sends people to `https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip`, which always serves the latest full release (a pre-release is not picked). Mark it a pre-release while parts are untested on hardware, and say in the notes what was and wasn't tested.

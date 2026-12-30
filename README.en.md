@@ -188,7 +188,22 @@ Nothing is limited until the test has passed on your console. Run it again after
 
 ## Install
 
-You need an AYN Thor running Armada OS, Decky Loader and an internet connection. In a terminal on the Thor (Konsole in Desktop Mode, or SSH):
+You need an AYN Thor running Armada OS, Decky Loader and an internet connection.
+
+**From Decky, no terminal:**
+
+1. Quick menu → **Decky** → gear icon → **General** → turn on **Developer mode**.
+2. In the new **Developer** tab, under **Install Plugin from URL**, enter this address, then **Install**:
+
+```text
+https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip
+```
+
+3. Confirm, wait for **OmniThor** to show up in Decky, then **restart the console**.
+
+Too long to type? Download [OmniThor.zip](https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip) with the Desktop Mode browser and use **Install Plugin from ZIP File** in the same place.
+
+**Or in a terminal** on the Thor (Konsole in Desktop Mode, or SSH):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
@@ -203,6 +218,10 @@ From the console: Steam quick menu → Decky → OmniThor → **Check for update
 The plugin runs with administrator rights and installs whatever is on this repository's `main` branch.
 
 ## Uninstall
+
+**From Decky**: gear icon → **Plugins** → **⋯** next to OmniThor → **Uninstall**. Armada's own bottom screen comes back after half a minute, and your settings are kept.
+
+**In a terminal**:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/uninstall.sh | bash

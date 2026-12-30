@@ -1,8 +1,13 @@
 # Changelog
 
-Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
+Dates are 2026. The project was called Touch Master until 2026-10-07. From 1.0.0 on, each version is a git tag and a GitHub release of this repository. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+
+## 1.0.0 (2026-12-30)
+- **Added:** OmniThor installs from Decky alone, with **Install Plugin from URL** or from a ZIP file. On its first load the plugin creates what only `install.sh` did before (waking the bottom screen at start-up, Desktop Mode start, right to set the bottom brightness), and the keyboard layout follows the language. Files already there are left alone.
+- **Added:** uninstalling from Decky gives the bottom screen back to Armada and removes OmniThor's files, except settings. Decky also uninstalls just before reinstalling, so the removal waits 30 seconds and does nothing if the plugin is back.
+- **Added:** `OmniThor.zip` carries the version it was built from, so the update button works after an install from Decky.
 - **Fixed:** the top screen's X display was assumed to be `:0`; it is `:1` when the bottom screen starts first. The remote pointer was then scaled for the bottom screen, Steam was believed to be in front all the time (so automatic aiming never started and clicks in games were touches), and the clipboard and Chiaki detection looked at the wrong screen. New: `bin/displays.py`.
 - **Changed:** the remote picture is shown as soon as it arrives (RTP `playout-delay`, `bin/rtp_delay.py`). On the test bench the measured delay went from 38 to 15 ms in game mode and from 45 to 16 ms in normal mode.
 - **Changed:** remote control is much lighter. gamescope prepares the colours on the GPU in normal mode too, the top screen is sent at its native size, repeated pictures are not encoded (one per second on a still screen), and sound is captured only while someone listens. On a still screen the server went from 29 to 3 % of a core on the test bench.

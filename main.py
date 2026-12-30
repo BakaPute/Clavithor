@@ -105,6 +105,80 @@ def _sync_driver() -> dict:
     return changed
 
 
+WAKE_UNIT = """[Service]
+ExecStartPost=-/bin/sh -c 'sleep 5; armada-run-bottom -- gamescopectl drm_sleep_internal_screen 0'
+"""
+DESKTOP_START = """[Desktop Entry]
+Type=Application
+Name=OmniThor (bureau)
+Exec=/usr/bin/python3 {home}/.local/share/thor-input/bin/desktop_start.py
+OnlyShowIn=KDE;
+"""
+BOTTOM_BRIGHTNESS = Path("/etc/armada/bottom-screen-brightness")
+
+
+def _first_setup() -> dict:
+    """Ce que la ligne de commande installait en plus du module : fait ici, une installation depuis Decky suffit.
+    Un fichier déjà là n'est jamais remplacé."""
+    done = {"unit": False, "errors": []}
+    if not DRIVER_SRC.is_dir():
+        return done
+    try:
+        owner = HOME.stat()
+    except OSError:
+        return done
+    for path, text, unit in (
+            (HOME / ".config/systemd/user/touch-master.service.d/reveil.conf", WAKE_UNIT, True),
+            (HOME / ".config/autostart/ratatoskr-bureau.desktop", DESKTOP_START.format(home=HOME), False)):
+        try:
+            if path.exists() or path.is_symlink():
+                continue
+            made, folder = [], path.parent
+            while not folder.exists():
+                made.append(folder)
+                folder = folder.parent
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            for item in (*made, path):
+                os.chown(item, owner.st_uid, owner.st_gid)
+            done["unit"] = done["unit"] or unit
+        except OSError as err:
+            done["errors"].append(f"{path}: {err}")
+    try:  # la luminosité du bas se règle depuis l'écran du bas, sans droits administrateur
+        if BOTTOM_BRIGHTNESS.is_file() and not BOTTOM_BRIGHTNESS.is_symlink() and BOTTOM_BRIGHTNESS.stat().st_uid != owner.st_uid:
+            os.chown(BOTTOM_BRIGHTNESS, owner.st_uid, -1)
+    except OSError as err:
+        done["errors"].append(f"{BOTTOM_BRIGHTNESS}: {err}")
+    return done
+
+
+# Decky désinstalle aussi le module juste avant de le réinstaller : on attend, et si le module est revenu, rien n'est retiré.
+CLEANUP = r"""#!/bin/bash
+home="$1"; plugins="$2"; user="$(stat -c %U "$home")"
+[ -d "$plugins/thor-input" ] && exit 0
+ctl() { systemctl --machine="$user@.host" --user "$@"; }
+if [ -e /var/local/bin/gleipnir ] && [ ! -d "$plugins/gleipnir" ]; then
+    systemctl disable --now gleipnir.service gleipnir-sleep.service
+    /var/local/bin/gleipnir --restore
+    rm -f /var/local/bin/gleipnir /etc/systemd/system/gleipnir.service /etc/systemd/system/gleipnir-sleep.service
+    rm -rf /var/lib/gleipnir
+    systemctl daemon-reload
+fi
+ctl disable --now touch-master.service
+rm -rf "$home/.local/share/thor-input" "$home/.local/share/clavithor" "$home/.local/share/clavithor-lsfg" \
+       "$home/.config/systemd/user/touch-master.service.d" "$home/.config/thor-input/kvm"
+rm -f "$home/.config/systemd/user/touch-master.service" "$home/.config/autostart/ratatoskr-bureau.desktop" \
+      "$home/.config/environment.d/90-clavier-fr.conf" "$home/.clavithor-lsfg" \
+      "$home/.local/share/vulkan/implicit_layer.d/VkLayer_CLAVITHOR_frame_generation.json" \
+      "$home/.config/thor-input/lsfg/games/"*.env \
+      "$home/.local/share/applications/touch-master.desktop" "$home/.local/share/applications/touch-master-stop.desktop" \
+      "$home/.local/share/icons/hicolor/scalable/apps/touch-master.svg"
+[ -e /etc/armada/bottom-screen-brightness ] && chown root /etc/armada/bottom-screen-brightness
+ctl daemon-reload
+ctl enable --now armada-bottom-screen.service
+"""
+
+
 def _is_running() -> bool:
     res = _send_ipc({"action": "get_status"})
     return bool(res.get("ok"))
@@ -264,16 +338,28 @@ class Plugin:
         if self._service:
             self._service.terminate()
 
+    async def _uninstall(self) -> None:
+        """Module retiré depuis Decky : l'écran du bas est rendu à Armada une demi-minute plus tard. Les réglages restent."""
+        try:
+            script = Path(tempfile.mkdtemp(prefix="omnithor-")) / "retrait.sh"
+            script.write_text(CLEANUP, encoding="utf-8")
+            _run(["systemd-run", "--on-active=30", "/bin/bash", str(script), str(HOME), str(PLUGIN_DIR.parent)], 4)
+        except (OSError, subprocess.SubprocessError) as err:
+            self.logger.log(DebugCode.ERR_SERVICE_STOP, f"uninstall: {err}")
+
     async def _main(self) -> None:
         """Called automatically by Decky Loader on startup."""
         self.logger.log(DebugCode.DAEMON_STARTING, "Decky initialized Ratatoskr plugin")
         changed = _sync_driver()
         for err in changed["errors"]:
             self.logger.log(DebugCode.ERR_SERVICE_START, f"driver install: {err}")
+        setup = _first_setup()
+        for err in setup["errors"]:
+            self.logger.log(DebugCode.ERR_SERVICE_START, f"first setup: {err}")
         if changed["any"]:
             self.logger.log(DebugCode.DAEMON_STARTING, "Installed or updated the shipped driver files in the user's home")
-            if changed["unit"]:
-                self._run_systemctl("daemon-reload", None)
+        if changed["unit"] or setup["unit"]:
+            self._run_systemctl("daemon-reload", None)
         try:
             self._service = _start_root_service()
         except OSError as err:
