@@ -15,7 +15,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 ## Ce qu'il fait
 
 - **Clavier AZERTY français** complet, avec AltGr, chiffres, accents et flèches.
-- **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre.
+- **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre, ou pour faire défiler les listes de Steam en mode jeu.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
 - **Tableau de bord** : processeur, puce graphique, images par seconde, mémoire, batterie, stockage et températures. C'est la première page au réveil après un démarrage.
 - **Réglages** : pointeur, gestes, couleur, délais d'extinction, stylet, pavé PS.

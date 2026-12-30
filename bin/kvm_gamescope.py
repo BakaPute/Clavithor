@@ -33,10 +33,13 @@ def surface_size(window: tuple, screen: tuple) -> tuple:
     return window if window[0] >= screen[0] * 0.6 and window[1] >= screen[1] * 0.6 else screen
 
 
+STEAM_APP = 769
+
+
 class SurfaceSize:
     """La taille de la fenêtre sous la souris (un jeu en 720p n'a pas les coordonnées de l'interface Steam)."""
 
-    def __init__(self) -> None:
+    def __init__(self, quiet: bool = True) -> None:
         self.x = None
         self.displays: dict[str, int] = {}
         try:
@@ -51,7 +54,8 @@ class SurfaceSize:
         x.XGetGeometry.argtypes = [C.c_void_p, C.c_ulong] + [C.c_void_p] * 7
         x.XFree.argtypes = [C.c_void_p]
         self._handler = C.CFUNCTYPE(C.c_int, C.c_void_p, C.c_void_p)(lambda *_: 0)
-        x.XSetErrorHandler(self._handler)  # une fenêtre disparue ne doit pas arrêter le serveur
+        if quiet:  # pas dans le processus du clavier : GTK a le sien
+            x.XSetErrorHandler(self._handler)  # une fenêtre disparue ne doit pas arrêter le serveur
         self.x = x
 
     def _open(self, name: str) -> int | None:
@@ -74,6 +78,40 @@ class SurfaceSize:
         self.x.XFree(data)
         name = raw.split(b"\0")[0].decode("ascii", "ignore")
         return (self._open(name) if name.startswith(":") else None) or first
+
+    def pointer(self) -> tuple | None:
+        """(x, y, largeur, hauteur) du pointeur sur l'écran du haut. Ne touche qu'à la fenêtre racine."""
+        first = self.x and self._open(":0")
+        if not first:
+            return None
+        display = self._focused(first)
+        top = self.x.XDefaultRootWindow(display)
+        root, child = C.c_ulong(), C.c_ulong()
+        rx, ry, wx, wy, mask = C.c_int(), C.c_int(), C.c_int(), C.c_int(), C.c_uint()
+        x, y, w, h, border, depth = C.c_int(), C.c_int(), C.c_uint(), C.c_uint(), C.c_uint(), C.c_uint()
+        if not self.x.XQueryPointer(display, top, C.byref(root), C.byref(child), C.byref(rx), C.byref(ry),
+                                    C.byref(wx), C.byref(wy), C.byref(mask)):
+            return None
+        if not self.x.XGetGeometry(display, top, C.byref(root), C.byref(x), C.byref(y), C.byref(w), C.byref(h),
+                                   C.byref(border), C.byref(depth)) or not w.value or not h.value:
+            return None
+        return rx.value, ry.value, w.value, h.value
+
+    def steam_focused(self) -> bool:
+        """L'interface Steam est-elle devant ? Dans un jeu, la souris doit rester une souris."""
+        display = self.x and self._open(":0")
+        if not display:
+            return False
+        atom = self.x.XInternAtom(display, b"GAMESCOPE_FOCUSED_APP", 0)
+        kind, fmt, count, after = C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong()
+        data = C.c_void_p()
+        self.x.XGetWindowProperty(display, self.x.XDefaultRootWindow(display), atom, 0, 1, 0, 0, C.byref(kind),
+                                  C.byref(fmt), C.byref(count), C.byref(after), C.byref(data))
+        if not data.value:
+            return True  # aucune application au premier plan
+        app = C.cast(data, C.POINTER(C.c_ulong))[0] if count.value else 0
+        self.x.XFree(data)
+        return app in (0, STEAM_APP)
 
     def get(self) -> tuple[int, int]:
         first = self.x and self._open(":0")

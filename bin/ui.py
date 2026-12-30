@@ -16,6 +16,8 @@ import cairo
 
 import atomic_json
 import dash_stats
+import finger
+import kvm_gamescope
 import kvm_control
 import pen_mode as pm
 import thor_app as core
@@ -302,7 +304,7 @@ AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "
 
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
-        self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False}
+        self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True}
         self.dash = dash_stats.DashStats()
         self.notice, self.notice_until = "", 0.0
         self._confirm: tuple[str, float] = ("", 0.0)
@@ -324,6 +326,15 @@ class ModernApp(core.ThorApp):
         if asleep and self.mode != "ps":
             self.mode = "dash"  # et ce premier toucher ouvre le tableau de bord
         self.dash.source = self.stats.get_stats
+        self.finger_drag = None
+        if not self.desktop:  # Steam ne défile qu'au doigt : le glissement du pavé en devient un
+            try:
+                surface = kvm_gamescope.SurfaceSize(quiet=False)
+                self.finger_drag = finger.FingerDrag(self.bridge, finger.Finger(), surface.pointer,
+                                                     lambda: self.prefs["drag_finger"] and self.mode != "ps"
+                                                     and surface.steam_focused())
+            except OSError as err:
+                self.logger.log(core.DebugCode.ERR_UINPUT_SETUP, f"virtual finger unavailable: {err}")
         self._started = True
 
     def _wake_screen(self) -> None:
@@ -396,6 +407,8 @@ class ModernApp(core.ThorApp):
 
     def cleanup(self) -> None:
         self.dash.set_active(False)
+        if self.finger_drag:
+            self.finger_drag.finger.close()
         self.kvm.stop(forget=False)
         super().cleanup()
 
@@ -486,8 +499,10 @@ class ModernApp(core.ThorApp):
             ("Clic milieu à 3 doigts", lambda: g.three_finger_middle_click, lambda: self.setting(three_finger_middle_click=not g.three_finger_middle_click)),
             ("Balayages à 3 doigts", lambda: g.three_finger_swipe_enabled, lambda: self.setting(three_finger_swipe_enabled=not g.three_finger_swipe_enabled)),
         )
+        toggles = (("Glisser = doigt (Steam)", lambda: self.prefs["drag_finger"],
+                    lambda: self.pref("drag_finger", not self.prefs["drag_finger"])),) + toggles
         for i, (label, state, flip) in enumerate(toggles):
-            out.append(Widget(f"t{i}", M + 10, 344 + i * 76, lw - 20, 72, "switch", label, flip, state))
+            out.append(Widget(f"t{i}", M + 10, 344 + i * 68, lw - 20, 64, "switch", label, flip, state))
         choices = (
             ("Extinction auto", lambda: duration(self.prefs["blank_s"]), lambda: self.pref("blank_s", after(BLANK_CHOICES, self.prefs["blank_s"]))),
             ("Extinction si masqué", lambda: duration(self.prefs["hide_s"]), lambda: self.pref("hide_s", after(HIDE_CHOICES, self.prefs["hide_s"]))),

@@ -94,6 +94,9 @@ class Input:
         # position de l'écran du haut dans l'ensemble du bureau : x, y, largeur, hauteur en fractions
         self.geometry = geometry or (lambda: (0.0, 0.0, 1.0, 1.0))
         self.warp = warp  # mode jeu : placement absolu par gamescope
+        self.finger = None  # mode jeu : doigt virtuel, pour faire défiler Steam
+        self.finger_wanted = lambda: True  # faux dans un jeu : le bouton gauche reste alors une souris
+        self.finger_mouse = False  # le geste en cours est fait à la souris
         self.held: set[tuple[int, int]] = set()
         self.touching = False
         self.lock = threading.RLock()
@@ -131,10 +134,27 @@ class Input:
                 for axis, value in ((REL_WHEEL, -int(msg.get("dy", 0))), (REL_HWHEEL, int(msg.get("dx", 0)))):
                     if value:
                         self.dev.emit(self.dev.mouse, (EV_REL, axis, max(-10, min(10, value))))
+            elif kind == "f" and msg.get("p") in ("down", "move", "up"):
+                self._finger(msg["p"], float(msg.get("x", 0)), float(msg.get("y", 0)))
             elif kind == "touch" and msg.get("p") in ("down", "move", "up"):
                 self._touch(msg["p"], float(msg.get("x", 0)), float(msg.get("y", 0)))
             elif kind == "release":
                 self.release_all()
+
+    def _finger(self, phase: str, x: float, y: float) -> None:
+        """Le bouton gauche de la page : un doigt dans l'interface Steam, la souris dans un jeu."""
+        if phase == "down":
+            self.finger_mouse = not (self.finger and self.finger_wanted())
+        if not self.finger_mouse:
+            if phase == "up":
+                self.finger.lift()
+            else:
+                self.finger.touch(x, y)
+            return
+        if phase != "up":
+            self.handle({"t": "a", "x": x, "y": y})
+        if phase != "move":
+            self.handle({"t": "b", "b": 0, "d": phase == "down", "abs": True})
 
     def _touch(self, phase: str, x: float, y: float) -> None:
         """L'écran du bas est dessiné par le clavier : le toucher lui est transmis par son socket."""
@@ -157,6 +177,8 @@ class Input:
                 self._key(fd, code, False)
             if self.touching:
                 self._touch("up", 0, 0)
+            if self.finger:
+                self.finger.lift()
 
     def type_text(self, text: str, delay: float = 0.008) -> int:
         strokes, missed = keystrokes(text[:5000])

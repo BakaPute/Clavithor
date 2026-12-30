@@ -22,6 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import finger
 import kvm_control
 import kvm_gamescope
 import kvm_input
@@ -211,6 +212,11 @@ class State:
             if not self.portal and not inp.warp:
                 try:
                     inp.warp = kvm_gamescope.Warp()
+                    try:
+                        inp.finger = inp.finger or finger.Finger()
+                        inp.finger_wanted = kvm_gamescope.SurfaceSize().steam_focused
+                    except OSError:
+                        pass  # sans lui, la souris reste une souris
                 except (OSError, RuntimeError, AttributeError) as err:
                     print(json.dumps({"progress": f"Pointeur direct indisponible : {err}"}), file=sys.stderr, flush=True)
 
@@ -348,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
                 sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")))
                 self.state.error = ""
                 self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
-                                 "direct": bool(self.state.portal or self.state.input.warp),
+                                 "direct": bool(self.state.portal or self.state.input.warp), "finger": bool(getattr(self.state.input, "finger", None)),
                                  "best": self.state.codec})
             elif url.path == "/api/bye":  # page fermée
                 if self.state.session:

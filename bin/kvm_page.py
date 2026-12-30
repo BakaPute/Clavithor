@@ -54,6 +54,7 @@ main{flex:1;display:flex;min-height:0;min-width:0}
 #screens{flex:1;display:flex;flex-direction:column;padding:12px;min-width:0;min-height:0}
 #screens video{width:100%;min-width:0;min-height:0;object-fit:contain;touch-action:none;cursor:crosshair}
 #top{flex:var(--a,.64) 1 0}#bottom{flex:var(--b,.36) 1 0}
+#screens.single video{flex:1 1 0}
 #split{flex:none;height:14px;display:grid;place-items:center;cursor:row-resize;touch-action:none}
 #split::after{content:"";width:56px;height:4px;border-radius:4px;background:var(--line);transition:background .12s,width .12s}
 #split:hover::after{background:var(--acc);width:90px}
@@ -115,6 +116,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
         <div class="menu" id="settings" hidden>
           <div class="seg" id="layout" role="group" aria-label="Disposition"><button data-side="0">Empilés</button><button data-side="1">Côte à côte</button></div>
           <label class="row" title="Pour viser dans un jeu : le curseur n'est alors pas dessiné ici">Souris de jeu<input type="checkbox" id="relative"></label>
+          <label class="row" id="dragRow" title="Interface Steam : tirer avec le bouton gauche fait défiler, comme sur l'écran tactile">Glisser comme au doigt<input type="checkbox" id="drag" checked></label>
           <label class="row">Vidéo<select id="codec"><option value="h264">Matérielle</option><option value="vp8">Compatible</option></select></label>
           <label class="row">Infos de performance<input type="checkbox" id="perf"></label>
           <hr>
@@ -178,7 +180,7 @@ NumpadSubtract:74,Numpad4:75,Numpad5:76,Numpad6:77,NumpadAdd:78,Numpad1:79,Numpa
 F11:87,F12:88,NumpadEnter:96,ControlRight:97,NumpadDivide:98,PrintScreen:99,AltRight:100,Home:102,ArrowUp:103,PageUp:104,ArrowLeft:105,
 ArrowRight:106,End:107,ArrowDown:108,PageDown:109,Insert:110,Delete:111,Pause:119,MetaLeft:125,MetaRight:126,ContextMenu:127};
 
-let pc = null, channel = null, desktop = false, direct = false, held = new Set(), retry = null;
+let pc = null, channel = null, desktop = false, direct = false, canFinger = false, held = new Set(), retry = null;
 const send = m => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(m)); };
 
 async function connect() {
@@ -190,6 +192,8 @@ async function connect() {
   if (peer !== pc) return;
   desktop = offer.desktop;
   direct = offer.direct;
+  canFinger = !!offer.finger;
+  $("dragRow").hidden = !canFinger;
   if (offer.best === "vp8") $("codec").value = "vp8";
   const names = offer.tracks.slice();
   const videos = names.filter(n => n !== "audio");
@@ -269,7 +273,7 @@ function onKey(e, down) {
 }
 addEventListener("keydown", e => onKey(e, true));
 addEventListener("keyup", e => onKey(e, false));
-const releaseAll = () => { held.clear(); send({t: "release"}); };
+const releaseAll = () => { held.clear(); fingering = false; send({t: "release"}); };
 addEventListener("blur", releaseAll);
 document.addEventListener("visibilitychange", () => document.hidden && releaseAll());
 document.querySelectorAll("header button, #panel button").forEach(b => b.addEventListener("mouseup", () => b.blur()));
@@ -314,14 +318,19 @@ document.addEventListener("pointerlockchange", () => {
   if (!locked()) releaseAll();
   drawCursor();
 });
-let wheelX = 0, wheelY = 0;
+let wheelX = 0, wheelY = 0, fingering = false;
+/* Steam ne fait défiler qu'au doigt : en mode jeu, le bouton gauche pose un doigt */
+const asFinger = () => canFinger && !desktop && !relative() && $("drag").checked;
+const finger = p => send({t: "f", p, ...spot});
+const liftFinger = () => { if (fingering) { fingering = false; finger("up"); } };
+top_.addEventListener("lostpointercapture", liftFinger);
 top_.addEventListener("pointermove", e => {
   if (relative()) return send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
   if (locked()) {
     const b = box(top_);
     spot.x = clamp(spot.x + e.movementX / b.w); spot.y = clamp(spot.y + e.movementY / b.h);
   } else Object.assign(spot, inside(top_, e));
-  send({t: "a", ...spot});
+  if (fingering) finger("move"); else send({t: "a", ...spot});
   drawCursor();
 });
 for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventListener(type, e => {
@@ -329,6 +338,10 @@ for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventLis
   document.activeElement.blur();
   if (d && !locked()) { top_.setPointerCapture(e.pointerId); Object.assign(spot, inside(top_, e)); }
   const abs = !relative();
+  if (e.button === 0 && (d ? asFinger() : fingering)) {
+    if (d) { fingering = true; finger("down"); } else liftFinger();
+    return;
+  }
   if (abs) send({t: "a", ...spot});
   send({t: "b", b: e.button, d, abs});
 });
@@ -368,6 +381,7 @@ function applyView(videos) {
   mark("view", "view", view);
   for (const name of ["top", "bottom"]) $(name).hidden = !shown.includes(name) || (view !== "both" && view !== name);
   $("split").hidden = $("top").hidden || $("bottom").hidden;
+  $("screens").classList.toggle("single", $("split").hidden);
   drawCursor();
 }
 function setShare(a) {
@@ -408,6 +422,8 @@ showPanel(memory.get("panel") !== "0");
 showTab("textTab");
 const showStats = on => { $("stats").hidden = !on; $("perf").checked = on; memory.set("perf", on ? "1" : "0"); };
 $("perf").onchange = () => { showStats($("perf").checked); $("perf").blur(); };
+$("drag").checked = memory.get("drag") !== "0";
+$("drag").onchange = () => { memory.set("drag", $("drag").checked ? "1" : "0"); $("drag").blur(); };
 $("relative").onchange = () => { $("relative").blur(); drawCursor(); };
 showStats(memory.get("perf") === "1");
 const split = $("split");
