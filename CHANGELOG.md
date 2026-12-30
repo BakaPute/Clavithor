@@ -3,6 +3,10 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Changed:** the bottom bar has five tabs; keyboard, trackpad and split are under **Saisie**, the IPKVM under **Accès**, and each tab's pages are picked at the top.
+- **Added:** your own fan curves (drawn on screen, with safety floors) and power profiles (CPU underclock, GPU ceiling, fan curve), independent from Armada's three modes. A root process started by the Decky plugin writes them to `/etc/armada`, keeping the previous values. New: `bin/tuning.py`, `bin/root_service.py`.
+- **Added:** an LSFG profile manager for every installed game, and a notice telling whether the LSFG layer is loaded in the running game.
+- **Added:** an optional 80 % battery limit using [Gleipnir](https://github.com/venatrix-ritz/Gleipnir) (bundled in `gleipnir/`, GPL-2.0-or-later). It does nothing until its test has passed on the console.
 - **Added:** a **Jeu** page on the bottom screen: Armada Control's power profiles and fan curve, lsfg-vk settings of the running game (shared with Decky LSFG-VK), a report after each game and low-battery / overheating alerts. New: `bin/game_info.py`.
 - **Added:** screenshots and video recording from the IPKVM page, saved on the PC.
 - **Added:** the bottom-screen header shows whether the battery charges (bolt, green arrow up) or drains (red arrow down).

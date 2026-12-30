@@ -13,6 +13,14 @@ main() {
     sudo -v || exit 1
     sudo rm -rf "$plugins/thor-input"
     sudo systemctl restart plugin_loader.service
+    # limite de charge installee par Clavithor (on la laisse si le module Gleipnir est la)
+    if [ -e /var/local/bin/gleipnir ] && [ ! -d "$plugins/gleipnir" ]; then
+        sudo systemctl disable --now gleipnir.service gleipnir-sleep.service
+        sudo /var/local/bin/gleipnir --restore
+        sudo rm -f /var/local/bin/gleipnir /etc/systemd/system/gleipnir.service /etc/systemd/system/gleipnir-sleep.service
+        sudo rm -rf /var/lib/gleipnir
+        sudo systemctl daemon-reload
+    fi
     systemctl --user disable --now touch-master.service
     pkill -u "$(id -u)" -f 'thor-input/bin/thor_app.py'
 

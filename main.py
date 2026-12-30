@@ -240,6 +240,16 @@ def _install_version(sha: str) -> None:
     VERSION_FILE.write_text(sha + "\n", encoding="utf-8")
 
 
+def _start_root_service() -> subprocess.Popen | None:
+    """La partie administrateur (ventilateur, profils, limite de charge), avec le Python du système."""
+    folder = DRIVER_SRC / "bin" if DRIVER_SRC.is_dir() else PLUGIN_DIR / "bin"
+    script = folder / "root_service.py"
+    if not script.is_file():
+        return None
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
+    return subprocess.Popen(["/usr/bin/python3", "-I", "-B", str(script), str(HOME), str(PLUGIN_DIR)], env=env)
+
+
 def _restart_decky() -> None:
     # différé et détaché : le redémarrage ne doit pas tuer la réponse
     _run(["systemd-run", "--on-active=3", "systemctl", "restart", "plugin_loader.service"], 15)
@@ -248,6 +258,11 @@ def _restart_decky() -> None:
 class Plugin:
     def __init__(self) -> None:
         self.logger = DebugLogger("plugin")
+        self._service = None
+
+    async def _unload(self) -> None:
+        if self._service:
+            self._service.terminate()
 
     async def _main(self) -> None:
         """Called automatically by Decky Loader on startup."""
@@ -259,6 +274,10 @@ class Plugin:
             self.logger.log(DebugCode.DAEMON_STARTING, "Installed or updated the shipped driver files in the user's home")
             if changed["unit"]:
                 self._run_systemctl("daemon-reload", None)
+        try:
+            self._service = _start_root_service()
+        except OSError as err:
+            self.logger.log(DebugCode.ERR_SERVICE_START, f"root service: {err}")
         cfg = _read_config()
         if cfg.get("enabled", True):
             if not _is_running():

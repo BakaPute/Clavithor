@@ -15,6 +15,7 @@ from typing import Callable
 import cairo
 
 import atomic_json
+import charge
 import dash_stats
 import finger
 import game_info
@@ -22,6 +23,7 @@ import kvm_gamescope
 import kvm_control
 import pen_mode as pm
 import thor_app as core
+import tuning
 from thor_app import GLib
 
 W, H = core.SCREEN_WIDTH, core.SCREEN_HEIGHT
@@ -54,8 +56,14 @@ QUICK = (
     ("Précédent", (PREV,)), ("Lecture", (PLAY,)), ("Suivant", (NEXT,)), ("Entrée", (ENTER,)),
 )
 CHIPS = ("Menu Steam", "Menu rapide", "Échap", "Alt + Tab", "Entrée")
-TABS = (("dash", "Infos"), ("game", "Jeu"), ("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"), ("quick", "Accès"),
-        ("kvm", "IPKVM"), ("settings", "Réglages"))
+TABS = (("dash", "Infos", "dash"), ("game", "Jeu", "game"), ("input", "Saisie", "keyboard"),
+        ("quick", "Accès", "quick"), ("settings", "Réglages", "settings"))
+GROUPS = {"input": ("trackpad", "keyboard", "split"), "quick": ("quick", "kvm")}
+INPUT_PAGES = (("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"))
+QUICK_PAGES = (("quick", "Raccourcis"), ("kvm", "IPKVM"))
+GAME_PAGES = (("profiles", "Profils"), ("fan", "Ventilo"), ("lsfg", "LSFG"), ("charge", "Batterie"))
+LSFG_ROWS = 5
+FAN_X, FAN_Y, FAN_W, FAN_H = M + 100, 280.0, W - 2 * M - 140, 470.0
 DASH_CHOICES = (60, 300, 900, 0)
 ICONS = {"Menu Steam": "steam", "Menu rapide": "dots", "Overlay": "layers", "Capture": "camera", "Échap": "esc",
          "Alt + Tab": "windows", "Plein écran": "full", "Fermer": "close", "Copier": "copy", "Coller": "paste",
@@ -312,7 +320,8 @@ AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "
 
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
-        self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True}
+        self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
+                      "input_page": "trackpad", "game_page": "profiles"}
         self.dash = dash_stats.DashStats()
         self.notice, self.notice_until = "", 0.0
         self._confirm: tuple[str, float] = ("", 0.0)
@@ -327,6 +336,10 @@ class ModernApp(core.ThorApp):
         self.game = game_info.GameWatch(lambda: self.stats.get_stats(), dash_stats.FrameMeter(), REPORT_PATH,
                                         self._kvm_changed, lambda message: GLib.idle_add(self._alert, message))
         self._flow: float | None = None  # glissière LSFG en cours de réglage
+        self.tune = tuning.Store(os.path.dirname(core.CONFIG_PATH))
+        self._tune_asked = 0.0
+        self._draft: list[int] | None = None  # courbe en cours de dessin
+        self._lsfg_page = 0
         self._started = False
         asleep = not os.path.exists(AWAKE_FLAG)
         super().__init__()
@@ -432,6 +445,20 @@ class ModernApp(core.ThorApp):
         """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
         self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
         self.game.show(self.mode == "game" and not self.screen_off and not self.ui_hidden)
+        self._watch_tune()
+
+    def _watch_tune(self) -> None:
+        """Ce que le module Decky a répondu à la dernière demande."""
+        if not self.tune.sent:
+            return
+        result = self.tune.answer()
+        if result:
+            if not result.get("ok"):
+                self.say(f"Refusé : {result.get('error', '?')}", 6.0)
+            self.game.poke()
+        elif time.monotonic() - self._tune_asked > 8:
+            self.tune.sent = None
+            self.say("Le module Decky ne répond pas : redémarre la console", 6.0)
 
     def cleanup(self) -> None:
         self.dash.set_active(False)
@@ -467,6 +494,32 @@ class ModernApp(core.ThorApp):
             self.stats.request_bottom_brightness(max(1, pct))
 
     # -- widgets ----------------------------------------------------------------------------------------
+    def _open_tab(self, group: str) -> None:
+        mode = self.prefs["input_page"] if group == "input" else group
+        self.set_mode(mode, restart_hint=False)
+
+    def _open_input(self, mode: str) -> None:
+        self.pref("input_page", mode)
+        self.set_mode(mode, restart_hint=False)
+
+    def _open_game(self, page: str) -> None:
+        self.pref("game_page", page)
+        self.game.poke()
+
+    def _header_widgets(self) -> list[Widget]:
+        """Les sous-pages de l'onglet, en haut."""
+        if self.mode in GROUPS["input"]:
+            pages, go, on = INPUT_PAGES, self._open_input, lambda k: self.mode == k
+        elif self.mode in GROUPS["quick"]:
+            pages, go, on = QUICK_PAGES, lambda k: self.set_mode(k, restart_hint=False), lambda k: self.mode == k
+        elif self.mode == "game":
+            pages, go, on = GAME_PAGES, self._open_game, lambda k: self.prefs["game_page"] == k
+        else:
+            return []
+        step = 500.0 / len(pages)
+        return [Widget("sub_" + key, 496 + i * step, 12, step - 8, 60, "segment", label,
+                       lambda key=key: go(key), lambda key=key: on(key)) for i, (key, label) in enumerate(pages)]
+
     def widgets(self) -> list[Widget]:
         if self.ui_hidden:
             return [Widget("show", *core.OPEN_BUTTON, "button", "Afficher", lambda: self.set_ui_hidden(False))]
@@ -475,9 +528,11 @@ class ModernApp(core.ThorApp):
         if self.mode == "ps":
             return out + [Widget("leave_ps", 820, 12, 176, 60, "button", "Quitter PS", lambda: self.set_mode("trackpad"))]
         tw = (W - M * (len(TABS) + 1)) / len(TABS)
-        for i, (mode, label) in enumerate(TABS):
-            out.append(Widget("tab_" + mode, M + i * (tw + M), NAV_Y + 8, tw, 96, "tab", label,
-                              lambda m=mode: self.set_mode(m, restart_hint=False), lambda m=mode: self.mode == m, mode))
+        for i, (group, label, pic) in enumerate(TABS):
+            out.append(Widget("tab_" + group, M + i * (tw + M), NAV_Y + 8, tw, 96, "tab", label,
+                              lambda g=group: self._open_tab(g),
+                              lambda g=group: self.mode in GROUPS.get(g, (g,)), pic))
+        out += self._header_widgets()
         if self.mode == "trackpad":
             cw = (W - M * 6) / 5
             out += [Widget("chip_" + n, M + i * (cw + M), 94, cw, 72, "button", n, lambda n=n: self.shortcut(n))
@@ -510,27 +565,183 @@ class ModernApp(core.ThorApp):
             out.append(Widget("dash_kvm", 832, 708, 394, 246, "area", "", lambda: self.set_mode("kvm", restart_hint=False)))
         return out
 
+    @staticmethod
+    def _row(prefix: str, x: float, y: float, w: float, h: float, items, gap: float = M) -> list[Widget]:
+        """Une rangée de segments : items = [(clé, texte, action, actif)]."""
+        step = (w + gap) / max(1, len(items))
+        return [Widget(f"{prefix}_{key}", x + i * step, y, step - gap, h, "segment", label, act, on)
+                for i, (key, label, act, on) in enumerate(items)]
+
+    def _custom_on(self) -> bool:
+        power = self.game.data["power"] or {}
+        return self.tune.profile is not None and power.get("profile") == tuning.CUSTOM_SLOT
+
+    def _send_tune(self) -> None:
+        self.tune.send()
+        self._tune_asked = time.monotonic()
+
+    def _pick_mode(self, name: str) -> None:
+        if self.tune.profile is not None:
+            self.tune.profile = None
+            self._send_tune()
+        self.game.set_profile(name)
+
+    def _pick_profile(self, index: int) -> None:
+        self.tune.profile = index
+        self._send_tune()
+
+    def _new_profile(self) -> None:
+        index = self.tune.add_profile()
+        if index is not None:
+            self._pick_profile(index)
+
+    def _edit_profile(self, key: str, value) -> None:
+        self.tune.profiles[self.tune.profile][key] = value
+        self._send_tune()
+
+    def _drop_profile(self) -> None:
+        self.tune.remove_profile(self.tune.profile)
+        self._tune_asked = time.monotonic()
+
+    def _pick_curve(self, index) -> None:
+        self.tune.fan = index
+        self._send_tune()
+
+    def _new_curve(self) -> None:
+        index = self.tune.add_curve()
+        if index is not None:
+            self._pick_curve(index)
+
+    def _drop_curve(self) -> None:
+        self.tune.remove_curve(self.tune.fan)
+        self._tune_asked = time.monotonic()
+
+    def _draw_point(self, index: int, fraction: float) -> None:
+        if self.tune.fan is None:
+            return
+        draft = list(self._draft or self.tune.curves[self.tune.fan])
+        value = max(tuning.FLOORS[index], min(100, round(fraction * 20) * 5))
+        draft = [min(v, value) if i < index else max(v, value) for i, v in enumerate(draft)]
+        draft[index] = value
+        self._draft = tuning.safe_curve(draft)
+
+    def _commit_curve(self) -> None:
+        draft, self._draft = self._draft, None
+        if draft is not None and self.tune.fan is not None:
+            self.tune.curves[self.tune.fan] = draft
+            self._send_tune()
+
+    def _charge(self, action: str) -> None:
+        self.tune.send_charge(action)
+        self._tune_asked = time.monotonic()
+        self.say("Demande envoyée…", 2.0)
+
     def _game_widgets(self) -> list[Widget]:
+        page = self.prefs["game_page"]
+        return {"profiles": self._profile_widgets, "fan": self._fan_widgets, "lsfg": self._lsfg_widgets,
+                "charge": self._charge_widgets}.get(page, self._profile_widgets)()
+
+    def _profile_widgets(self) -> list[Widget]:
+        data, tune, inner = self.game.data, self.tune, W - 2 * M - 44
+        out = [Widget("alerts", W - M - 312, 722, 290, 56, "switch", "Alertes", self._flip_alerts,
+                      lambda: self.prefs["alerts"])]
+        if not data["power"]:
+            return out
+        out += self._row("p", M + 22, 146, inner, 80, [
+            (name, game_info.PROFILE_NAMES[name], lambda name=name: self._pick_mode(name),
+             lambda name=name: not self._custom_on() and (self.game.data["power"] or {}).get("profile") == name)
+            for name in game_info.PROFILES])
+        chips = [(str(i), f"Perso {i + 1}", lambda i=i: self._pick_profile(i),
+                  lambda i=i: self.tune.profile == i and self._custom_on()) for i in range(len(tune.profiles))]
+        if len(tune.profiles) < tuning.MAX_PROFILES:
+            chips.append(("new", "+ Nouveau", self._new_profile, lambda: False))
+        chip = (inner - 4 * M) / 5
+        out += self._row("u", M + 22, 308, len(chips) * (chip + M) - M, 66, chips)
+        if tune.profile is None:
+            return out
+        now, left, width = tune.profiles[tune.profile], M + 220, W - 2 * M - 242
+        out += self._row("cpu", left, 396, width, 66, [
+            (k, tuning.CPU_NAMES[k].replace("Bridé ", "").capitalize(), lambda k=k: self._edit_profile("cpu", k),
+             lambda k=k: now["cpu"] == k) for k in tuning.CPU_LEVELS], 10)
+        out += self._row("gpu", left, 476, width, 66, [
+            (str(k), f"{k} %", lambda k=k: self._edit_profile("gpu", k), lambda k=k: now["gpu"] == k)
+            for k in tuning.GPU_STEPS], 10)
+        curves = [("auto", "Du mode", lambda: self._edit_profile("curve", None), lambda: now.get("curve") is None)]
+        curves += [(str(i), f"Courbe {i + 1}", lambda i=i: self._edit_profile("curve", i),
+                    lambda i=i: now.get("curve") == i) for i in range(len(tune.curves))]
+        out += self._row("cv", left, 556, width, 66, curves, 10)
+        out.append(Widget("drop_profile", W - M - 312, 636, 290, 54, "danger", "Supprimer ce profil", self._drop_profile))
+        return out
+
+    def _fan_widgets(self) -> list[Widget]:
+        tune = self.tune
+        items = [("auto", "Selon le mode", lambda: self._pick_curve(None), lambda: self.tune.fan is None)]
+        items += [(str(i), f"Courbe {i + 1}", lambda i=i: self._pick_curve(i), lambda i=i: self.tune.fan == i)
+                  for i in range(len(tune.curves))]
+        if len(tune.curves) < tuning.MAX_CURVES:
+            items.append(("new", "+ Nouvelle", self._new_curve, lambda: False))
+        out = self._row("f", M + 22, 146, W - 2 * M - 44, 72, items)
+        if tune.fan is not None:
+            column = FAN_W / len(tuning.TEMPS)
+            out += [Widget(f"point{i}", FAN_X + i * column, FAN_Y - 30, column, FAN_H + 60, "vslider", "",
+                           lambda f, i=i: self._draw_point(i, (f * (FAN_H + 60) - 30) / FAN_H))
+                    for i in range(len(tuning.TEMPS))]
+            out.append(Widget("drop_curve", W - M - 312, 890, 290, 56, "danger", "Supprimer la courbe", self._drop_curve))
+        return out
+
+    def _lsfg_widgets(self) -> list[Widget]:
         data, out = self.game.data, []
-        third = (W - 2 * M - 44 - 2 * M) / 3
-        if data["power"]:
-            for i, name in enumerate(game_info.PROFILES):
-                label = game_info.PROFILE_NAMES[name]
-                out.append(Widget("p_" + name, M + 22 + i * (third + M), 146, third, 84, "segment", label,
-                                  lambda name=name: self.game.set_profile(name),
-                                  lambda name=name: (self.game.data["power"] or {}).get("profile") == name))
-        if data["lsfg"]:
-            quarter = (W - 2 * M - 44 - 3 * M) / 4
-            for i, n in enumerate(game_info.MULTIPLIERS):
-                out.append(Widget(f"x{n}", M + 22 + i * (quarter + M), 522, quarter, 80, "segment",
-                                  "Désactivé" if n == 1 else f"× {n}", lambda n=n: self.game.set_lsfg("multiplier", n),
-                                  lambda n=n: (self.game.data["lsfg"] or {}).get("multiplier") == n))
-            out.append(Widget("flow", M + 22, 616, 746, 104, "slider", "Qualité du flux", self._set_flow, self._flow_fraction))
-            out.append(Widget("perf", M + 22 + 746 + M, 616, W - 2 * M - 44 - 746 - M, 104, "toggle", "Mode léger",
-                              lambda: self.game.set_lsfg("performance_mode", not (self.game.data["lsfg"] or {}).get("performance_mode")),
-                              lambda: bool((self.game.data["lsfg"] or {}).get("performance_mode"))))
-        out.append(Widget("alerts", W - M - 312, 758, 290, 62, "switch", "Alertes", self._flip_alerts,
-                          lambda: self.prefs["alerts"]))
+        if not data["lsfg_installed"]:
+            return out
+        games, selected = data["games"], self.game.selected
+        pages = max(1, math.ceil(len(games) / LSFG_ROWS))
+        self._lsfg_page = min(self._lsfg_page, pages - 1)
+        start = self._lsfg_page * LSFG_ROWS
+        for i, (appid, name) in enumerate(games[start:start + LSFG_ROWS]):
+            out.append(Widget(f"g{appid}", M + 22, 140 + i * 66, W - 2 * M - 44, 60, "row", name,
+                              lambda a=appid: self.game.pick(a), lambda a=appid: a == self.game.selected))
+        if pages > 1:
+            turn = lambda d: setattr(self, "_lsfg_page", (self._lsfg_page + d) % pages)
+            out += [Widget("prev", M + 22, 476, 250, 54, "button", "Précédents", lambda: turn(-1)),
+                    Widget("next", W - M - 272, 476, 250, 54, "button", "Suivants", lambda: turn(1))]
+        if not selected:
+            return out
+        if not data["lsfg"]:
+            if selected not in data["profiles"]:
+                out.append(Widget("create", 320, 740, 600, 100, "primary", "Créer un profil LSFG", self.game.create_lsfg))
+            return out
+        out += self._row("x", M + 22, 660, W - 2 * M - 44, 76, [
+            (str(n), "Désactivé" if n == 1 else f"× {n}", lambda n=n: self.game.set_lsfg("multiplier", n),
+             lambda n=n: (self.game.data["lsfg"] or {}).get("multiplier") == n) for n in game_info.MULTIPLIERS])
+        out.append(Widget("flow", M + 22, 748, 746, 104, "slider", "Qualité du flux", self._set_flow, self._flow_fraction))
+        out.append(Widget("perf", M + 22 + 746 + M, 748, W - 2 * M - 44 - 746 - M, 104, "toggle", "Mode léger",
+                          lambda: self.game.set_lsfg("performance_mode", not (self.game.data["lsfg"] or {}).get("performance_mode")),
+                          lambda: bool((self.game.data["lsfg"] or {}).get("performance_mode"))))
+        out.append(Widget("drop_lsfg", W - M - 312, 888, 290, 56, "danger", "Supprimer le profil", self.game.delete_lsfg))
+        return out
+
+    def _charge_state(self) -> str:
+        """absent, testing, untested, on ou off."""
+        status = self.game.data["gleipnir"]
+        if not status:
+            return "absent"
+        if charge.verdict() == "running":
+            return "testing"
+        if not status.get("service_active"):
+            return "off"
+        return "on" if status.get("verified") else "untested"
+
+    def _charge_widgets(self) -> list[Widget]:
+        state = self._charge_state()
+        button = {"absent": ("install", "Installer la limite à 80 %"), "untested": ("test", "Lancer le test (5 min)"),
+                  "off": ("enable", "Activer la limite"), "on": ("disable", "Désactiver la limite")}.get(state)
+        if not button:
+            return []
+        action, label = button
+        out = [Widget("charge_" + action, 320, 640, 600, 110, "danger" if action == "disable" else "primary", label,
+                      lambda: self._charge(action))]
+        if state == "untested":
+            out.append(Widget("charge_off", 470, 780, 300, 64, "button", "Désactiver", lambda: self._charge("disable")))
         return out
 
     def _set_flow(self, f: float) -> None:
@@ -542,67 +753,35 @@ class ModernApp(core.ThorApp):
         return (value - game_info.FLOW_MIN) / (game_info.FLOW_MAX - game_info.FLOW_MIN)
 
     def _draw_game(self, cr) -> None:
-        data, width = self.game.data, W - 2 * M
-        card(cr, M, 92, width, 344, "PERFORMANCE ET VENTILATEUR · ARMADA")
-        power = data["power"]
+        page = self.prefs["game_page"]
+        {"fan": self._draw_fan, "lsfg": self._draw_lsfg, "charge": self._draw_charge}.get(page, self._draw_profiles)(cr)
+
+    def _draw_profiles(self, cr) -> None:
+        data, width, power = self.game.data, W - 2 * M, self.game.data["power"]
+        card(cr, M, 92, width, 150, "MODE D'ARMADA")
+        card(cr, M, 254, width, 446, "MES PROFILS")
         if not power:
-            text(cr, "Le service d'énergie d'Armada ne répond pas", W / 2, 190, 26, SUB, bold=False)
+            text(cr, "Le service d'énergie d'Armada ne répond pas", W / 2, 180, 26, SUB, bold=False)
         else:
-            curve = data["curves"].get(power["profile"], {})
-            points = curve.get("curve") or []
-            temp = power.get("temperature")
-            x, y, w, h = M + 90, 258.0, width - 420, 138.0
-            for pct in (0, 50, 100):
-                line = y + h - h * pct / 100
-                cr.rectangle(x, line, w, 1)
-                cr.set_source_rgb(*LINE)
-                cr.fill()
-                text(cr, f"{pct} %", x - 12, line, 18, SUB, "r", False)
-            if points:
-                def at(t, pwm):
-                    return x + w * (min(100, max(30, t)) - 30) / 70, y + h - h * pwm / 255
-                shown = [(30, points[0][1])] + [p for p in points if 30 < p[0] < 100] + [(100, points[-1][1])]
-                cr.move_to(*at(*shown[0]))
-                for point in shown[1:]:
-                    cr.line_to(*at(*point))
-                cr.set_source_rgb(*self.accent)
-                cr.set_line_width(3)
-                cr.stroke()
-                if temp:  # où en est la console sur sa courbe
-                    px, _ = at(temp, 0)
-                    cr.rectangle(px - 1, y, 2, h)
-                    cr.set_source_rgb(*AMBER)
-                    cr.fill()
-            for t in (40, 60, 80):
-                text(cr, f"{t}°", x + w * (t - 30) / 70, y + h + 20, 18, SUB, bold=False)
-            side = x + w + 40
-            text(cr, "Ventilateur", side, 272, 21, SUB, "l", False)
-            text(cr, curve.get("curve_name") or "—", side, 304, 28, TXT, "l", max_w=250)
-            if power.get("fan_pwm") is not None:
-                text(cr, f"{power['fan_pwm'] * 100 // 255} % maintenant", side, 342, 22, SUB, "l", False)
-            if temp:
-                text(cr, f"à {temp} °C", side, 374, 22, AMBER, "l", False)
+            temp, pwm = power.get("temperature"), power.get("fan_pwm")
+            if temp and pwm is not None:
+                text(cr, f"{temp} °C · ventilateur {pwm * 100 // 255} %", W - M - 22, 122, 22, SUB, "r", False)
+        if self.tune.profile is None:
+            lines = ("Un profil perso règle le processeur, la puce graphique et le ventilateur.",
+                     "Touche « + Nouveau » pour en créer un.")
+            for i, line in enumerate(lines):
+                text(cr, line, W / 2, 470 + i * 46, 25, SUB, bold=False, max_w=width - 60)
+        else:
+            for label, y in (("Processeur bridé", 429), ("Puce graphique", 509), ("Ventilateur", 589)):
+                text(cr, label, M + 22, y, 24, TXT, "l", max_w=190)
 
-        card(cr, M, 450, width, 286, "GÉNÉRATION D'IMAGES · LSFG")
-        if data["appid"]:
-            text(cr, data["name"], W - M - 22, 480, 24, self.accent, "r", max_w=640)
-        if not data["lsfg"]:
-            if not data["lsfg_installed"]:
-                lines = ("LSFG n'est pas installé.", "Installe-le avec le module Decky LSFG-VK.")
-            elif not data["appid"]:
-                lines = ("Aucun jeu en cours.", "Lance un jeu pour le régler d'ici.")
-            else:
-                lines = ("Ce jeu n'a pas encore de profil LSFG.", "Active-le une première fois dans Decky LSFG-VK.")
-            text(cr, lines[0], W / 2, 572, 30, TXT)
-            text(cr, lines[1], W / 2, 620, 24, SUB, bold=False)
-
-        card(cr, M, 750, width, 208, "DERNIÈRE PARTIE")
+        card(cr, M, 712, width, 246, "DERNIÈRE PARTIE")
         report = data["report"]
         if not report:
-            text(cr, "Le bilan s'affiche après une partie d'au moins une minute.", W / 2, 878, 24, SUB, bold=False)
+            text(cr, "Le bilan s'affiche après une partie d'au moins une minute.", W / 2, 866, 24, SUB, bold=False)
             return
         minutes = report["seconds"] // 60
-        text(cr, f"{report['name']} · {minutes // 60} h {minutes % 60:02d}", M + 22, 828, 25, TXT, "l", max_w=width - 44)
+        text(cr, f"{report['name']} · {minutes // 60} h {minutes % 60:02d}", M + 22, 806, 25, TXT, "l", max_w=width - 44)
         shown = lambda key, unit="": "—" if report.get(key) is None else f"{report[key]}{unit}"
         cells = (("FPS moyen", shown("fps_avg")), ("FPS bas", shown("fps_low")),
                  ("Processeur max", shown("cpu_max", " °C")), ("Puce max", shown("gpu_max", " °C")),
@@ -610,8 +789,110 @@ class ModernApp(core.ThorApp):
         step = (width - 44) / len(cells)
         for i, (label, value) in enumerate(cells):
             cx = M + 22 + step * (i + 0.5)
-            text(cr, value, cx, 882, 36, TXT, max_w=step - 8)
-            text(cr, label, cx, 926, 20, SUB, bold=False, max_w=step - 8)
+            text(cr, value, cx, 872, 36, TXT, max_w=step - 8)
+            text(cr, label, cx, 918, 20, SUB, bold=False, max_w=step - 8)
+
+    def _draw_fan(self, cr) -> None:
+        data, tune, power = self.game.data, self.tune, self.game.data["power"] or {}
+        card(cr, M, 92, W - 2 * M, 866, "VENTILATEUR")
+        left, top, width, height = FAN_X, FAN_Y, FAN_W, FAN_H
+        for pct in (0, 25, 50, 75, 100):
+            line = top + height - height * pct / 100
+            cr.rectangle(left, line, width, 1)
+            cr.set_source_rgb(*LINE)
+            cr.fill()
+            text(cr, f"{pct} %", left - 14, line, 19, SUB, "r", False)
+        column = width / len(tuning.TEMPS)
+        for i, temp in enumerate(tuning.TEMPS):
+            text(cr, f"{temp} °C", left + column * (i + 0.5), top + height + 34, 22, SUB, bold=False)
+        where = lambda i, pct: (left + column * (i + 0.5), top + height - height * pct / 100)
+        if tune.fan is not None:
+            values = self._draft or tune.curves[tune.fan]
+        else:  # la courbe du mode d'Armada en cours, en lecture seule
+            curve = data["curves"].get(power.get("profile"), {}).get("curve") or []
+            values = []
+            for temp in tuning.TEMPS:
+                below = [p for t, p in curve if t <= temp]
+                values.append(round((below[-1] if below else curve[0][1]) * 100 / 255) if curve else 0)
+        for i, value in enumerate(values):
+            (cr.move_to if i == 0 else cr.line_to)(*where(i, value))
+        cr.set_source_rgb(*self.accent)
+        cr.set_line_width(4)
+        cr.stroke()
+        if tune.fan is not None:
+            for i, value in enumerate(values):
+                x, y = where(i, value)
+                cr.new_sub_path()
+                cr.arc(x, y, 20, 0, math.tau)
+                cr.set_source_rgb(*self.accent)
+                cr.fill()
+                text(cr, f"{value} %", x, y - 42, 24, TXT)
+        temp, pwm = power.get("temperature"), power.get("fan_pwm")
+        now = f"Maintenant : {pwm * 100 // 255} % à {temp} °C" if temp and pwm is not None else ""
+        text(cr, now, M + 22, 250, 23, AMBER, "l", False)
+        hint = ("Fais glisser les points. Au moins 50 % à 80 °C et 80 % à 90 °C." if tune.fan is not None
+                else "Choisis une courbe, ou crées-en une, pour la dessiner.")
+        text(cr, hint, M + 22, 840, 23, SUB, "l", False, max_w=W - 2 * M - 44)
+        chosen = tune.profiles[tune.profile] if self._custom_on() else None
+        if chosen and chosen.get("curve") is not None:
+            text(cr, f"Le profil Perso {tune.profile + 1} impose sa propre courbe.", M + 22, 918, 23, AMBER, "l", False, max_w=850)
+
+    def _draw_lsfg(self, cr) -> None:
+        data, width = self.game.data, W - 2 * M
+        card(cr, M, 92, width, 446, "JEUX")
+        card(cr, M, 550, width, 408)
+        if not data["lsfg_installed"]:
+            text(cr, "LSFG n'est pas installé.", W / 2, 700, 32, TXT)
+            text(cr, "Installe-le avec le module Decky LSFG-VK.", W / 2, 752, 25, SUB, bold=False)
+            return
+        selected = self.game.selected
+        if not selected:
+            text(cr, "Aucun jeu installé trouvé.", W / 2, 300, 28, SUB, bold=False)
+            return
+        if len(data["games"]) > LSFG_ROWS:
+            pages = math.ceil(len(data["games"]) / LSFG_ROWS)
+            text(cr, f"{self._lsfg_page + 1} / {pages}", W / 2, 503, 24, SUB, bold=False)
+        name = dict(data["games"]).get(selected) or data["name"] or selected
+        text(cr, name, M + 22, 586, 30, self.accent, "l", max_w=width - 44)
+        if selected == data["appid"]:
+            note, ink = (("LSFG est chargé : les changements s'appliquent en direct.", GREEN) if data["loaded"]
+                         else ("LSFG n'est pas chargé dans ce jeu : relance le jeu.", AMBER))
+        else:
+            note, ink = "Les réglages seront pris au prochain lancement du jeu.", SUB
+        if data["lsfg"]:
+            text(cr, note, M + 22, 628, 23, ink, "l", False, max_w=width - 44)
+        elif selected not in data["profiles"]:
+            text(cr, "Ce jeu n'a pas de profil LSFG.", W / 2, 680, 28, SUB, bold=False)
+
+    def _draw_charge(self, cr) -> None:
+        st, width = self.stats.get_stats(), W - 2 * M
+        card(cr, M, 92, width, 866, "LIMITE DE CHARGE À 80 % · GLEIPNIR")
+        level = st.get("bat_cap", 0)
+        text(cr, f"{level} %", W / 2, 240, 120, TXT)
+        bar(cr, 220, 340, W - 440, 26, level / 100, RED if level <= 20 else GREEN)
+        mark = 220 + (W - 440) * 0.8
+        cr.rectangle(mark - 2, 330, 4, 46)
+        cr.set_source_rgb(*TXT)
+        cr.fill()
+        state, status = self._charge_state(), self.game.data["gleipnir"] or {}
+        title, color = {"absent": ("Pas installée", SUB), "off": ("Désactivée", SUB), "testing": ("Test en cours…", AMBER),
+                        "untested": ("À vérifier sur ta console", AMBER),
+                        "on": ("Active : la charge s'arrête à 80 %", GREEN)}[state]
+        text(cr, title, W / 2, 440, 38, color)
+        lines = {"absent": ("La batterie s'use moins si elle ne reste pas à 100 %.", "Rien ne change avant un test réussi sur ta console."),
+                 "off": ("La console charge normalement, jusqu'à 100 %.", ""),
+                 "testing": ("Garde le chargeur branché, ne touche à rien pendant 5 minutes.", ""),
+                 "untested": ("Branche le chargeur, batterie entre 10 et 90 %, puis lance le test.",
+                              "Tant qu'il n'a pas réussi, la charge n'est pas limitée."),
+                 "on": ("Elle reprend à 77 %.", "Après une mise à jour d'Armada, le test est à refaire.")}[state]
+        for i, line in enumerate(lines):
+            text(cr, line, W / 2, 500 + i * 42, 24, SUB, bold=False, max_w=width - 60)
+        last = charge.verdict() if status else None
+        if last in ("fail", "aborted", "refused"):
+            message = {"fail": "Dernier test : échec, la limite ne marche pas sur ce noyau.",
+                       "aborted": "Dernier test interrompu (chargeur débranché ?).",
+                       "refused": "Test refusé : vérifie que ça charge, entre 10 et 90 %."}[last]
+            text(cr, message, W / 2, 900, 24, AMBER, bold=False, max_w=width - 60)
 
     def _settings_widgets(self) -> list[Widget]:
         g = self.gesture
@@ -696,9 +977,9 @@ class ModernApp(core.ThorApp):
         w = next(w for w in self.widgets() if w.has(x, y))
         self._pressed[tid] = w.wid
         self._haptic()
-        if w.kind == "slider":
+        if w.kind in ("slider", "vslider"):
             self._sliding[tid] = w
-            self._slide(w, x)
+            self._slide(w, x, y)
         elif w.kind == "hold":
             self.held_ui_button, self.held_ui_button_tid = w.action, tid
             self.bridge.mouse_button(core.BTN_LEFT if w.action == "left" else core.BTN_RIGHT, True)
@@ -706,14 +987,17 @@ class ModernApp(core.ThorApp):
             w.action()
         GLib.idle_add(self.drawing_area.queue_draw)
 
-    def _slide(self, w: Widget, x: float) -> None:
-        w.action(min(1.0, max(0.0, (x - w.x - 24) / (w.w - 48))))
+    def _slide(self, w: Widget, x: float, y: float) -> None:
+        if w.kind == "vslider":
+            w.action(min(1.0, max(0.0, (w.y + w.h - y) / w.h)))
+        else:
+            w.action(min(1.0, max(0.0, (x - w.x - 24) / (w.w - 48))))
 
     def _handle_touch_move(self, tid: int, x: float, y: float, now: float) -> None:
         if self._touch_owner.get(tid) == "ui":
             self.last_event_time = time.time()
             if tid in self._sliding:
-                self._slide(self._sliding[tid], x)
+                self._slide(self._sliding[tid], x, y)
                 GLib.idle_add(self.drawing_area.queue_draw)
             return
         super()._handle_touch_move(tid, x, y, now)
@@ -725,6 +1009,8 @@ class ModernApp(core.ThorApp):
             value, self._flow = self._flow, None
             self.game.data["lsfg"] = dict(self.game.data["lsfg"] or {}, flow_scale=value)
             self.game.set_lsfg("flow_scale", value)  # une seule écriture, au lâcher
+        if slid and slid.kind == "vslider":
+            self._commit_curve()
         if slid and slid.wid in ("sens", "scroll"):
             self.save_config()  # once per drag, not once per touch event
         super()._handle_touch_up(tid, now)
@@ -806,7 +1092,7 @@ class ModernApp(core.ThorApp):
             arrow(cr, flow[0], 368, 42, flow[1], 10)
         if watts is not None:
             text(cr, f"{abs(watts):.1f} W", 386 if flow else 362, 42, 21, flow[1] if flow else SUB, "l", False)
-        if self.mode != "dash":  # le tableau de bord les montre déjà
+        if self.mode == "settings":  # ailleurs, la place sert aux sous-pages
             for i, (label, key) in enumerate((("CPU", "cpu_temp"), ("GPU", "gpu_temp"))):
                 v = st.get(key) or 0
                 text(cr, f"{label} {v:.0f} °C", 480 + i * 150, 42, 23, heat(v) if v >= 70 else SUB, "l")
@@ -1016,8 +1302,23 @@ class ModernApp(core.ThorApp):
 
     def _draw_widget(self, cr, w: Widget) -> None:
         down = w.wid in self._pressed.values()
-        on = w.kind in ("tab", "toggle", "switch", "segment") and bool(w.value())
+        on = w.kind in ("tab", "toggle", "switch", "segment", "row") and bool(w.value())
         cx, cy = w.x + w.w / 2, w.y + w.h / 2
+        if w.kind == "vslider":
+            return  # dessiné avec le graphique
+        if w.kind == "row":
+            rrect(cr, w.x, w.y, w.w, w.h, 14)
+            cr.set_source_rgb(*(CARD_HI if on or down else (0.10, 0.115, 0.15)))
+            cr.fill()
+            if on:
+                rrect(cr, w.x, w.y + 10, 8, w.h - 20, 4)
+                cr.set_source_rgb(*self.accent)
+                cr.fill()
+            text(cr, w.label, w.x + 26, cy, 26, TXT, "l", max_w=w.w - 200)
+            factor = self.game.data["profiles"].get(w.wid[1:])
+            text(cr, "—" if factor is None else "Désactivé" if factor == 1 else f"× {factor}", w.x + w.w - 24, cy, 26,
+                 self.accent if factor and factor > 1 else SUB, "r")
+            return
         if w.wid == "dash_kvm":
             self._draw_dash_link(cr, w)
             return
@@ -1029,13 +1330,13 @@ class ModernApp(core.ThorApp):
             ink = self.accent if on else SUB
             icon(cr, w.icon, cx, w.y + 34, ink, 36)
             text(cr, w.label, cx, w.y + 74, 22, TXT if on else SUB, max_w=w.w - 12)
-            if w.wid == "tab_kvm" and self.kvm.running:  # pastille : l'IPKVM est actif
+            if w.wid == "tab_quick" and self.kvm.running:  # pastille : l'IPKVM est actif
                 cr.arc(cx + 30, w.y + 18, 8, 0, 2 * math.pi)
                 cr.set_source_rgb(*(GREEN if self.kvm.info.get("connected") else AMBER))
                 cr.fill()
             return
         fill = CARD_HI if down or (w.kind == "toggle" and on) else CARD
-        if w.kind in ("switch", "choice") or (w.kind == "slider" and self.mode == "settings"):
+        if w.kind in ("switch", "choice") or (w.kind == "slider" and self.mode in ("settings", "game")):
             fill = CARD_HI if down else (0.10, 0.115, 0.15)
         if w.kind == "primary" or (w.kind == "segment" and on):
             fill = self.accent
@@ -1078,7 +1379,7 @@ class ModernApp(core.ThorApp):
             cr.fill()
             text(cr, w.value(), w.x + w.w - 108, cy, 25, self.accent, max_w=150)
         elif w.kind == "segment":
-            text(cr, w.label, cx, cy, 30, (0.01, 0.10, 0.13) if on else TXT, max_w=w.w - 24)
+            text(cr, w.label, cx, cy, 30 if w.h >= 72 else 24, (0.01, 0.10, 0.13) if on else TXT, max_w=w.w - 16)
         elif w.kind == "toggle":
             text(cr, w.label, cx, cy - 18, 27, TXT, max_w=w.w - 24)
             text(cr, "Activé" if on else "Désactivé", cx, cy + 24, 22, self.accent if on else SUB)

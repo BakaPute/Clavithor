@@ -17,7 +17,11 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 - **Clavier AZERTY français** complet, avec AltGr, chiffres, accents et flèches.
 - **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre, ou pour faire défiler les listes de Steam en mode jeu.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
-- **Page « Jeu »** : profils Éco / Équilibré / Performance d'Armada Control avec la courbe du ventilateur, réglages LSFG du jeu en cours (avec Decky LSFG-VK), bilan de la dernière partie et alertes batterie ou chaleur.
+- **Page « Jeu »** :
+  - **Profils** : les modes Éco / Équilibré / Performance d'Armada, tes propres profils (processeur, puce graphique, ventilateur) et le bilan de la dernière partie.
+  - **Ventilo** : dessine tes courbes de ventilateur, indépendantes du mode de puissance.
+  - **LSFG** : un profil par jeu installé (×2, ×3, ×4, qualité, mode léger), avec Decky LSFG-VK.
+  - **Batterie** : limite de charge à 80 % (Gleipnir), active seulement après un test réussi sur ta console.
 - **Tableau de bord** : processeur, puce graphique, images par seconde, mémoire, batterie, stockage et températures. C'est la première page au réveil après un démarrage.
 - **Réglages** : pointeur, gestes, couleur, délais d'extinction, stylet, pavé PS.
 - **Écran économe** : éteint au démarrage de la console, puis après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
@@ -31,13 +35,14 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 | <img src="docs/images/quick.png" width="400" alt="Accès rapide"> | <img src="docs/images/settings.png" width="400" alt="Réglages"> |
 | **Contrôle à distance** | **Tableau de bord** |
 | <img src="docs/images/ipkvm.png" width="400" alt="Contrôle à distance"> | <img src="docs/images/dashboard.png" width="400" alt="Tableau de bord"> |
-| <img src="docs/images/game.png" width="400" alt="Page Jeu"> | |
+| <img src="docs/images/game.png" width="400" alt="Profils"> | <img src="docs/images/fan.png" width="400" alt="Courbe du ventilateur"> |
+| <img src="docs/images/lsfg.png" width="400" alt="Profils LSFG"> | |
 
 *Captures générées par le programme, avec des valeurs d'exemple.*
 
 ## Contrôle à distance (IPKVM)
 
-1. Sur l'écran du bas : onglet **IPKVM → Activer**. La première fois, un petit module de capture est téléchargé (internet requis).
+1. Sur l'écran du bas : onglet **Accès → IPKVM → Activer**. La première fois, un petit module de capture est téléchargé (internet requis).
 2. Sur un PC du même réseau, ouvre l'adresse affichée (`https://…:8443`). Le navigateur signale un certificat inconnu, fabriqué par ta Thor : accepte-le.
 3. Tape le code à 6 chiffres affiché sur la Thor.
 
@@ -132,3 +137,5 @@ Essayé sur une AYN Thor Max sous Armada OS. Projet non affilié à AYN ni à Ar
 ## Licence
 
 MIT, comme le projet d'origine : voir [LICENSE](LICENSE).
+
+La limite de charge utilise le script [Gleipnir](https://github.com/venatrix-ritz/Gleipnir) de Ven (venatrix-ritz), lui-même adapté du travail de MgeeeeK. Il est repris tel quel dans `gleipnir/`, sous licence GPL-2.0-or-later (`LICENSES/GPL-2.0.txt`).

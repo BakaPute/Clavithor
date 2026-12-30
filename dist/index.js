@@ -136,6 +136,7 @@ function Content() {
 
     const modeOptions = [
         { data: "dash", label: "Tableau de bord" },
+        { data: "game", label: "Jeu" },
         { data: "trackpad", label: "Pavé tactile" },
         { data: "keyboard", label: "Clavier" },
         { data: "split", label: "Mixte (pavé + clavier)" },

@@ -18,6 +18,9 @@ TOP = "thor-input"
 MAP = {
     "plugin.json": "plugin.json", "package.json": "package.json", "main.py": "main.py", "debug_codes.py": "debug_codes.py",
     "dist/index.js": "dist/index.js", "LICENSE": "LICENSE",
+    "gleipnir/gleipnir": "gleipnir/gleipnir", "gleipnir/gleipnir.service": "gleipnir/gleipnir.service",
+    "gleipnir/gleipnir-sleep.service": "gleipnir/gleipnir-sleep.service",
+    "LICENSES/GPL-2.0.txt": "gleipnir/GPL-2.0.txt",
     "systemd/touch-master.service": "driver/systemd/touch-master.service",
     "touch-master.desktop": "driver/share/touch-master.desktop",
     "touch-master-stop.desktop": "driver/share/touch-master-stop.desktop",
