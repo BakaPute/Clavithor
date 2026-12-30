@@ -1,4 +1,4 @@
-"""Les lumières des sticks : quatre zones RVB par stick, donc deux couleurs et des effets.
+"""Les lumières des sticks : quatre zones RVB par stick ; chaque stick a sa couleur et son effet.
 
 L'écran du bas écrit les réglages (rgb.json) ; la partie administrateur les applique, car les LED sont réservées
 à l'administrateur. Tant que « gérées par » vaut « armada », rien n'est touché ; en revenant à Armada, son propre
@@ -19,9 +19,10 @@ LEDS = "/sys/class/leds"
 ZONES = {"left": ("rgb:l1", "rgb:l2", "rgb:l3", "rgb:l4"), "right": ("rgb:r1", "rgb:r2", "rgb:r3", "rgb:r4")}
 EFFECTS = ("static", "breathe", "rotate", "rainbow", "temperature", "battery")
 ANIMATED = ("breathe", "rotate", "rainbow")
-DEFAULTS = {"owner": "armada", "effect": "static", "left": "00C8FF", "right": "FF2D6F",
-            "brightness": 40, "speed": 3, "reverse": False,
-            "temp_low": 40, "temp_high": 85, "gradient": True, "batt_low": 20, "batt_high": 50}
+# Les réglages d'un stick ; chacun a les siens.
+STICK = {"effect": "static", "color": "00C8FF", "brightness": 40, "speed": 3, "reverse": False,
+         "temp_low": 40, "temp_high": 85, "gradient": True, "batt_low": 20, "batt_high": 50}
+DEFAULTS = {"owner": "armada", "left": STICK, "right": dict(STICK, color="FF2D6F")}
 # Paliers réglables : (bas, haut, bornes du bas, bornes du haut). Le haut reste au moins GAP au-dessus du bas.
 LEVELS = (("temp_low", "temp_high", (30, 80), (40, 95)), ("batt_low", "batt_high", (5, 60), (10, 95)))
 GAP = 5
@@ -30,19 +31,15 @@ ARMADA_TOOL = "/usr/libexec/armada/armada-rgb-env"  # « apply » avec les régl
 SPEEDS = (0.12, 0.25, 0.45, 0.8, 1.4)  # tours ou respirations par seconde, pour les vitesses 1 à 5
 
 
-def clean(raw) -> dict:
-    """Des réglages toujours valides, quoi que contienne le fichier."""
-    out = dict(DEFAULTS)
+def clean_stick(raw, default: dict) -> dict:
+    out = dict(default)
     if not isinstance(raw, dict):
         return out
-    if raw.get("owner") == "clavithor":
-        out["owner"] = "clavithor"
     if raw.get("effect") in EFFECTS:
         out["effect"] = raw["effect"]
-    for side in ("left", "right"):
-        value = raw.get(side)
-        if isinstance(value, str) and len(value) == 6 and all(c in "0123456789abcdefABCDEF" for c in value):
-            out[side] = value.upper()
+    value = raw.get("color")
+    if isinstance(value, str) and len(value) == 6 and all(c in "0123456789abcdefABCDEF" for c in value):
+        out["color"] = value.upper()
     for key, low, high in (("brightness", 0, 100), ("speed", 1, len(SPEEDS))):
         value = raw.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
@@ -55,6 +52,18 @@ def clean(raw) -> dict:
             if isinstance(value, int) and not isinstance(value, bool):
                 out[key] = min(end, max(start, value))
         out[high] = max(out[high], out[low] + GAP)
+    return out
+
+
+def clean(raw) -> dict:
+    """Des réglages toujours valides, quoi que contienne le fichier."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = {"owner": "clavithor" if raw.get("owner") == "clavithor" else "armada"}
+    # l'ancien fichier : un seul effet pour les deux, et « left » / « right » ne disaient que la couleur
+    shared = not isinstance(raw.get("left"), dict) and not isinstance(raw.get("right"), dict)
+    for side in ZONES:
+        stick = dict(raw, color=raw.get(side)) if shared else raw.get(side)
+        out[side] = clean_stick(stick, DEFAULTS[side])
     return out
 
 
@@ -87,13 +96,14 @@ def _from_hsv(hue: float, sat: float = 1.0, val: float = 1.0) -> tuple[int, int,
 def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int = 100,
           charging: bool = False) -> dict[str, tuple[int, int, int]]:
     """La couleur de chaque zone à cet instant, luminosité comprise."""
-    effect, turn = settings["effect"], seconds * SPEEDS[settings["speed"] - 1]
     out: dict[str, tuple[int, int, int]] = {}
     for side, (name, zones) in enumerate(ZONES.items()):
-        base = rgb_of(settings[name])
+        stick = settings[name]
+        effect, turn = stick["effect"], seconds * SPEEDS[stick["speed"] - 1]
+        base = rgb_of(stick["color"])
         for i, zone in enumerate(zones):
             color, level = base, 1.0
-            step = -i if settings["reverse"] else i
+            step = -i if stick["reverse"] else i
             if effect == "breathe":
                 level = 0.08 + 0.92 * (0.5 - 0.5 * math.cos(math.tau * turn))
             elif effect == "rotate":
@@ -104,17 +114,17 @@ def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int
             elif effect == "rainbow":
                 color = _from_hsv(turn + step / len(zones) + side * 0.5)
             elif effect == "temperature":  # bleu jusqu'au palier bas, rouge à partir du palier haut
-                low, high = settings["temp_low"], settings["temp_high"]
-                if settings["gradient"]:
+                low, high = stick["temp_low"], stick["temp_high"]
+                if stick["gradient"]:
                     color = _from_hsv(0.62 * (1.0 - min(1.0, max(0.0, (temperature - low) / (high - low)))))
                 else:
                     color = (255, 0, 0) if temperature >= high else (0, 255, 60) if temperature > low else (0, 70, 255)
             elif effect == "battery":
-                color = ((0, 255, 60) if battery > settings["batt_high"] else
-                         (255, 140, 0) if battery > settings["batt_low"] else (255, 0, 0))
+                color = ((0, 255, 60) if battery > stick["batt_high"] else
+                         (255, 140, 0) if battery > stick["batt_low"] else (255, 0, 0))
                 if charging:
                     level = 0.25 + 0.75 * (0.5 - 0.5 * math.cos(math.tau * seconds * 0.35))
-            level *= settings["brightness"] / 100
+            level *= stick["brightness"] / 100
             out[zone] = tuple(round(c * level) for c in color)
     return out
 
@@ -212,10 +222,11 @@ class Lights:
             self.leds.show({zone: (0, 0, 0) for zones in ZONES.values() for zone in zones})
             return 1.0
         now = self.clock()
-        if settings["effect"] in ("temperature", "battery") and now - self._sense_at >= 2.0:
+        effects = {settings[side]["effect"] for side in ZONES}
+        if effects & {"temperature", "battery"} and now - self._sense_at >= 2.0:
             self._sensed, self._sense_at = self.read_sensors(), now
         self.leds.show(frame(settings, now, *self._sensed))
-        if settings["effect"] in ANIMATED or (settings["effect"] == "battery" and self._sensed[2]):
+        if effects & set(ANIMATED) or ("battery" in effects and self._sensed[2]):
             return 0.05
         return 0.25
 

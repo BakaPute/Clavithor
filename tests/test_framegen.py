@@ -109,6 +109,28 @@ def test_model_and_light_mode_wait_for_the_next_launch_while_the_game_runs(tmp_p
     assert game()["performance_mode"] is True  # revenu avec 3.1
 
 
+def test_a_generation_started_off_is_not_woken_up_during_the_game(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    engine.create("42", "Jeu")
+    engine.set("42", "multiplier", 1)
+    game = lambda: tomllib.loads(Path(engine.config).read_text())["profile"][0]
+
+    assert engine.set("42", "multiplier", 2, running=True)  # le jeu se figerait
+    assert game()["multiplier"] == 1 and engine.profile("42")["multiplier"] == 2
+    assert engine.profile("42")["pending"] == ["multiplier"]
+    assert engine.set("42", "multiplier", 1, running=True) and not os.path.exists(engine.next_config)
+    engine.set("42", "multiplier", 3, running=True)
+    environment = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "SteamAppId": "42"}
+    Path(engine.folder, "logs/42.log").write_text("la partie d'avant\n")
+    assert subprocess.Popen([engine.wrapper, "true"], env=environment).wait(timeout=10) == 0
+    assert game()["multiplier"] == 3
+    assert Path(engine.folder, "logs/42.avant.log").read_text() == "la partie d'avant\n"
+    # lancée active : on change, on désactive en direct
+    assert engine.set("42", "multiplier", 2, running=True) and game()["multiplier"] == 2
+    assert engine.set("42", "multiplier", 1, running=True) and game()["multiplier"] == 1
+
+
 def test_decky_profiles_are_taken_over(tmp_path):
     engine = make(tmp_path)
     old = tmp_path / ".config/lsfg-vk/conf.toml"

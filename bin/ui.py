@@ -400,6 +400,7 @@ class ModernApp(core.ThorApp):
         self._reveal = False
         self._list_touch: dict[int, list] = {}    # doigt -> [x, y, défilement, widget, geste]
         self.lights = rgb.load(RGB_PATH)
+        self._stick = "both"  # page Lumières : « both », « left » ou « right »
         self.has_lights = rgb.Leds().available()
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
         self.game = game_info.GameWatch(lambda: self.stats.get_stats(), dash_stats.FrameMeter(), REPORT_PATH,
@@ -508,16 +509,33 @@ class ModernApp(core.ThorApp):
         chips[index] = name
         self.pref("chips", chips)
 
+    def _sticks(self) -> tuple:
+        """Les sticks que la page est en train de régler."""
+        return tuple(rgb.ZONES) if self._stick == "both" else (self._stick,)
+
+    def _set_light(self, key: str, value) -> None:
+        for side in self._sticks():
+            self.lights[side] = dict(self.lights[side], **{key: value})
+        self._save_lights()
+
     def _set_level(self, key: str, value: int) -> None:
         """Déplace un palier ; l'autre est poussé pour rester à au moins GAP de lui."""
-        for low, high, *_ in rgb.LEVELS:
-            if key == low:
-                self._set_light(low, value, **{high: max(self.lights[high], value + rgb.GAP)})
-            elif key == high:
-                self._set_light(high, value, **{low: min(self.lights[low], value - rgb.GAP)})
+        for side in self._sticks():
+            stick = dict(self.lights[side], **{key: value})
+            for low, high, *_ in rgb.LEVELS:
+                if key == low:
+                    stick[high] = max(stick[high], value + rgb.GAP)
+                elif key == high:
+                    stick[low] = min(stick[low], value - rgb.GAP)
+            self.lights[side] = stick
+        self._save_lights()
 
-    def _set_light(self, key: str, value, **also) -> None:
-        self.lights = rgb.clean(dict(self.lights, **{key: value}, **also))
+    def _set_owner(self, owner: str) -> None:
+        self.lights["owner"] = owner
+        self._save_lights()
+
+    def _save_lights(self) -> None:
+        self.lights = rgb.clean(self.lights)
         try:
             os.makedirs(os.path.dirname(RGB_PATH), exist_ok=True)
             atomic_json.write_json_atomic(RGB_PATH, self.lights)  # la partie administrateur le relit aussitôt
@@ -1033,6 +1051,8 @@ class ModernApp(core.ThorApp):
     def _lsfg_note(self, selected: str) -> tuple[str, tuple]:
         data = self.game.data
         if (data["lsfg"] or {}).get("pending") and selected == data["appid"]:
+            if "multiplier" in data["lsfg"]["pending"]:
+                return "Réactivée au prochain lancement : en pleine partie, le jeu se figerait.", AMBER
             return "Modèle et mode léger : pris au prochain lancement du jeu.", AMBER
         if selected == data["appid"]:
             if data["loaded"]:
@@ -1222,35 +1242,43 @@ class ModernApp(core.ThorApp):
     def _page_lights(self) -> list:
         if not self.has_lights:
             return self._r_note("no_lights", "Les lumières des sticks sont introuvables sur cette console.")
-        now = lambda key: (lambda: self.lights[key])
-        put = lambda key: (lambda value: self._set_light(key, value))
         rows = self._r_select("owner", "Lumières gérées par", [("armada", "Armada"), ("clavithor", "Clavithor")],
-                              now("owner"), put("owner"))
+                              lambda: self.lights["owner"], self._set_owner)
         if self.lights["owner"] != "clavithor":
             return rows + self._r_note("armada_note", "La couleur reste celle réglée dans Armada Control.")
-        effect = self.lights["effect"]
+        rows += [[Widget(f"stick_{key}", 0, 0, 0, 76, "segment", label, lambda key=key: setattr(self, "_stick", key),
+                         lambda key=key: self._stick == key)
+                  for key, label in (("both", "Les deux"), ("left", "Stick gauche"), ("right", "Stick droit"))]]
+        side = "left" if self._stick == "both" else self._stick  # « les deux » : on montre le gauche
+        stick = self.lights[side]
+        if self._stick == "both" and any(self.lights["left"][k] != self.lights["right"][k] for k in rgb.STICK):
+            rows += self._r_note("differ", "Les sticks diffèrent : un changement ici s'applique aux deux.")
+        now = lambda key: (lambda: self.lights[side][key])
+        put = lambda key: (lambda value: self._set_light(key, value))
+        effect = stick["effect"]
         rows += self._r_select("effect", "Effet", [(e, EFFECT_NAMES[e]) for e in rgb.EFFECTS], now("effect"), put("effect"))
         if effect in ("static", "breathe", "rotate"):
             colors = [(c, tuple(v / 255 for v in rgb.rgb_of(c))) for c in SWATCHES]
-            for side, title in (("left", "Stick gauche"), ("right", "Stick droit")):
-                rows += self._r_note(side + "_title", title)
-                rows += self._r_swatches(side + "_", colors, now(side), put(side))
-                rows += [[Widget("hue_" + side, 0, 0, 0, 62, "hue", "", lambda f, side=side: self._set_light(side, rgb.from_hue(f * 0.999)),
-                                 lambda side=side: rgb.hue_of(self.lights[side]))]]
+            rows += self._r_note("color_title", "Couleur")
+            rows += self._r_swatches("color_", colors, now("color"), put("color"))
+            rows += [[Widget("hue", 0, 0, 0, 62, "hue", "",
+                             lambda f: self._set_light("color", rgb.from_hue(f * 0.999)),
+                             lambda: rgb.hue_of(self.lights[side]["color"]))]]
         if effect in ("temperature", "battery"):
-            rows += self._level_rows(effect)
+            rows += self._level_rows(effect, side)
         rows += self._r_slider("light", "Luminosité", lambda f: self._set_light("brightness", round(f * 20) * 5),
-                               lambda: self.lights["brightness"] / 100)
+                               lambda: self.lights[side]["brightness"] / 100)
         if effect in rgb.ANIMATED:
             top = len(rgb.SPEEDS) - 1
             rows += self._r_slider("speed", "Vitesse", lambda f: self._set_light("speed", 1 + round(f * top)),
-                                   lambda: (self.lights["speed"] - 1) / top, lambda: f"{self.lights['speed']} / {top + 1}")
+                                   lambda: (self.lights[side]["speed"] - 1) / top,
+                                   lambda: f"{self.lights[side]['speed']} / {top + 1}")
         if effect in ("rotate", "rainbow"):
-            rows += self._r_switch("reverse", "Inverser le sens", lambda: self.lights["reverse"],
-                                   lambda: self._set_light("reverse", not self.lights["reverse"]))
+            rows += self._r_switch("reverse", "Inverser le sens", now("reverse"),
+                                   lambda: self._set_light("reverse", not self.lights[side]["reverse"]))
         return rows
 
-    def _level_rows(self, effect: str) -> list:
+    def _level_rows(self, effect: str, side: str) -> list:
         stats = self.stats.get_stats()
         if effect == "temperature":
             now = max(stats.get("cpu_temp") or 0, stats.get("gpu_temp") or 0)
@@ -1265,11 +1293,11 @@ class ModernApp(core.ThorApp):
             rows += self._r_slider(
                 key, label,
                 lambda f, key=key, start=start, end=end: self._set_level(key, start + step * round(f * (end - start) / step)),
-                lambda key=key, start=start, end=end: (self.lights[key] - start) / (end - start),
-                lambda key=key, unit=unit: f"{self.lights[key]} {unit}")
+                lambda key=key, start=start, end=end: (self.lights[side][key] - start) / (end - start),
+                lambda key=key, unit=unit: f"{self.lights[side][key]} {unit}")
         if effect == "temperature":
-            rows += self._r_switch("gradient", "Dégradé entre les paliers", lambda: self.lights["gradient"],
-                                   lambda: self._set_light("gradient", not self.lights["gradient"]))
+            rows += self._r_switch("gradient", "Dégradé entre les paliers", lambda: self.lights[side]["gradient"],
+                                   lambda: self._set_light("gradient", not self.lights[side]["gradient"]))
             return rows + self._r_note("levels_note", "Entre les deux : vert, ou un dégradé du bleu au rouge.")
         return rows + self._r_note("levels_note", "Entre les deux : orange. En charge, la lumière respire.")
 

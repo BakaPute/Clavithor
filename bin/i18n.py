@@ -239,6 +239,10 @@ T = {
     "Dégradé entre les paliers": ("Gradient between thresholds", "Degradado entre umbrales", "Verlauf zwischen den Schwellen", "Sfumatura tra le soglie"),
     "Entre les deux : vert, ou un dégradé du bleu au rouge.": ("In between: green, or a blue to red gradient.", "Entre ambos: verde, o un degradado de azul a rojo.", "Dazwischen: grün oder ein Verlauf von Blau nach Rot.", "In mezzo: verde, o una sfumatura dal blu al rosso."),
     "Entre les deux : orange. En charge, la lumière respire.": ("In between: orange. While charging, the light breathes.", "Entre ambos: naranja. Al cargar, la luz respira.", "Dazwischen: orange. Beim Laden pulsiert das Licht.", "In mezzo: arancione. In carica la luce respira."),
+    "Les deux": ("Both", "Ambos", "Beide", "Entrambi"),
+    "Les sticks diffèrent : un changement ici s'applique aux deux.": ("The sticks differ: a change here applies to both.", "Los sticks son distintos: un cambio aquí se aplica a los dos.", "Die Sticks unterscheiden sich: Änderungen hier gelten für beide.", "Gli stick sono diversi: una modifica qui vale per entrambi."),
+    "Couleur": ("Colour", "Color", "Farbe", "Colore"),
+    "Réactivée au prochain lancement : en pleine partie, le jeu se figerait.": ("Back on at the next start: mid-game, the game would freeze.", "Se reactivará al volver a iniciar: en plena partida el juego se bloquearía.", "Wieder aktiv beim nächsten Start: mitten im Spiel würde es einfrieren.", "Si riattiva al prossimo avvio: a partita in corso il gioco si bloccherebbe."),
     # LSFG
     "JEUX": ("GAMES", "JUEGOS", "SPIELE", "GIOCHI"),
     "Précédents": ("Previous", "Anteriores", "Zurück", "Precedenti"),

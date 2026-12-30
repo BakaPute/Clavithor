@@ -21,7 +21,7 @@ For Armada OS, in both Game Mode and Desktop Mode.
 - **Dashboard**: CPU, GPU, frame rate, memory, battery, storage and temperatures.
 - **Remote control (IPKVM)**: both screens and the sound in your PC's browser, with keyboard, mouse, text and files.
 - **Settings** in categories, as a list you scroll with a finger: pointer, keyboard, screen, appearance (accent and menu colours, corners, your own shortcuts) and lights.
-- **Stick lights**: a colour per stick and effects (breathing, spinning, rainbow, by temperature or battery, with your own thresholds). Until you hand them to Clavithor, Armada's colour stays.
+- **Stick lights**: set for one stick or both, each with its colour and effects (breathing, spinning, rainbow, by temperature or battery, with your own thresholds). Until you hand them to Clavithor, Armada's colour stays.
 - **Languages**: English, French, Spanish, German and Italian. The language follows Steam's, and the keyboard follows the language; both can be changed in Settings. After changing the keyboard layout, restart the console.
 
 The screenshots show the French interface with sample values.
@@ -38,7 +38,7 @@ You need [Lossless Scaling](https://store.steampowered.com/app/993090/) on Steam
 
 1. In Steam: Lossless Scaling → Properties → Game Versions & Betas → **lsfg-vk**.
 2. On the bottom screen: **Game** → **LSFG** → **Install the engine**.
-3. Pick a game → **Enable for this game**, then start it. The multiplier can then be changed while playing; the model (3.1 or 4) and light mode, if changed while the game runs, apply the next time it starts. LSFG 4 has no light mode.
+3. Pick a game → **Enable for this game**, then start it. The multiplier can then be changed while playing, except for turning generation back on once it is off (the game would freeze, so it applies at the next start); the model (3.1 or 4) and light mode, if changed while the game runs, apply the next time it starts. LSFG 4 has no light mode.
 
 No launch options to type: Armada runs Clavithor's relay before each game. While the game runs, the page says whether the engine is loaded and shows its log. HDR and the gamescope WSI layer are turned off for those games, as Decky LSFG-VK does.
 

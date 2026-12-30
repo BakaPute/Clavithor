@@ -27,40 +27,61 @@ def shown(tmp_path, zone):
     return (tmp_path / "leds" / zone / "multi_intensity").read_text().strip()
 
 
+def both(effect="static", **stick):
+    """Les deux sticks réglés pareil, chacun avec sa couleur."""
+    return {"owner": "clavithor", "left": dict(rgb.STICK, color="FF0000", effect=effect, **stick),
+            "right": dict(rgb.STICK, color="0000FF", effect=effect, **stick)}
+
+
 def test_settings_are_always_usable(tmp_path):
     assert rgb.clean(None) == rgb.DEFAULTS
-    got = rgb.clean({"owner": "x", "effect": "boum", "left": "../etc", "right": "00ff00", "brightness": 900, "speed": True})
-    assert got == dict(rgb.DEFAULTS, right="00FF00", brightness=100)
+    got = rgb.clean({"owner": "x", "left": {"effect": "boum", "color": "../etc", "speed": True},
+                     "right": {"color": "00ff00", "brightness": 900}})
+    assert got["owner"] == "armada" and got["left"] == rgb.STICK
+    assert got["right"] == dict(rgb.STICK, color="00FF00", brightness=100)
     target = tmp_path / "secret.json"
     target.write_text(json.dumps({"owner": "clavithor"}))
     os.symlink(target, tmp_path / "rgb.json")
     assert rgb.load(str(tmp_path / "rgb.json"))["owner"] == "armada"  # un lien n'est pas suivi
 
 
+def test_the_previous_single_effect_file_is_taken_over():
+    got = rgb.clean({"owner": "clavithor", "effect": "rainbow", "left": "00FF00", "right": "112233", "brightness": 70,
+                     "speed": 5, "temp_low": 50})
+    for side, color in (("left", "00FF00"), ("right", "112233")):
+        assert got[side] == dict(rgb.STICK, color=color, effect="rainbow", brightness=70, speed=5, temp_low=50)
+
+
 def test_each_stick_has_its_colour_and_effects_move():
-    base = dict(rgb.DEFAULTS, owner="clavithor", left="FF0000", right="0000FF", brightness=50)
-    still = rgb.frame(base, 0.0)
+    still = rgb.frame(both(brightness=50), 0.0)
     assert still["rgb:l1"] == (128, 0, 0) and still["rgb:r4"] == (0, 0, 128) and set(still) == set(ALL)
     for effect in rgb.ANIMATED:
-        settings = dict(base, effect=effect)
-        assert rgb.frame(settings, 0.0) != rgb.frame(settings, 0.4)
-    spin = rgb.frame(dict(base, effect="rotate"), 0.0)
+        assert rgb.frame(both(effect), 0.0) != rgb.frame(both(effect), 0.4)
+    spin = rgb.frame(both("rotate", brightness=50), 0.0)
     assert spin["rgb:l1"][0] == 128 and spin["rgb:l3"][0] < 20  # une tête lumineuse, l'opposé presque éteint
-    cold, hot = (rgb.frame(dict(base, effect="temperature"), 0.0, temperature=t)["rgb:l1"] for t in (35, 90))
+    cold, hot = (rgb.frame(both("temperature", brightness=50), 0.0, temperature=t)["rgb:l1"] for t in (35, 90))
     assert cold[2] > cold[0] and hot == (128, 0, 0)
-    assert rgb.frame(dict(base, effect="battery"), 0.0, battery=10)["rgb:r1"] == (128, 0, 0)
-    assert rgb.frame(dict(base, effect="battery"), 0.0, battery=80)["rgb:r1"][1] == 128
+    assert rgb.frame(both("battery", brightness=50), 0.0, battery=10)["rgb:r1"] == (128, 0, 0)
+    assert rgb.frame(both("battery", brightness=50), 0.0, battery=80)["rgb:r1"][1] == 128
     assert rgb.from_hue(rgb.hue_of("00FF00")) == "00FF00"
 
 
+def test_one_stick_can_show_the_rainbow_and_the_other_the_battery():
+    mixed = dict(both(), left=dict(rgb.STICK, effect="rainbow", brightness=100),
+                 right=dict(rgb.STICK, effect="battery", brightness=20))
+    first, later = rgb.frame(mixed, 0.0, battery=80), rgb.frame(mixed, 0.7, battery=80)
+    assert first["rgb:l1"] != later["rgb:l1"] and first["rgb:r1"] == later["rgb:r1"] == (0, 51, 12)
+
+
 def test_temperature_and_battery_levels_can_be_chosen(tmp_path):
-    assert rgb.clean({"temp_low": 90, "temp_high": 50})["temp_high"] == 85  # bas borné à 80, haut au-dessus
-    assert rgb.clean({"batt_low": 60, "batt_high": 10, "gradient": 0})["batt_high"] == 65
-    base = dict(rgb.DEFAULTS, effect="temperature", brightness=100, temp_low=60, temp_high=75, gradient=False)
-    at = lambda t, **more: rgb.frame(dict(base, **more), 0.0, temperature=t)["rgb:l1"]
+    stick = rgb.clean({"left": {"temp_low": 90, "temp_high": 50}})["left"]
+    assert (stick["temp_low"], stick["temp_high"]) == (80, 85)  # bas borné à 80, haut au-dessus
+    assert rgb.clean({"left": {"batt_low": 60, "batt_high": 10}})["left"]["batt_high"] == 65
+    levels = dict(brightness=100, temp_low=60, temp_high=75)
+    at = lambda t, gradient=False: rgb.frame(both("temperature", gradient=gradient, **levels), 0.0, temperature=t)["rgb:l1"]
     assert at(60) == (0, 70, 255) and at(61) == (0, 255, 60) and at(75) == (255, 0, 0)
-    assert at(60, gradient=True)[2] == 255 and at(75, gradient=True) == (255, 0, 0)
-    battery = dict(rgb.DEFAULTS, effect="battery", brightness=100, batt_low=30, batt_high=80)
+    assert at(60, True)[2] == 255 and at(75, True) == (255, 0, 0)
+    battery = both("battery", brightness=100, batt_low=30, batt_high=80)
     level = lambda b: rgb.frame(battery, 0.0, battery=b)["rgb:r1"]
     assert level(30) == (255, 0, 0) and level(31) == level(80) == (255, 140, 0) and level(81) == (0, 255, 60)
     # la même température que le tableau de bord : la plus chaude des moyennes processeur / puce graphique
@@ -90,7 +111,8 @@ def test_armada_is_left_alone_until_asked_and_gets_the_lights_back(tmp_path):
         return lights.step()
     choose.n = 1
 
-    assert choose(owner="clavithor", left="FF0000", right="00FF00", brightness=100) == 0.25
+    assert choose(owner="clavithor", left={"color": "FF0000", "brightness": 100},
+                  right={"color": "00FF00", "brightness": 100}) == 0.25
     assert shown(tmp_path, "rgb:l1") == "0 0 255" and shown(tmp_path, "rgb:r2") == "0 255 0"  # ordre du matériel
     (tmp_path / "leds/rgb:l1/multi_intensity").write_text("9 9 9\n")  # Armada a réécrit : on reprend
     lights.step()
@@ -99,7 +121,7 @@ def test_armada_is_left_alone_until_asked_and_gets_the_lights_back(tmp_path):
     lights.step()
     assert shown(tmp_path, "rgb:l1") == "0 0 0"
     (tmp_path / "asleep").unlink()
-    assert choose(owner="clavithor", effect="rainbow") == 0.05
+    assert choose(owner="clavithor", left={"effect": "rainbow"}) == 0.05  # un seul stick animé suffit
     choose(owner="armada")
     assert calls == [[rgb.ARMADA_TOOL, "apply"]]
     lights.stop()

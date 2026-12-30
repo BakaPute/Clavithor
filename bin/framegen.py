@@ -52,6 +52,8 @@ case "$app" in
   ''|0|*[!0-9]*) ;;
   *)
     if [ -r "$dir/games/$app.env" ]; then
+      # le journal de la partie précédente reste lisible après un blocage
+      [ -f "$dir/logs/$app.log" ] && mv -f "$dir/logs/$app.log" "$dir/logs/$app.avant.log"
       # les réglages mis de côté pendant la dernière partie
       [ -f "$dir/conf.next.toml" ] && mv -f "$dir/conf.next.toml" "$dir/conf.toml"
       . "$dir/games/$app.env"
@@ -313,7 +315,7 @@ class Framegen:
         later = (self._future() or {}).get(str(appid))
         if profile is None or later is None:
             return None if profile is None else dict(profile, pending=[])
-        return dict(later, pending=[key for key in RESTART_KEYS if later[key] != profile[key]])
+        return dict(later, pending=[key for key in ("multiplier", *RESTART_KEYS) if later[key] != profile[key]])
 
     @_locked
     def create(self, appid: str, name: str) -> bool:
@@ -328,7 +330,8 @@ class Framegen:
 
     @_locked
     def set(self, appid: str, key: str, value, running: bool = False) -> bool:
-        """running : le jeu tourne, et les réglages de RESTART_KEYS attendent son prochain lancement."""
+        """running : le jeu tourne. Ce qui le bloquerait ou couperait la génération attend son prochain lancement :
+        les réglages de RESTART_KEYS, et la réactivation d'une génération désactivée (le jeu se fige)."""
         appid = str(appid)
         profiles = self._profiles()
         future = self._future() or {k: dict(v) for k, v in profiles.items()}
@@ -343,7 +346,8 @@ class Framegen:
         future[appid] = self._clean(profile["name"], dict(profile, **changes))
         if future[appid]["model"] == NO_LIGHT_MODE:
             future[appid]["performance_mode"] = False
-        if not (running and key in RESTART_KEYS):
+        waking = key == "multiplier" and value > 1 and profiles[appid]["multiplier"] == 1
+        if not (running and (key in RESTART_KEYS or waking)):
             profiles[appid] = self._clean(profile["name"], dict(profiles[appid], **changes))
         if not running:  # rien à ménager : tout ce qui attendait est appliqué
             profiles = future

@@ -3,6 +3,8 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Changed:** each stick has its own effect, colour, brightness, speed and thresholds; the Lights page edits one stick or both. The previous settings file is taken over.
+- **Fixed:** turning LSFG frame generation back on in a game that had it off froze the game; this now applies at the next start. The log of the previous session is kept (`*.avant.log`).
 - **Added:** adjustable temperature and battery thresholds for the stick lights, and a choice between gradient and flat colours for temperature.
 - **Added:** stick lights (`bin/rgb.py`): a colour per stick, effects, brightness and speed, applied by the root service over the four RGB zones of each stick. Armada's own setting is never changed and is re-applied when Clavithor lets go.
 - **Changed:** the Settings page has categories on the left and one scrolling column with drop-down lists on the right. New: menu themes, more accent colours, corner style, choice of the shortcuts above the trackpad and of the page shown on first touch.
