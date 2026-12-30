@@ -1073,6 +1073,8 @@ class ModernApp(core.ThorApp):
         if selected == data["appid"]:
             if data["loaded"]:
                 return "Moteur chargé dans le jeu : les changements s'appliquent en direct.", GREEN
+            if data.get("bypassed"):
+                return "Parti sans OmniThor : redémarre la console. Si ça continue, vide ses options de lancement.", AMBER
             if data["launched"]:
                 return "Réglages transmis, mais le jeu n'a pas chargé le moteur.", AMBER
             return "Ferme puis relance le jeu pour activer le moteur.", AMBER

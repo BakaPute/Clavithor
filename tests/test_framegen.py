@@ -174,3 +174,42 @@ def test_diagnosis_reads_the_log_and_the_loaded_layer(tmp_path):
     assert not engine.loaded(str(tmp_path / "proc"))  # un autre lsfg-vk ne compte pas
     (proc / "maps").write_text(f"7f00 r-xp {engine.lib}\n")
     assert engine.loaded(str(tmp_path / "proc"))
+
+
+def test_leftovers_of_another_tool_do_not_replace_the_profile(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    engine.create("42", "Jeu")
+
+    def launch(*args, **env):
+        clean = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "SteamAppId": "42", **env}
+        shown = ["sh", "-c", 'echo "$LSFGVK_CONFIG|$LSFGVK_ENV$LSFGVK_PROFILE|$FOO|$0|$1"', "a b", ""]
+        process = subprocess.Popen([engine.wrapper, *args, *shown], env=clean, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return process.communicate(timeout=10)[0].strip()
+
+    good = f"{engine.config}||{{}}|a b|"
+    assert launch(LSFGVK_ENV="1", LSFGVK_PROFILE="vieux") == good.format("")
+    assert launch(f"{tmp_path}/.lsfg", "/var/home/armada/lsfg") == good.format("")  # outil désinstallé : le jeu part quand même
+    assert launch("/usr/bin/env", "LSFGVK_ENV=1", "FOO=1") == good.format("1")
+    # une fois la commande du jeu commencée, plus rien n'est retiré
+    reaper = tmp_path / "reaper"
+    reaper.write_text('#!/bin/sh\necho "$1 $2"\n')
+    reaper.chmod(0o755)
+    assert launch(str(reaper), "LSFGVK_ENV=1", "/home/x/lsfg") == "LSFGVK_ENV=1 /home/x/lsfg"
+    # un jeu sans profil est lancé tel quel
+    assert launch("/usr/bin/env", "LSFGVK_ENV=1", SteamAppId="99") == "|1||a b|"
+
+
+def test_a_game_that_did_not_go_through_the_relay_is_noticed(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    engine.create("42", "Jeu")
+    env, mark = os.path.join(engine.folder, "games/42.env"), os.path.join(engine.folder, "launches/42")
+    os.utime(env, (1000, 1000))
+    assert not engine.bypassed("42", None) and not engine.bypassed("7", 2000)
+    assert not engine.bypassed("42", 900)      # profil créé pendant la partie
+    assert engine.bypassed("42", 2000)         # jamais passé par le relais
+    Path(mark).touch()
+    os.utime(mark, (1995, 1995))
+    assert not engine.bypassed("42", 2000)
+    assert engine.bypassed("42", 3000)         # la partie d'avant, oui ; pas celle-ci

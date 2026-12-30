@@ -20,6 +20,7 @@ const setMode = (mode) => call("set_mode", mode);
 const runDiagnostics = () => call("run_diagnostics");
 const checkUpdate = () => call("check_update");
 const applyUpdate = () => call("apply_update");
+const getDeadLsfg = () => call("get_dead_lsfg");
 
 // Le panneau suit la langue de Steam ; il est écrit en français.
 const LANG = ["en", "es", "de", "it"].indexOf((navigator.language || "fr").slice(0, 2));
@@ -79,7 +80,70 @@ function mergeStatus(prev, next, editedAt, now) {
     return out;
 }
 
+// A removed LSFG tool leaves "~/.lsfg" in a game's launch options, and the game then no longer starts. Takes those words
+// out of the part before %command%; anything else, quoted text and game arguments included, belongs to the user.
+// Returns null when there is nothing to change.
+function withoutDead(options, dead) {
+    const command = (options || "").indexOf("%command%");
+    if (command < 0) return null;
+    const words = new Set(dead.flatMap((path) => [path, `"${path}"`, `'${path}'`]));
+    const prefix = options.slice(0, command);
+    let cleaned = "";
+    let offset = 0;
+    for (const match of prefix.matchAll(/(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+/g)) {
+        if (!words.has(match[0])) continue;
+        cleaned += prefix.slice(offset, match.index);
+        offset = match.index + match[0].length;
+        while (prefix[offset] === " " || prefix[offset] === "\t") offset++;
+    }
+    return offset ? cleaned + prefix.slice(offset) + options.slice(command) : null;
+}
+
 // --- end panel logic ---
+
+// Only the games that have an OmniThor LSFG profile, and only while such a dead word is there.
+function watchLaunchOptions() {
+    const watched = new Map();
+    let dead = [];
+    let stopped = false;
+    const check = (appid, details) => {
+        const options = details && details.strLaunchOptions;
+        const next = typeof options === "string" && dead.length ? withoutDead(options, dead) : null;
+        const known = watched.get(appid);
+        if (stopped || next === null || !known || known.fixed === options) return;
+        known.fixed = options;
+        console.log(`[omnithor] ${appid}: ${options} -> ${next}`);
+        Promise.resolve(SteamClient.Apps.SetAppLaunchOptions(Number(appid), next)).catch(() => {});
+    };
+    const refresh = async () => {
+        try {
+            const found = await getDeadLsfg();
+            if (stopped || !found) return;
+            const changed = found.dead.join() !== dead.join();
+            dead = found.dead;
+            for (const [appid, known] of watched) {
+                if (!changed && found.games.includes(appid)) continue;
+                if (known.handle) known.handle.unregister();
+                watched.delete(appid);
+            }
+            for (const appid of dead.length ? found.games : []) {
+                if (watched.has(appid)) continue;
+                watched.set(appid, {});
+                const handle = SteamClient.Apps.RegisterForAppDetails(Number(appid), (details) => check(appid, details));
+                watched.get(appid).handle = handle;
+            }
+        } catch (e) {
+            console.error("[omnithor] launch options:", e);
+        }
+    };
+    const timer = setInterval(refresh, 10000);
+    refresh();
+    return () => {
+        stopped = true;
+        clearInterval(timer);
+        for (const known of watched.values()) if (known.handle) known.handle.unregister();
+    };
+}
 
 function UpdateSection() {
     const [info, setInfo] = SP_REACT.useState(null);
@@ -229,6 +293,7 @@ function Content() {
 }
 
 const index = definePlugin((serverApi) => {
+    const stopWatching = watchLaunchOptions();
     return {
         name: "OmniThor",
         content: SP_JSX.jsx(Content, {}),
@@ -247,7 +312,7 @@ const index = definePlugin((serverApi) => {
                 SP_JSX.jsx("path", { d: "M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" })
             ]
         }),
-        onDismount() {}
+        onDismount() { stopWatching(); }
     };
 });
 

@@ -566,6 +566,18 @@ class Plugin:
 
         return await asyncio.to_thread(_set)
 
+    async def get_dead_lsfg(self) -> dict:
+        """Les jeux qui ont un profil LSFG, et les relais d'anciens outils LSFG qui ne sont plus sur la console."""
+        def _get():
+            games = [p.stem for p in (HOME / ".config/thor-input/lsfg/games").glob("*.env") if p.stem.isdigit()]
+            dead = []
+            for name in (".lsfg", "lsfg", ".local/bin/lsfg", ".local/bin/lsfg-vk-experimental"):
+                if games and not os.path.lexists(HOME / name):
+                    dead += [f"{base}/{name}" for base in ("~", "$HOME", "/home/armada", "/var/home/armada")]
+            return {"games": sorted(games), "dead": dead}
+
+        return await asyncio.to_thread(_get)
+
     async def check_update(self) -> dict:
         def _check():
             try:

@@ -10,8 +10,8 @@ const start = src.indexOf("// --- panel logic");
 const end = src.indexOf("// --- end panel logic ---");
 assert(start >= 0 && end > start, "panel logic markers not found");
 const ctx = vm.createContext({});
-vm.runInContext(src.slice(start, end) + "\nthis.mergeStatus = mergeStatus; this.HOLD_MS = HOLD_MS;", ctx);
-const { mergeStatus, HOLD_MS } = ctx;
+vm.runInContext(src.slice(start, end) + "\nthis.mergeStatus = mergeStatus; this.HOLD_MS = HOLD_MS; this.withoutDead = withoutDead;", ctx);
+const { mergeStatus, HOLD_MS, withoutDead } = ctx;
 
 let passed = 0;
 function test(name, fn) {
@@ -42,6 +42,25 @@ test("untouched values always follow the poll, and missing stats do not crash", 
     const out = mergeStatus({}, { hardware_stats: { vol_pct: 10 } }, { vol_pct: 4 }, 5);
     assert.strictEqual(out.hardware_stats.vol_pct, 10);            // nothing local to keep
     assert.strictEqual(mergeStatus({ a: 1 }, {}, {}, 5).a, 1);
+});
+
+test("a removed LSFG tool is taken out of the launch options, nothing else", () => {
+    const launcher = "/usr/libexec/armada/armada-game-launch";
+    const dead = ["~/.lsfg", "$HOME/.lsfg", "/home/armada/.lsfg", "~/lsfg"];
+    for (const [options, expected] of [
+        [`~/lsfg ${launcher} %command%`, `${launcher} %command%`],
+        [`FOO=1 ~/.lsfg ${launcher} %command% -windowed`, `FOO=1 ${launcher} %command% -windowed`],
+        [`FOO="a  b" "/home/armada/.lsfg" ${launcher} ~/lsfg %command%`, `FOO="a  b" ${launcher} %command%`],
+        ["$HOME/.lsfg %command%", "%command%"]
+    ]) {
+        assert.strictEqual(withoutDead(options, dead), expected);
+        assert.strictEqual(withoutDead(expected, dead), null);
+    }
+    for (const options of ["", undefined, "-windowed", "~/lsfg", `${launcher} %command%`, `${launcher} %command% ~/lsfg`,
+        `LOG=~/.lsfg ${launcher} %command%`, `NOTE="see ~/.lsfg here" ${launcher} %command%`, `~/.lsfg-other %command%`]) {
+        assert.strictEqual(withoutDead(options, dead), null, options);
+    }
+    assert.strictEqual(withoutDead("~/lsfg %command%", []), null);
 });
 
 console.log(`${passed} panel checks passed`);

@@ -85,6 +85,7 @@ Aucun autre module à installer, aucune option de lancement à écrire.
 - Réactiver une génération désactivée attend le lancement suivant (sinon le jeu se fige), comme le changement de modèle ou de mode léger. LSFG 4 n'a pas de mode léger.
 - Pour les jeux concernés, le HDR et la couche gamescope WSI sont coupés.
 - Le moteur est [lsfg-vk](https://lsfg-vk.dev/) 2.1.0 de PancakeTAS (CC BY-NC-ND 4.0). Il n'est pas dans ce dépôt : il est téléchargé depuis la [compilation ARM64 de virtudude](https://github.com/virtudude/decky-lsfg-vk/releases/tag/lsfg-vk-2.1.0-aarch64) et vérifié par son empreinte.
+- Un jeu a déjà des options de lancement ? Elles sont gardées. Si tu en colles pendant que Steam tourne, redémarre la console : Armada y remet son lanceur, dont OmniThor a besoin. Pour un jeu qui a un profil, un appel à un ancien outil LSFG désinstallé (`~/.lsfg`) est retiré des options.
 - Tu avais Decky LSFG-VK ? Installe d'abord le moteur dans OmniThor (tes profils sont repris), puis désinstalle le module.
 </details>
 

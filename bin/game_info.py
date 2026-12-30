@@ -44,6 +44,25 @@ def running_appid(proc: str = "/proc") -> str | None:
     return None
 
 
+def started_at(appid: str, proc: str = "/proc") -> float | None:
+    """L'heure à laquelle Steam a lancé ce jeu, ou None s'il ne tourne pas."""
+    try:
+        with open(f"{proc}/stat", encoding="ascii", errors="replace") as f:
+            boot = int(re.search(r"^btime (\d+)", f.read(), re.M).group(1))
+    except (OSError, AttributeError):
+        return None
+    for path in glob.glob(f"{proc}/[0-9]*/cmdline"):
+        try:
+            with open(path, "rb") as f:
+                args = f.read(4096).split(b"\0")
+            if b"SteamLaunch" in args and b"AppId=" + appid.encode() in args:
+                with open(os.path.join(os.path.dirname(path), "stat"), encoding="utf-8", errors="replace") as f:
+                    return boot + int(f.read().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+        except (OSError, IndexError, ValueError):
+            continue
+    return None
+
+
 def game_name(appid: str, home: str | None = None) -> str:
     steam = os.path.join(home or os.path.expanduser("~"), ".local/share/Steam")
     libraries = [steam]
@@ -264,7 +283,7 @@ class GameWatch:
         self.session, self.alerts = Session(), Alerts()
         self.visible, self.alerting = False, True
         self.data = {"appid": None, "name": None, "power": None, "curves": {}, "lsfg": None, "lsfg_installed": False,
-                     "games": [], "profiles": {}, "loaded": False, "launched": False, "log": "", "lossless": "missing",
+                     "games": [], "profiles": {}, "loaded": False, "launched": False, "bypassed": False, "log": "", "lossless": "missing",
                      "gleipnir": None,
                      "report": load_report(report_path)}
         self._wake, self._stop = threading.Event(), threading.Event()
@@ -318,6 +337,7 @@ class GameWatch:
                              lossless=self.lsfg.lossless()["state"],
                              lsfg=self.lsfg.profile(appid) if appid else None,
                              launched=bool(appid) and self.lsfg.launched(appid),
+                             bypassed=bool(running) and appid == running and self.lsfg.bypassed(appid, started_at(appid)),
                              log=self.lsfg.log_line(appid) if appid else "", gleipnir=self.gleipnir())
         self.on_change()
 

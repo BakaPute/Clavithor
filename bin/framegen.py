@@ -42,8 +42,15 @@ RESTART_KEYS = ("model", "performance_mode")
 FLOW_MIN, FLOW_MAX = 0.25, 1.0
 DEFAULTS = {"multiplier": 2, "flow_scale": 0.8, "performance_mode": True, "model": "lsfg-3.1"}
 
+# Les variables qui passeraient avant le profil (celles que lit le moteur, et l'interrupteur des conteneurs de Steam).
+STALE_ENV = ("LSFGVK_ENV", "LSFGVK_PROFILE", "LSFGVK_FLATPAK", "LSFGVK_DLL_PATH", "LSFGVK_NO_FP16", "LSFGVK_MODEL",
+             "LSFGVK_MULTIPLIER", "LSFGVK_FLOW_SCALE", "LSFGVK_PERFORMANCE_MODE", "LSFGVK_COLOR_SPACE",
+             "LSFGVK_TRANSFER_FUNCTION", "LSFGVK_PACING_MODE", "LSFGVK_OVERRIDE_PRESENT_MODE",
+             "LSFGVK_PRESERVE_SWAPCHAIN_IMAGE_COUNT", "DISABLE_CLAVITHOR_LSFG", "PRESSURE_VESSEL_IMPORT_VULKAN_LAYERS")
 SCRIPT = """#!/bin/sh
 # OmniThor : génération d'images, jeu par jeu. Sans profil, ce relais ne fait que lancer le jeu.
+# Avec un profil, il écarte ce qu'un autre outil LSFG a laissé dans les options de lancement : placé après ce relais,
+# cela remplacerait le profil, ou empêcherait le jeu de démarrer si l'outil n'est plus là.
 dir="$HOME/.config/thor-input/lsfg"
 app="$STEAM_COMPAT_APP_ID"
 case "$app" in ''|0|*[!0-9]*) app="$SteamAppId" ;; esac
@@ -56,14 +63,28 @@ case "$app" in
       [ -f "$dir/logs/$app.log" ] && mv -f "$dir/logs/$app.log" "$dir/logs/$app.avant.log"
       # les réglages mis de côté pendant la dernière partie
       [ -f "$dir/conf.next.toml" ] && mv -f "$dir/conf.next.toml" "$dir/conf.toml"
+      unset STALE_ENV
       . "$dir/games/$app.env"
       : > "$dir/launches/$app" 2>/dev/null
       : > "$LSFGVK_LOG_FILE" 2>/dev/null
+      n=$#; game=
+      while [ "$n" -gt 0 ]; do
+        arg="$1"; shift; n=$((n - 1))
+        if [ -z "$game" ]; then
+          case "$arg" in
+            */steam-launch-wrapper|*/reaper|*/steamapps/*) game=1 ;;  # la commande du jeu commence : ne plus rien toucher
+            /home/*/lsfg|/home/*/.lsfg|/var/home/*/lsfg|/var/home/*/.lsfg|"$HOME/lsfg"|"$HOME/.lsfg") continue ;;
+            */.local/bin/lsfg-vk-experimental|*/mako-run|*/mako-launch|mako-run|mako-launch) continue ;;
+            LSFGVK_*=*|LSFG_*=*|DISABLE_LSFGVK=*|DISABLE_LSFG=*|DISABLE_CLAVITHOR_LSFG=*) continue ;;
+          esac
+        fi
+        set -- "$@" "$arg"
+      done
     fi
     ;;
 esac
 exec "$@"
-"""
+""".replace("STALE_ENV", " ".join(STALE_ENV))
 
 
 class FramegenError(Exception):
@@ -381,6 +402,21 @@ class Framegen:
                     >= os.path.getmtime(os.path.join(self.folder, "games", f"{appid}.env")))
         except OSError:
             return False
+
+    def bypassed(self, appid: str, started: float | None) -> bool:
+        """Vrai si le jeu en cours, démarré à « started », avait un profil mais n'est pas passé par le relais :
+        ses options de lancement ne contiennent plus le lanceur d'Armada."""
+        if started is None:
+            return False
+        try:
+            if os.path.getmtime(os.path.join(self.folder, "games", f"{appid}.env")) > started:
+                return False  # profil créé pendant la partie
+        except OSError:
+            return False
+        try:  # le relais passe quelques instants avant que Steam ne démarre le jeu lui-même
+            return os.path.getmtime(os.path.join(self.folder, "launches", str(appid))) < started - 20
+        except OSError:
+            return True
 
     def log_line(self, appid: str) -> str:
         """La dernière ligne utile du journal du moteur pour ce jeu."""

@@ -1,4 +1,5 @@
 """La page « Jeu » : jeu en cours, profils Armada, LSFG, bilan et alertes."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -119,3 +120,13 @@ def test_watch_follows_a_game_from_start_to_report(tmp_path):
     game[0] = None
     watch.step(now=305)
     assert watch.data["report"]["fps_avg"] == 58 and G.load_report(str(tmp_path / "r.json"))["name"] == "GTA V"
+
+
+def test_start_time_of_the_running_game(tmp_path):
+    process = tmp_path / "77"
+    process.mkdir()
+    (tmp_path / "stat").write_text("cpu 1 2\nbtime 1000\n")
+    (process / "cmdline").write_bytes(b"/x/reaper\0SteamLaunch\0AppId=42\0--\0game\0")
+    ticks = os.sysconf("SC_CLK_TCK")
+    (process / "stat").write_text("77 (rea) per) S " + " ".join(["0"] * 18) + f" {50 * ticks} 0\n")
+    assert G.started_at("42", str(tmp_path)) == 1050 and G.started_at("4", str(tmp_path)) is None
