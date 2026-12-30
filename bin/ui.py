@@ -649,9 +649,23 @@ class ModernApp(core.ThorApp):
             rrect(cr, 194, 32, max(6, 50 * min(100, bat) / 100), 20, 4)
             cr.set_source_rgb(*level)
             cr.fill()
+        status, watts = st.get("bat_status"), st.get("bat_watts")
+        if status == "Charging":  # un éclair dans la pile
+            cr.move_to(223, 30)
+            for px, py in ((209, 45), (218, 45), (214, 54), (229, 39), (220, 39)):
+                cr.line_to(px, py)
+            cr.close_path()
+            cr.set_source_rgb(*TXT)
+            cr.fill_preserve()
+            cr.set_source_rgb(0, 0, 0)
+            cr.set_line_width(2)
+            cr.stroke()
         text(cr, f"{bat} %", 266, 42, 28, RED if bat <= 20 else TXT, "l")
-        watts = st.get("bat_watts")
-        text(cr, f"{st.get('bat_status', '')}" if watts is None else f"{abs(watts):.1f} W", 362, 42, 21, SUB, "l", False)
+        flow = {"Charging": (103, GREEN), "Discharging": (108, RED)}.get(status)  # flèche haut ou bas
+        if flow:
+            arrow(cr, flow[0], 368, 42, flow[1], 10)
+        if watts is not None:
+            text(cr, f"{abs(watts):.1f} W", 386 if flow else 362, 42, 21, flow[1] if flow else SUB, "l", False)
         if self.mode != "dash":  # le tableau de bord les montre déjà
             for i, (label, key) in enumerate((("CPU", "cpu_temp"), ("GPU", "gpu_temp"))):
                 v = st.get(key) or 0
@@ -745,8 +759,11 @@ class ModernApp(core.ThorApp):
         # températures, puis réseau et IPKVM
         y = 708
         card(cr, M, y, cw * 2 + M, 246, "TEMPÉRATURES")
-        text(cr, "● processeur", M + cw * 2 + M - 210, y + 30, 20, accent, "r", False)
-        text(cr, "● graphique", M + cw * 2 + M - 22, y + 30, 20, AMBER, "r", False)
+        for label, right, color in (("processeur", M + cw * 2 + M - 190, accent), ("graphique", M + cw * 2 + M - 22, AMBER)):
+            text(cr, label, right, y + 30, 20, color, "r", False)  # pastille dessinée : la Thor n'a pas le caractère
+            cr.new_sub_path()
+            cr.arc(right - cr.text_extents(label).x_advance - 14, y + 30, 6, 0, math.tau)
+            cr.fill()
         width = cw * 2 + M - 100
         for degrees in (40, 60, 80):
             line = y + 58 + 168 * (1 - (degrees - 30) / 70)

@@ -3,6 +3,8 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Added:** the bottom-screen header shows whether the battery charges (bolt, green arrow up) or drains (red arrow down).
+- **Fixed:** the temperature legend showed missing-character boxes on the Thor.
 - **Added:** drag to scroll in the Steam interface (Game Mode). Steam only scrolls by touch, so a left-button drag in the IPKVM page, or a tap-then-drag on the trackpad, is sent as a virtual finger. Inside a game the mouse stays a mouse. New: `bin/finger.py`.
 - **Fixed:** in the IPKVM page, a screen shown alone now fills the whole space.
 - **Fixed:** the Gleipnir view never showed a held charge. It treated only a limit of 1000 µA or less as Gleipnir's clamp, but Gleipnir clamps at 100000 µA.
