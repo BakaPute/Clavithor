@@ -19,7 +19,9 @@ UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT, UI_SET_PROPBIT = 0x40045564, 0x40045
 UI_DEV_SETUP, UI_ABS_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x405C5503, 0x401C5504, 0x5501, 0x5502
 MAX = 32767
 EVENT = struct.Struct("llHHi")
-DRAG_START_PX = 6  # en deçà, c'est un tremblement : le clic reste un clic
+# En deçà, le clic reste un clic de souris. Steam aussi attend une quinzaine de pixels avant de faire défiler : un doigt
+# posé puis levé avant cela est un simple toucher, qu'il perd souvent quand la souris survole déjà le bouton.
+DRAG_START_PX = 16
 
 
 class Finger:

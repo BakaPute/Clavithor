@@ -11,6 +11,7 @@ import threading
 import time
 
 import displays
+import finger
 import ipc_util
 import keyboard_layout as kl
 
@@ -98,6 +99,8 @@ class Input:
         self.finger = None  # mode jeu : doigt virtuel, pour faire défiler Steam
         self.finger_wanted = lambda: True  # faux dans un jeu : le bouton gauche reste alors une souris
         self.finger_mouse = False  # le geste en cours est fait à la souris
+        self.press = None  # dans Steam : où le bouton a été enfoncé, tant qu'on ne sait pas si c'est un clic ou un défilement
+        self.screen = (1920, 1080)
         self.held: set[tuple[int, int]] = set()
         self.touching = False
         self.lock = threading.RLock()
@@ -143,14 +146,30 @@ class Input:
                 self.release_all()
 
     def _finger(self, phase: str, x: float, y: float) -> None:
-        """Le bouton gauche de la page : un doigt dans l'interface Steam, la souris dans un jeu."""
+        """Le bouton gauche de la page. Dans un jeu : la souris. Dans l'interface Steam : un clic de souris s'il ne bouge
+        pas, un doigt s'il tire (Steam ne fait défiler qu'au doigt)."""
         if phase == "down":
             self.finger_mouse = not (self.finger and self.finger_wanted())
+            if not self.finger_mouse:
+                self.press = (x, y)
+                self.handle({"t": "a", "x": x, "y": y})
+                return
         if not self.finger_mouse:
-            if phase == "up":
-                self.finger.lift()
-            else:
+            if phase == "move":
+                if self.press:
+                    if max(abs(x - self.press[0]) * self.screen[0], abs(y - self.press[1]) * self.screen[1]) < finger.DRAG_START_PX:
+                        return
+                    self.finger.touch(*self.press)  # le doigt part de l'endroit où l'on a appuyé
+                    self.press = None
                 self.finger.touch(x, y)
+            elif self.press:
+                self.press = None
+                for down in (True, False):
+                    self.handle({"t": "b", "b": 0, "d": down, "abs": True})
+                    if down:
+                        time.sleep(0.03)  # un appui de durée nulle passe parfois inaperçu
+            else:
+                self.finger.lift()
             return
         if phase != "up":
             self.handle({"t": "a", "x": x, "y": y})
@@ -178,6 +197,7 @@ class Input:
                 self._key(fd, code, False)
             if self.touching:
                 self._touch("up", 0, 0)
+            self.press = None
             if self.finger:
                 self.finger.lift()
 

@@ -4,6 +4,9 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.0.2 (2026-12-30)
+- **Fixed:** clicks from the remote-control page were often lost in the Steam interface (Play button, settings). A still press is now a mouse click; the virtual finger is used only once the pointer is dragged by 16 pixels, to scroll. The trackpad uses the same threshold.
+
 ## 1.0.1 (2026-12-30)
 - **Fixed:** when another tool deletes the plugin's folder without going through Decky, as the Armada Store does, OmniThor now gives the bottom screen back within a minute instead of staying on it.
 

@@ -115,10 +115,25 @@ def test_web_left_button_is_a_mouse_inside_a_game():
         inp.handle({"t": "f", "p": phase, "x": 0.5, "y": 0.5})
     assert inp.finger.calls == [] and not inp.held
     assert [e for e in Devices.sent if e[0] == 2] == [(2, (1, 0x110, 1)), (2, (1, 0x110, 0))]
+    # dans Steam, un appui presque immobile est un vrai clic de souris : un toucher court s'y perd
     inp.finger_wanted = lambda: True
+    del Devices.sent[:]
+    for phase, x in (("down", 0.1), ("move", 0.1 + 10 / 1920), ("up", 0.1 + 10 / 1920)):
+        inp.handle({"t": "f", "p": phase, "x": x, "y": 0.2})
+    assert Devices.sent == [("warp", 0.1, 0.2), (2, (1, 0x110, 1)), (2, (1, 0x110, 0))]
+    assert inp.finger.calls == [] and not inp.held
+    # en tirant, c'est un doigt parti de l'endroit de l'appui, et aucun clic
+    del Devices.sent[:]
+    for phase, y in (("down", 0.6), ("move", 0.59), ("move", 0.5), ("move", 0.4), ("up", 0.4)):
+        inp.handle({"t": "f", "p": phase, "x": 0.1, "y": y})
+    assert inp.finger.calls == [("touch", 0.1, 0.6), ("touch", 0.1, 0.5), ("touch", 0.1, 0.4), ("lift",)]
+    assert Devices.sent == [("warp", 0.1, 0.6)]
+    # connexion coupée pendant l'appui : ni clic ni doigt resté posé
+    del Devices.sent[:], inp.finger.calls[:]
     inp.handle({"t": "f", "p": "down", "x": 0.1, "y": 0.2})
     inp.release_all()
-    assert inp.finger.calls == [("touch", 0.1, 0.2), ("lift",)]
+    inp.handle({"t": "f", "p": "up", "x": 0.1, "y": 0.2})
+    assert Devices.sent == [("warp", 0.1, 0.2)] and inp.finger.calls == [("lift",), ("lift",)]
 
 
 def test_trackpad_tap_then_drag_with_the_real_gesture_engine():
