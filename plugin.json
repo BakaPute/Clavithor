@@ -2,5 +2,10 @@
   "name": "Clavithor",
   "author": "Ven",
   "flags": ["root"],
-  "api_version": 1
+  "api_version": 1,
+  "armada": {
+    "launch": {
+      "wrapper": "~/.clavithor-lsfg"
+    }
+  }
 }

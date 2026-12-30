@@ -18,6 +18,7 @@ import atomic_json
 import charge
 import dash_stats
 import finger
+import framegen
 import game_info
 import i18n
 import keyboard_layout
@@ -325,7 +326,7 @@ AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
-                      "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto"}
+                      "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
         self.notice, self.notice_until = "", 0.0
@@ -345,6 +346,7 @@ class ModernApp(core.ThorApp):
         self.tune = tuning.Store(os.path.dirname(core.CONFIG_PATH))
         self._tune_asked = 0.0
         self._draft: list[int] | None = None  # courbe en cours de dessin
+        self._target: int | None = None  # limite de charge en cours de réglage
         self._lsfg_page = 0
         self._started = False
         asleep = not os.path.exists(AWAKE_FLAG)
@@ -667,19 +669,19 @@ class ModernApp(core.ThorApp):
         if self.tune.fan is None:
             return
         draft = list(self._draft or self.tune.curves[self.tune.fan])
-        value = max(tuning.FLOORS[index], min(100, round(fraction * 20) * 5))
-        draft = [min(v, value) if i < index else max(v, value) for i, v in enumerate(draft)]
-        draft[index] = value
-        self._draft = tuning.safe_curve(draft)
+        draft[index] = min(100, max(0, round(fraction * 20) * 5))  # chaque point est libre
+        self._draft = tuning.check_curve(draft)
 
     def _commit_curve(self) -> None:
         draft, self._draft = self._draft, None
         if draft is not None and self.tune.fan is not None:
             self.tune.curves[self.tune.fan] = draft
             self._send_tune()
+            if tuning.below_recommended(draft):
+                self.say("Attention : sous la vitesse conseillée", 3.0)
 
-    def _charge(self, action: str) -> None:
-        self.tune.send_charge(action)
+    def _charge(self, action: str, sleep: bool = False) -> None:
+        self.tune.send_charge(action, self._charge_target(), sleep)
         self._tune_asked = time.monotonic()
         self.say("Demande envoyée…", 2.0)
 
@@ -739,6 +741,8 @@ class ModernApp(core.ThorApp):
     def _lsfg_widgets(self) -> list[Widget]:
         data, out = self.game.data, []
         if not data["lsfg_installed"]:
+            if not self.game.installing:
+                out.append(Widget("engine", 320, 760, 600, 100, "primary", "Installer le moteur", self.game.install_lsfg))
             return out
         games, selected = data["games"], self.game.selected
         pages = max(1, math.ceil(len(games) / LSFG_ROWS))
@@ -751,21 +755,33 @@ class ModernApp(core.ThorApp):
             turn = lambda d: setattr(self, "_lsfg_page", (self._lsfg_page + d) % pages)
             out += [Widget("prev", M + 22, 476, 250, 54, "button", "Précédents", lambda: turn(-1)),
                     Widget("next", W - M - 272, 476, 250, 54, "button", "Suivants", lambda: turn(1))]
-        if not selected:
-            return out
+        remove = Widget("drop_engine", W - M - 312, 888, 290, 56, "danger", "Retirer le moteur", self._remove_engine)
+        if data["lossless"] != "ok" or not selected:
+            return out + [remove]
         if not data["lsfg"]:
             if selected not in data["profiles"]:
-                out.append(Widget("create", 320, 740, 600, 100, "primary", "Créer un profil LSFG", self.game.create_lsfg))
-            return out
-        out += self._row("x", M + 22, 660, W - 2 * M - 44, 76, [
-            (str(n), "Désactivé" if n == 1 else f"× {n}", lambda n=n: self.game.set_lsfg("multiplier", n),
-             lambda n=n: (self.game.data["lsfg"] or {}).get("multiplier") == n) for n in game_info.MULTIPLIERS])
-        out.append(Widget("flow", M + 22, 748, 746, 104, "slider", "Qualité du flux", self._set_flow, self._flow_fraction))
-        out.append(Widget("perf", M + 22 + 746 + M, 748, W - 2 * M - 44 - 746 - M, 104, "toggle", "Mode léger",
+                out.append(Widget("create", 320, 740, 600, 100, "primary", "Activer pour ce jeu", self.game.create_lsfg))
+            return out + [remove]
+        choose = lambda key, value: (value, lambda: self.game.set_lsfg(key, value),
+                                     lambda: (self.game.data["lsfg"] or {}).get(key) == value)
+        out += self._row("x", M + 22, 670, W - 2 * M - 44, 70, [
+            (str(n), "Désactivé" if n == 1 else f"× {n}", *choose("multiplier", n)[1:]) for n in framegen.MULTIPLIERS])
+        out.append(Widget("flow", M + 22, 752, 746, 104, "slider", "Qualité du flux", self._set_flow, self._flow_fraction))
+        out.append(Widget("perf", M + 22 + 746 + M, 752, W - 2 * M - 44 - 746 - M, 104, "toggle", "Mode léger",
                           lambda: self.game.set_lsfg("performance_mode", not (self.game.data["lsfg"] or {}).get("performance_mode")),
                           lambda: bool((self.game.data["lsfg"] or {}).get("performance_mode"))))
-        out.append(Widget("drop_lsfg", W - M - 312, 888, 290, 56, "danger", "Supprimer le profil", self.game.delete_lsfg))
+        out += self._row("m", M + 22, 876, 420, 62, [
+            (model, "LSFG " + model[5:].removesuffix(".0"), *choose("model", model)[1:]) for model in framegen.MODELS])
+        out.append(Widget("drop_lsfg", W - M - 312, 879, 290, 56, "danger", "Désactiver ce jeu", self.game.delete_lsfg))
         return out
+
+    def _remove_engine(self) -> None:
+        if self._confirm[0] != "engine" or time.monotonic() > self._confirm[1]:
+            self._confirm = ("engine", time.monotonic() + 3.0)
+            self.say("Touche encore pour retirer le moteur")
+            return
+        self._confirm = ("", 0.0)
+        self.game.remove_lsfg()
 
     def _charge_state(self) -> str:
         """absent, testing, untested, on ou off."""
@@ -778,26 +794,57 @@ class ModernApp(core.ThorApp):
             return "off"
         return "on" if status.get("verified") else "untested"
 
+    def _charge_target(self) -> int:
+        if self._target is not None:
+            return self._target
+        value = (self.game.data["gleipnir"] or {}).get("target", self.prefs["charge_target"])
+        return value if isinstance(value, int) and tuning.TARGET_MIN <= value <= tuning.TARGET_MAX else 80
+
+    def _set_target(self, fraction: float) -> None:
+        self._target = round(tuning.TARGET_MIN + fraction * (tuning.TARGET_MAX - tuning.TARGET_MIN))
+
+    def _commit_target(self) -> None:
+        value, self._target = self._target, None
+        if value is None:
+            return
+        self.pref("charge_target", value)
+        if self.game.data["gleipnir"]:
+            self.game.data["gleipnir"]["target"] = value
+            self._charge("target")
+
+    def _sleep_charges(self) -> bool:
+        return (self.game.data["gleipnir"] or {}).get("sleep_floor", 0) > 100
+
+    def _flip_sleep(self) -> None:
+        wanted = not self._sleep_charges()
+        self.game.data["gleipnir"]["sleep_floor"] = 101 if wanted else 0
+        self._charge("sleep", wanted)
+
     def _charge_widgets(self) -> list[Widget]:
         state = self._charge_state()
-        button = {"absent": ("install", "Installer la limite à 80 %"), "untested": ("test", "Lancer le test (5 min)"),
-                  "off": ("enable", "Activer la limite"), "on": ("disable", "Désactiver la limite")}.get(state)
-        if not button:
+        if state == "testing":
             return []
-        action, label = button
-        out = [Widget("charge_" + action, 320, 640, 600, 110, "danger" if action == "disable" else "primary", label,
-                      lambda: self._charge(action))]
+        span = tuning.TARGET_MAX - tuning.TARGET_MIN
+        out = [Widget("target", M + 22, 500, W - 2 * M - 44, 104, "slider", "Arrêter la charge à", self._set_target,
+                      lambda: (self._charge_target() - tuning.TARGET_MIN) / span)]
+        action, label = {"absent": ("install", "Installer la limite"), "untested": ("test", "Lancer le test (5 min)"),
+                         "off": ("enable", "Activer la limite"), "on": ("disable", "Désactiver la limite")}[state]
+        out.append(Widget("charge_" + action, 320, 630, 600, 100, "danger" if action == "disable" else "primary", label,
+                          lambda: self._charge(action)))
         if state == "untested":
-            out.append(Widget("charge_off", 470, 780, 300, 64, "button", "Désactiver", lambda: self._charge("disable")))
+            out.append(Widget("charge_off", 470, 746, 300, 60, "button", "Désactiver", lambda: self._charge("disable")))
+        if state != "absent":
+            out.append(Widget("charge_sleep", M + 22, 822, W - 2 * M - 44, 60, "switch", "Recharger pendant la veille",
+                              self._flip_sleep, self._sleep_charges))
         return out
 
     def _set_flow(self, f: float) -> None:
-        span = game_info.FLOW_MAX - game_info.FLOW_MIN
-        self._flow = round((game_info.FLOW_MIN + f * span) * 20) / 20  # par pas de 5 %
+        span = framegen.FLOW_MAX - framegen.FLOW_MIN
+        self._flow = round((framegen.FLOW_MIN + f * span) * 20) / 20  # par pas de 5 %
 
     def _flow_fraction(self) -> float:
         value = self._flow if self._flow is not None else (self.game.data["lsfg"] or {}).get("flow_scale", 1.0)
-        return (value - game_info.FLOW_MIN) / (game_info.FLOW_MAX - game_info.FLOW_MIN)
+        return (value - framegen.FLOW_MIN) / (framegen.FLOW_MAX - framegen.FLOW_MIN)
 
     def _draw_game(self, cr) -> None:
         page = self.prefs["game_page"]
@@ -871,75 +918,108 @@ class ModernApp(core.ThorApp):
                 x, y = where(i, value)
                 cr.new_sub_path()
                 cr.arc(x, y, 20, 0, math.tau)
-                cr.set_source_rgb(*self.accent)
+                low = value < tuning.RECOMMENDED[i]
+                cr.set_source_rgb(*(RED if low else self.accent))
                 cr.fill()
-                text(cr, f"{value} %", x, y - 42, 24, TXT)
+                text(cr, f"{value} %", x, y - 42, 24, RED if low else TXT)
         temp, pwm = power.get("temperature"), power.get("fan_pwm")
         now = i18n.tf("Maintenant : {} % à {} °C", pwm * 100 // 255, temp) if temp and pwm is not None else ""
         text(cr, now, M + 22, 250, 23, AMBER, "l", False)
-        hint = ("Fais glisser les points. Au moins 50 % à 80 °C et 80 % à 90 °C." if tune.fan is not None
+        hint = ("Fais glisser les points, sans limite." if tune.fan is not None
                 else "Choisis une courbe, ou crées-en une, pour la dessiner.")
-        text(cr, hint, M + 22, 840, 23, SUB, "l", False, max_w=W - 2 * M - 44)
+        low = tuning.below_recommended(values) if tune.fan is not None else []
+        if low:
+            hint = i18n.tf("Alerte : sous le conseil à {} °C. La console peut surchauffer.", ", ".join(map(str, low)))
+        text(cr, hint, M + 22, 840, 23, RED if low else SUB, "l", False, max_w=W - 2 * M - 44)
         chosen = tune.profiles[tune.profile] if self._custom_on() else None
         if chosen and chosen.get("curve") is not None:
             text(cr, i18n.tf("Le profil Perso {} impose sa propre courbe.", tune.profile + 1), M + 22, 918, 23, AMBER, "l", False, max_w=850)
+
+    def _lsfg_note(self, selected: str) -> tuple[str, tuple]:
+        data = self.game.data
+        if selected == data["appid"]:
+            if data["loaded"]:
+                return "Moteur chargé dans le jeu : les changements s'appliquent en direct.", GREEN
+            if data["launched"]:
+                return "Réglages transmis, mais le jeu n'a pas chargé le moteur.", AMBER
+            return "Ferme puis relance le jeu pour activer le moteur.", AMBER
+        if data["launched"]:
+            return "Au dernier lancement, le jeu a bien reçu ces réglages.", SUB
+        return "Les réglages seront pris au prochain lancement du jeu.", SUB
 
     def _draw_lsfg(self, cr) -> None:
         data, width = self.game.data, W - 2 * M
         card(cr, M, 92, width, 446, "JEUX")
         card(cr, M, 550, width, 408)
         if not data["lsfg_installed"]:
-            text(cr, "LSFG n'est pas installé.", W / 2, 700, 32, TXT)
-            text(cr, "Installe-le avec le module Decky LSFG-VK.", W / 2, 752, 25, SUB, bold=False)
+            lines = ("La génération d'images ajoute des images entre celles du jeu.",
+                     "Il faut posséder Lossless Scaling sur Steam.",
+                     "Clavithor télécharge le moteur lsfg-vk 2.1 (0,4 Mo).")
+            for i, line in enumerate(lines):
+                text(cr, line, W / 2, 240 + i * 60, 26, SUB, bold=False, max_w=width - 60)
+            text(cr, "Téléchargement…" if self.game.installing else "Moteur pas encore installé", W / 2, 690, 32, TXT)
             return
         selected = self.game.selected
         if not selected:
             text(cr, "Aucun jeu installé trouvé.", W / 2, 300, 28, SUB, bold=False)
-            return
-        if len(data["games"]) > LSFG_ROWS:
+        elif len(data["games"]) > LSFG_ROWS:
             pages = math.ceil(len(data["games"]) / LSFG_ROWS)
             text(cr, f"{self._lsfg_page + 1} / {pages}", W / 2, 503, 24, SUB, bold=False)
+        if data["lossless"] != "ok":
+            text(cr, "Il manque un fichier de Lossless Scaling.", W / 2, 640, 30, AMBER, max_w=width - 44)
+            lines = (("Installe Lossless Scaling depuis Steam, puis choisis sa version « lsfg-vk » :",
+                      "Propriétés → Versions du jeu et bêtas → lsfg-vk.") if data["lossless"] == "missing" else
+                     ("Dans Steam, ouvre les propriétés de Lossless Scaling :",
+                      "Versions du jeu et bêtas → lsfg-vk, puis laisse Steam télécharger."))
+            for i, line in enumerate(lines):
+                text(cr, line, W / 2, 716 + i * 50, 25, TXT, bold=False, max_w=width - 44)
+            return
+        if not selected:
+            return
         name = dict(data["games"]).get(selected) or data["name"] or selected
         text(cr, name, M + 22, 586, 30, self.accent, "l", max_w=width - 44)
-        if selected == data["appid"]:
-            note, ink = (("LSFG est chargé : les changements s'appliquent en direct.", GREEN) if data["loaded"]
-                         else ("LSFG n'est pas chargé dans ce jeu : relance le jeu.", AMBER))
-        else:
-            note, ink = "Les réglages seront pris au prochain lancement du jeu.", SUB
         if data["lsfg"]:
-            text(cr, note, M + 22, 628, 23, ink, "l", False, max_w=width - 44)
+            note, ink = self._lsfg_note(selected)
+            text(cr, note, M + 22, 622, 23, ink, "l", False, max_w=width - 44)
+            if data["log"]:
+                text(cr, i18n.tf("Journal : {}", data["log"]), M + 22, 652, 18, SUB, "l", False, max_w=width - 44)
         elif selected not in data["profiles"]:
-            text(cr, "Ce jeu n'a pas de profil LSFG.", W / 2, 680, 28, SUB, bold=False)
+            text(cr, "Pas de génération d'images pour ce jeu.", W / 2, 680, 28, SUB, bold=False)
 
     def _draw_charge(self, cr) -> None:
         st, width = self.stats.get_stats(), W - 2 * M
-        card(cr, M, 92, width, 866, "LIMITE DE CHARGE À 80 % · GLEIPNIR")
-        level = st.get("bat_cap", 0)
-        text(cr, f"{level} %", W / 2, 240, 120, TXT)
-        bar(cr, 220, 340, W - 440, 26, level / 100, RED if level <= 20 else GREEN)
-        mark = 220 + (W - 440) * 0.8
-        cr.rectangle(mark - 2, 330, 4, 46)
-        cr.set_source_rgb(*TXT)
-        cr.fill()
+        card(cr, M, 92, width, 866, "LIMITE DE CHARGE · GLEIPNIR")
+        level, target = st.get("bat_cap", 0), self._charge_target()
+        text(cr, f"{level} %", W / 2, 210, 104, TXT)
+        bar(cr, 220, 290, W - 440, 26, level / 100, RED if level <= 20 else GREEN)
+        if target < 100:
+            cr.rectangle(220 + (W - 440) * target / 100 - 2, 280, 4, 46)
+            cr.set_source_rgb(*TXT)
+            cr.fill()
         state, status = self._charge_state(), self.game.data["gleipnir"] or {}
+        on = (i18n.tr("Active : aucune limite (100 %)") if target >= 100
+              else i18n.tf("Active : la charge s'arrête à {} %", target))
         title, color = {"absent": ("Pas installée", SUB), "off": ("Désactivée", SUB), "testing": ("Test en cours…", AMBER),
-                        "untested": ("À vérifier sur ta console", AMBER),
-                        "on": ("Active : la charge s'arrête à 80 %", GREEN)}[state]
-        text(cr, title, W / 2, 440, 38, color)
+                        "untested": ("À vérifier sur ta console", AMBER), "on": (on, GREEN)}[state]
+        text(cr, title, W / 2, 370, 38, color, max_w=width - 60)
+        resume = "" if target >= 100 else i18n.tf("Elle reprend à {} %.", target - 3)
         lines = {"absent": ("La batterie s'use moins si elle ne reste pas à 100 %.", "Rien ne change avant un test réussi sur ta console."),
                  "off": ("La console charge normalement, jusqu'à 100 %.", ""),
                  "testing": ("Garde le chargeur branché, ne touche à rien pendant 5 minutes.", ""),
                  "untested": ("Branche le chargeur, batterie entre 10 et 90 %, puis lance le test.",
                               "Tant qu'il n'a pas réussi, la charge n'est pas limitée."),
-                 "on": ("Elle reprend à 77 %.", "Après une mise à jour d'Armada, le test est à refaire.")}[state]
+                 "on": (resume, "Après une mise à jour d'Armada, le test est à refaire.")}[state]
         for i, line in enumerate(lines):
-            text(cr, line, W / 2, 500 + i * 42, 24, SUB, bold=False, max_w=width - 60)
+            text(cr, line, W / 2, 420 + i * 40, 24, SUB, bold=False, max_w=width - 60)
+        if state == "on" and target < 100 and level > target:
+            text(cr, "La batterie est au-dessus : elle ne se rechargera pas avant d'être redescendue.", W / 2, 770, 22,
+                 AMBER, bold=False, max_w=width - 60)
         last = charge.verdict() if status else None
         if last in ("fail", "aborted", "refused"):
             message = {"fail": "Dernier test : échec, la limite ne marche pas sur ce noyau.",
                        "aborted": "Dernier test interrompu (chargeur débranché ?).",
                        "refused": "Test refusé : vérifie que ça charge, entre 10 et 90 %."}[last]
-            text(cr, message, W / 2, 900, 24, AMBER, bold=False, max_w=width - 60)
+            text(cr, message, W / 2, 928, 23, AMBER, bold=False, max_w=width - 60)
 
     def _settings_widgets(self) -> list[Widget]:
         g = self.gesture
@@ -1061,6 +1141,8 @@ class ModernApp(core.ThorApp):
             self.game.set_lsfg("flow_scale", value)  # une seule écriture, au lâcher
         if slid and slid.kind == "vslider":
             self._commit_curve()
+        if slid and slid.wid == "target":
+            self._commit_target()
         if slid and slid.wid in ("sens", "scroll"):
             self.save_config()  # once per drag, not once per touch event
         super()._handle_touch_up(tid, now)
@@ -1409,7 +1491,14 @@ class ModernApp(core.ThorApp):
                 icon(cr, w.icon, w.x + 40, w.y + 32, SUB, 32)
                 left = w.x + 68
             text(cr, w.label, left, w.y + 32, 25, TXT, "l")
-            text(cr, f"{f * 100:.0f} %", w.x + w.w - 24, w.y + 32, 26, self.accent, "r")
+            if w.wid == "target":  # ces deux glissières ne vont pas de 0 à 100
+                value = self._charge_target()
+                shown = "Pas de limite" if value >= 100 else f"{value} %"
+            elif w.wid == "flow":
+                shown = f"{(framegen.FLOW_MIN + f * (framegen.FLOW_MAX - framegen.FLOW_MIN)) * 100:.0f} %"
+            else:
+                shown = f"{f * 100:.0f} %"
+            text(cr, shown, w.x + w.w - 24, w.y + 32, 26, self.accent, "r")
             bar(cr, w.x + 24, w.y + w.h - 32, w.w - 48, 14, f, self.accent)
             cr.arc(w.x + 24 + (w.w - 48) * f, w.y + w.h - 25, 13, 0, 2 * math.pi)
             cr.set_source_rgb(*TXT)

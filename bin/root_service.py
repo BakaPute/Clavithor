@@ -26,6 +26,10 @@ def step(home: str, limiter) -> bool:
 
 def main(home: str, plugin: str) -> None:
     limiter = charge.Charge(os.path.join(plugin, "gleipnir"))
+    try:
+        limiter.refresh()
+    except Exception as error:
+        print(f"clavithor: {error}", file=sys.stderr, flush=True)
     parent = os.getppid()
     while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
         try:

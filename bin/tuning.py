@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 TEMPS = (40, 50, 60, 70, 80, 90)
-FLOORS = (20, 20, 20, 20, 50, 80)  # % minimum à chaque température : une courbe ne doit pas laisser surchauffer
+RECOMMENDED = (20, 20, 20, 20, 50, 80)  # en dessous : une alerte à l'écran, rien n'est empêché
 SLOTS = ("eco", "balanced", "performance")
 CUSTOM_SLOT = "balanced"           # un profil perso emprunte ce mode d'Armada
 CPU_LEVELS = ("none", "small", "medium", "large")
@@ -25,36 +25,43 @@ FACTORY = "/usr/share/armada/power-profiles.conf"
 CONFIG = "/etc/armada/power-profiles.conf"
 SAVED = "/etc/armada/power-profiles.clavithor.json"  # les valeurs d'avant
 CURVE_SECTION = "fan_curve.clavithor"
-CHARGE_ACTIONS = ("install", "test", "enable", "disable")
+CHARGE_ACTIONS = ("install", "test", "enable", "disable", "target", "sleep")
+TARGET_MIN, TARGET_MAX = 60, 100  # limite de charge ; 100 : pas de limite
 BUILTIN = {"relaxed": "Silencieuse", "moderate": "Modérée", "aggressive": "Énergique"}
 DEFAULT_CURVE = [20, 20, 30, 40, 60, 90]
 
 
-def safe_curve(values) -> list[int]:
-    """Six pourcentages croissants, jamais sous le plancher de leur température."""
+def check_curve(values) -> list[int]:
+    """Six pourcentages de 0 à 100, dans l'ordre des températures. Aucune autre limite : c'est voulu."""
     if not isinstance(values, (list, tuple)) or len(values) != len(TEMPS):
         raise ValueError("courbe invalide")
-    out, previous = [], 0
-    for value, floor in zip(values, FLOORS):
-        previous = max(previous, floor, min(100, int(value)))
-        out.append(previous)
-    return out
+    return [min(100, max(0, int(value))) for value in values]
+
+
+def below_recommended(values) -> list[int]:
+    """Les températures où la courbe passe sous le conseil."""
+    return [temp for temp, value, floor in zip(TEMPS, values, RECOMMENDED) if value < floor]
 
 
 def curve_text(values) -> str:
-    points = [(100, 100), *zip(reversed(TEMPS), reversed(safe_curve(values)))]
-    return ",".join(f"{t}:{round(p * 255 / 100)}" for t, p in points) + f",0:{round(safe_curve(values)[0] * 255 / 100)}"
+    """Le format d'Armada. Au-delà du dernier point, et sous le premier, la vitesse reste la même."""
+    values = check_curve(values)
+    points = [*zip(reversed(TEMPS), reversed(values)), (0, values[0])]
+    return ",".join(f"{t}:{round(p * 255 / 100)}" for t, p in points)
 
 
 def validate_request(raw) -> dict:
-    """{"fan": [6 %] ou None, "custom": {"cpu", "gpu"} ou None}, ou {"charge": action}."""
+    """{"fan": [6 %] ou None, "custom": {"cpu", "gpu"} ou None}, ou {"charge": action, "target": %, "sleep": bool}."""
     if not isinstance(raw, dict):
         raise ValueError("demande invalide")
     if "charge" in raw:
         if raw["charge"] not in CHARGE_ACTIONS:
             raise ValueError("action inconnue")
-        return {"charge": raw["charge"]}
-    fan = None if raw.get("fan") is None else safe_curve(raw["fan"])
+        target = raw.get("target", 80)
+        if isinstance(target, bool) or not isinstance(target, int) or not TARGET_MIN <= target <= TARGET_MAX:
+            raise ValueError("limite invalide")
+        return {"charge": raw["charge"], "target": target, "sleep": raw.get("sleep") is True}
+    fan = None if raw.get("fan") is None else check_curve(raw["fan"])
     custom = raw.get("custom")
     if custom is not None:
         if not isinstance(custom, dict) or custom.get("cpu") not in CPU_LEVELS or custom.get("gpu") not in GPU_STEPS:
@@ -96,6 +103,7 @@ def apply_to(config_text: str, saved: dict, request: dict) -> tuple[str, dict]:
         parser.add_section(CURVE_SECTION)
         parser.set(CURVE_SECTION, "label", "Clavithor")
         parser.set(CURVE_SECTION, "curve", curve_text(request["fan"]))
+        parser.set(CURVE_SECTION, "min_pwm", "0")  # sinon Armada remonte tout à 20 %
         for slot in SLOTS:
             change(f"profile.{slot}", "fan_curve", "clavithor")
     custom = request["custom"]
@@ -167,7 +175,7 @@ def serve(request_path: str, result_path: str, owner: tuple | None, do=apply, ch
             ident = raw.get("id") if isinstance(raw, dict) else None
             request = validate_request(raw)
             if "charge" in request:
-                charge(request["charge"])
+                charge(request["charge"], request["target"], request["sleep"])
             else:
                 do(request)
             result = {"id": ident, "ok": True}
@@ -195,7 +203,7 @@ class Store:
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
-            self.curves = [safe_curve(c) for c in data.get("curves", [])][:MAX_CURVES]
+            self.curves = [check_curve(c) for c in data.get("curves", [])][:MAX_CURVES]
             self.profiles = [{"cpu": p["cpu"], "gpu": p["gpu"], "curve": p.get("curve")} for p in data.get("profiles", [])
                              if p.get("cpu") in CPU_LEVELS and p.get("gpu") in GPU_STEPS][:MAX_PROFILES]
             for key in ("fan", "profile"):
@@ -238,15 +246,15 @@ class Store:
         self.sent = None
         return result
 
-    def send_charge(self, action: str) -> None:
+    def send_charge(self, action: str, target: int = 80, sleep: bool = False) -> None:
         self.sent = os.urandom(6).hex()
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        _write(self.request_path, json.dumps({"charge": action, "id": self.sent}))
+        _write(self.request_path, json.dumps({"charge": action, "target": target, "sleep": sleep, "id": self.sent}))
 
     def add_curve(self, start=None) -> int | None:
         if len(self.curves) >= MAX_CURVES:
             return None
-        self.curves.append(safe_curve(start or DEFAULT_CURVE))
+        self.curves.append(check_curve(start or DEFAULT_CURVE))
         self.save()
         return len(self.curves) - 1
 

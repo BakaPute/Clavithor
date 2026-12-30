@@ -20,9 +20,9 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
 - **Page « Jeu »** :
   - **Profils** : les modes Éco / Équilibré / Performance d'Armada, tes propres profils (processeur, puce graphique, ventilateur) et le bilan de la dernière partie.
-  - **Ventilo** : dessine tes courbes de ventilateur, indépendantes du mode de puissance.
-  - **LSFG** : un profil par jeu installé (×2, ×3, ×4, qualité, mode léger), avec Decky LSFG-VK.
-  - **Batterie** : limite de charge à 80 % (Gleipnir), active seulement après un test réussi sur ta console.
+  - **Ventilo** : dessine tes courbes de ventilateur, indépendantes du mode de puissance, sans limite (une alerte s'affiche sous les vitesses conseillées).
+  - **LSFG** : la génération d'images de Lossless Scaling, jeu par jeu (×2, ×3, ×4, qualité, mode léger, LSFG 3.1 ou 4). [Mode d'emploi](#génération-dimages-lsfg).
+  - **Batterie** : limite de charge réglable de 60 à 100 % (Gleipnir), active seulement après un test réussi sur ta console.
 - **Tableau de bord** : processeur, puce graphique, images par seconde, mémoire, batterie, stockage et températures. C'est la première page au réveil après un démarrage.
 - **Réglages** : pointeur, gestes, couleur, délais d'extinction, stylet, pavé PS.
 - **Écran économe** : éteint au démarrage de la console, puis après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
@@ -40,6 +40,20 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 | <img src="docs/images/lsfg.png" width="400" alt="Profils LSFG"> | |
 
 *Captures générées par le programme, avec des valeurs d'exemple.*
+
+## Génération d'images (LSFG)
+
+Il faut posséder [Lossless Scaling](https://store.steampowered.com/app/993090/) sur Steam. Clavithor n'a pas besoin du module Decky LSFG-VK.
+
+1. Dans Steam : Lossless Scaling → Propriétés → Versions du jeu et bêtas → **lsfg-vk**.
+2. Sur l'écran du bas : **Jeu** → **LSFG** → **Installer le moteur**.
+3. Choisis un jeu → **Activer pour ce jeu**, puis lance-le. Le multiplicateur change ensuite en pleine partie.
+
+Aucune option de lancement à écrire : Armada lance le relais de Clavithor devant chaque jeu. Pendant le jeu, la page dit si le moteur est chargé et montre ce qu'il a écrit dans son journal. Pour les jeux concernés, le HDR et la couche gamescope WSI sont coupés, comme le fait Decky LSFG-VK.
+
+Le moteur est [lsfg-vk](https://lsfg-vk.dev/) 2.1.0 de PancakeTAS (CC BY-NC-ND 4.0). Il n'est pas dans ce dépôt : il est téléchargé depuis la [compilation ARM64 de virtudude](https://github.com/virtudude/decky-lsfg-vk/releases/tag/lsfg-vk-2.1.0-aarch64), et vérifié par son empreinte.
+
+Si tu avais Decky LSFG-VK : installe d'abord le moteur dans Clavithor (tes profils sont repris), puis désinstalle le module.
 
 ## Contrôle à distance (IPKVM)
 
@@ -139,4 +153,4 @@ Essayé sur une AYN Thor Max sous Armada OS. Projet non affilié à AYN ni à Ar
 
 MIT, comme le projet d'origine : voir [LICENSE](LICENSE).
 
-La limite de charge utilise le script [Gleipnir](https://github.com/venatrix-ritz/Gleipnir) de Ven (venatrix-ritz), lui-même adapté du travail de MgeeeeK. Il est repris tel quel dans `gleipnir/`, sous licence GPL-2.0-or-later (`LICENSES/GPL-2.0.txt`).
+La limite de charge utilise le script [Gleipnir](https://github.com/venatrix-ritz/Gleipnir) de Ven (venatrix-ritz), lui-même adapté du travail de MgeeeeK. Il est dans `gleipnir/`, modifié pour que la limite soit réglable, sous licence GPL-2.0-or-later (`LICENSES/GPL-2.0.txt`).

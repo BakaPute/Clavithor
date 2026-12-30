@@ -1,7 +1,7 @@
 """La page « Jeu » : profils d'Armada Control, génération d'images LSFG, bilan de partie et alertes.
 
-Rien n'est recopié : les profils passent par le service d'Armada (`armada-power`), que lit aussi Armada Control, et
-les réglages LSFG sont ceux de ~/.config/lsfg-vk/conf.toml, que lit aussi Decky LSFG-VK. Les deux restent d'accord.
+Rien n'est recopié côté Armada : les profils passent par son service (`armada-power`), que lit aussi Armada Control.
+La génération d'images est gérée par framegen.py.
 """
 from __future__ import annotations
 
@@ -12,12 +12,11 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
-import tomllib
 
 import atomic_json
+import framegen
 import gleipnir_view
 import i18n
 
@@ -25,8 +24,6 @@ PROFILES = ("eco", "balanced", "performance")
 PROFILE_NAMES = {"eco": "Éco", "balanced": "Équilibré", "performance": "Performance"}
 CURVE_NAMES = {"relaxed": "silencieuse", "moderate": "modérée", "aggressive": "énergique"}
 POWER_CONFIGS = ("/usr/share/armada/power-profiles.conf", "/etc/armada/power-profiles.conf")
-MULTIPLIERS = (1, 2, 3, 4)
-FLOW_MIN, FLOW_MAX = 0.25, 1.0
 MIN_SESSION_S = 60
 BATTERY_LOW, BATTERY_CRITICAL, HOT, COOL = 15, 5, 90, 80
 
@@ -158,152 +155,6 @@ class Power:
         return True
 
 
-# -- génération d'images (lsfg-vk 2) ------------------------------------------------------------------------
-class Lsfg:
-    """Change un réglage d'un [[profile]] sans réécrire le reste du fichier."""
-
-    def __init__(self, home: str | None = None, run=subprocess.run) -> None:
-        home = home or os.path.expanduser("~")
-        self.path = os.path.join(home, ".config/lsfg-vk/conf.toml")
-        self.cli = os.path.join(home, ".local/bin/lsfg-vk-cli")
-        self.run = run
-
-    def installed(self) -> bool:
-        return os.path.isfile(self.path)
-
-    def _load(self) -> tuple[str, list]:
-        with open(self.path, encoding="utf-8") as f:
-            content = f.read()
-        data = tomllib.loads(content)
-        if data.get("version") != 2:
-            raise ValueError("version de configuration inconnue")
-        return content, data.get("profile", [])
-
-    @staticmethod
-    def _index(profiles: list, appid: str) -> int | None:
-        for i, profile in enumerate(profiles):
-            active = profile.get("active_in", [])
-            if str(appid) in ([active] if isinstance(active, str) else [str(a) for a in active]):
-                return i
-        return None
-
-    def all(self) -> dict:
-        """{appid: multiplicateur} de tous les profils."""
-        try:
-            _, profiles = self._load()
-        except (OSError, ValueError):
-            return {}
-        found = {}
-        for profile in profiles:
-            active = profile.get("active_in", [])
-            for appid in [active] if isinstance(active, str) else active:
-                if str(appid).isdigit():
-                    found[str(appid)] = int(profile.get("multiplier", 2))
-        return found
-
-    def delete(self, appid: str) -> bool:
-        """Retire le [[profile]] de ce jeu, et lui seul."""
-        try:
-            content, profiles = self._load()
-            index = self._index(profiles, appid)
-            if index is None:
-                return False
-            lines = content.split("\n")
-            start = [n for n, line in enumerate(lines) if line.strip() == "[[profile]]"][index]
-            end = next((n for n in range(start + 1, len(lines)) if lines[n].lstrip().startswith("[")), len(lines))
-            rest = "\n".join(lines[:start] + lines[end:]).rstrip("\n") + "\n"
-            return self._write(rest)
-        except (OSError, ValueError, IndexError):
-            return False
-
-    def profile(self, appid: str) -> dict | None:
-        try:
-            _, profiles = self._load()
-        except (OSError, ValueError):
-            return None
-        i = self._index(profiles, appid)
-        if i is None:
-            return None
-        found = profiles[i]
-        return {"multiplier": int(found.get("multiplier", 2)), "flow_scale": float(found.get("flow_scale", 1.0)),
-                "performance_mode": bool(found.get("performance_mode", False))}
-
-    def create(self, appid: str, name: str) -> bool:
-        """Ajoute un profil ×2 pour ce jeu, à la fin du fichier."""
-        if not str(appid).isdigit():
-            return False
-        try:
-            content, profiles = self._load()
-            if self._index(profiles, appid) is not None:
-                return True
-            if any(p.get("name") == name for p in profiles):
-                name = f"{name} ({appid})"
-            block = ("[[profile]]", f"name = {json.dumps(name, ensure_ascii=False)}", f'active_in = [ "{appid}" ]',
-                     'pacing_mode = "vsync"', "multiplier = 2", "flow_scale = 0.8", "performance_mode = true")
-            return self._write(content.rstrip("\n") + "\n\n" + "\n".join(block) + "\n")
-        except (OSError, ValueError):
-            return False
-
-    def set(self, appid: str, key: str, value) -> bool:
-        if key == "multiplier" and value in MULTIPLIERS:
-            written = str(int(value))
-        elif key == "flow_scale":
-            written = str(round(min(FLOW_MAX, max(FLOW_MIN, float(value))), 2))
-        elif key == "performance_mode":
-            written = "true" if value else "false"
-        else:
-            return False
-        try:
-            content, profiles = self._load()
-            index = self._index(profiles, appid)
-            if index is None:
-                return False
-            lines = content.split("\n")
-            starts = [n for n, line in enumerate(lines) if line.strip() == "[[profile]]"]
-            start = starts[index]
-            end = next((n for n in range(start + 1, len(lines)) if lines[n].lstrip().startswith("[")), len(lines))
-            pattern = re.compile(rf"^\s*{key}\s*=")
-            at = next((n for n in range(start + 1, end) if pattern.match(lines[n])), None)
-            if at is None:
-                lines.insert(start + 1, f"{key} = {written}")
-            else:
-                lines[at] = f"{key} = {written}"
-            return self._write("\n".join(lines))
-        except (OSError, ValueError, IndexError):
-            return False
-
-    def _write(self, content: str) -> bool:
-        tomllib.loads(content)
-        fd, temp = tempfile.mkstemp(prefix=".conf.toml.", dir=os.path.dirname(self.path))
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(content)
-            os.chmod(temp, 0o644)
-            if os.access(self.cli, os.X_OK):  # le même contrôle que Decky LSFG-VK
-                try:
-                    if self.run([self.cli, "validate", "--config", temp], capture_output=True, timeout=10).returncode:
-                        return False
-                except subprocess.SubprocessError:
-                    return False
-            os.replace(temp, self.path)
-            return True
-        finally:
-            if os.path.exists(temp):
-                os.unlink(temp)
-
-
-def lsfg_loaded(proc: str = "/proc") -> bool:
-    """Vrai si un programme en cours a la couche LSFG en mémoire : alors les réglages s'appliquent en direct."""
-    for path in glob.glob(os.path.join(glob.escape(proc), "[0-9]*", "maps")):
-        try:
-            with open(path, "rb") as f:
-                if b"liblsfg-vk-layer" in f.read():
-                    return True
-        except OSError:
-            continue
-    return False
-
-
 # -- bilan de partie ----------------------------------------------------------------------------------------
 class Session:
     """Nourri toutes les quelques secondes ; rend le bilan quand le jeu se ferme."""
@@ -401,19 +252,20 @@ class GameWatch:
     PERIOD_S = 5.0
 
     def __init__(self, source, meter, report_path: str, on_change=lambda: None, on_alert=lambda message: None,
-                 power: Power | None = None, lsfg: Lsfg | None = None, find=running_appid, name=game_name,
-                 configs=POWER_CONFIGS, home: str | None = None, loaded=lsfg_loaded,
-                 gleipnir=gleipnir_view.read_status) -> None:
-        self.loaded, self.gleipnir = loaded, gleipnir
+                 power: Power | None = None, lsfg: framegen.Framegen | None = None, find=running_appid,
+                 name=game_name, configs=POWER_CONFIGS, home: str | None = None, gleipnir=gleipnir_view.read_status) -> None:
+        self.gleipnir = gleipnir
         self.source, self.meter, self.report_path = source, meter, report_path
         self.on_change, self.on_alert = on_change, on_alert
-        self.power, self.lsfg = power or Power(), lsfg or Lsfg()
+        self.power, self.lsfg = power or Power(), lsfg or framegen.Framegen(home)
+        self.installing = False
         self.find, self.name, self.configs, self.home = find, name, configs, home
         self.picked: str | None = None  # le jeu choisi dans le gestionnaire LSFG
         self.session, self.alerts = Session(), Alerts()
         self.visible, self.alerting = False, True
         self.data = {"appid": None, "name": None, "power": None, "curves": {}, "lsfg": None, "lsfg_installed": False,
-                     "games": [], "profiles": {}, "loaded": False, "gleipnir": None,
+                     "games": [], "profiles": {}, "loaded": False, "launched": False, "log": "", "lossless": "missing",
+                     "gleipnir": None,
                      "report": load_report(report_path)}
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread = None
@@ -457,11 +309,16 @@ class GameWatch:
         """Relit profils et réglages LSFG."""
         with self._lock:
             curves = power_config(self.configs)
+            self.lsfg.refresh_dll()
+            running = self.data["appid"]
             self.data.update(games=installed_games(self.home), profiles=self.lsfg.all(),
-                             loaded=bool(self.data["appid"]) and self.loaded())
+                             loaded=bool(running) and self.lsfg.loaded())
             appid = self.selected
             self.data.update(curves=curves, power=self.power.status(curves), lsfg_installed=self.lsfg.installed(),
-                             lsfg=self.lsfg.profile(appid) if appid else None, gleipnir=self.gleipnir())
+                             lossless=self.lsfg.lossless()["state"],
+                             lsfg=self.lsfg.profile(appid) if appid else None,
+                             launched=bool(appid) and self.lsfg.launched(appid),
+                             log=self.lsfg.log_line(appid) if appid else "", gleipnir=self.gleipnir())
         self.on_change()
 
     def step(self, now: float | None = None) -> None:
@@ -494,6 +351,27 @@ class GameWatch:
         appid = self.selected
         return self._later(lambda: bool(appid) and self.lsfg.delete(appid), "Profil LSFG non supprimé")
 
+    def install_lsfg(self) -> threading.Thread | None:
+        """Télécharge le moteur ; l'écran reste utilisable pendant ce temps."""
+        if self.installing:
+            return None
+        self.installing = True
+
+        def work():
+            try:
+                self.lsfg.install()
+            except framegen.FramegenError as exc:
+                self.on_alert(str(exc))
+            finally:
+                self.installing = False
+                self.refresh()
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        return thread
+
+    def remove_lsfg(self) -> threading.Thread:
+        return self._later(lambda: self.lsfg.remove() is None, "")
+
     def create_lsfg(self) -> threading.Thread:
         appid = self.selected
         name = dict(self.data["games"]).get(appid) or self.data["name"] or appid
@@ -509,6 +387,10 @@ class GameWatch:
         return thread
 
     def _run(self) -> None:
+        try:
+            self.lsfg.write_wrapper()  # Armada le lance devant chaque jeu
+        except OSError:
+            pass
         while not self._stop.is_set():
             try:
                 self.step()

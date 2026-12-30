@@ -1,7 +1,8 @@
-"""Limite de charge à 80 % : installe et pilote le démon Gleipnir (github.com/venatrix-ritz/Gleipnir).
+"""Limite de charge : installe et pilote le démon Gleipnir (github.com/venatrix-ritz/Gleipnir).
 
 Exécuté par le module Decky, en administrateur. La logique de charge et ses sécurités sont dans le script
-`gleipnir/gleipnir` (GPL-2.0-or-later), repris tel quel ; ici on ne fait que le copier, l'activer et lancer son test.
+`gleipnir/gleipnir` (GPL-2.0-or-later, modifié pour que la limite soit réglable de 60 à 100 %) ; ici on le copie,
+l'active, lui donne ses réglages et lance son test.
 Adapté du module Decky de Gleipnir (MIT).
 """
 from __future__ import annotations
@@ -31,15 +32,40 @@ class Charge:
         done = self.run(list(cmd), capture_output=True, text=True, timeout=timeout, env=self.env, check=check)
         return done.stdout or ""
 
-    def install(self) -> None:
+    def _files(self) -> list:
         files = [(self.source / "gleipnir", self.binary, 0o755)]
-        files += [(self.source / name, self.units / name, 0o644) for name in (SERVICE, SLEEP)]
-        for src, dst, mode in files:
+        return files + [(self.source / name, self.units / name, 0o644) for name in (SERVICE, SLEEP)]
+
+    def _copy(self) -> None:
+        for src, dst, mode in self._files():
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dst)
             os.chmod(dst, mode)
         self._call("systemctl", "daemon-reload", check=True)
+
+    def install(self) -> None:
+        self._copy()
         self.enable()
+
+    def refresh(self) -> None:
+        """Après une mise à jour de Clavithor : remplace la copie installée, sans rien activer de plus."""
+        if not self.binary.exists() or (self.test and self.test.is_alive()):
+            return
+        if all(dst.exists() and dst.read_bytes() == src.read_bytes() for src, dst, _ in self._files()):
+            return
+        self._copy()
+        self._call("systemctl", "try-restart", SERVICE, timeout=120)
+
+    def set_target(self, target: int) -> None:
+        if self.binary.exists():  # sinon, la valeur sera donnée à l'installation
+            self.refresh()
+            self._call(str(self.binary), "--set-target", str(int(target)), check=True)
+
+    def set_sleep(self, charges: bool) -> None:
+        """En veille complète le démon est figé : soit la charge y est coupée (0), soit elle y est libre (101)."""
+        if self.binary.exists():
+            self.refresh()
+            self._call(str(self.binary), "--set-sleep-floor", "101" if charges else "0", check=True)
 
     def enable(self) -> None:
         if not self.binary.exists():
@@ -80,8 +106,16 @@ class Charge:
             if was:
                 self._call("systemctl", "start", SERVICE)
 
-    def do(self, action: str) -> None:
+    def do(self, action: str, target: int = 80, sleep: bool = False) -> None:
+        if action == "sleep":
+            return self.set_sleep(sleep)
+        if action == "target":
+            return self.set_target(target)
+        if action != "disable":
+            self.refresh()
         {"install": self.install, "test": self.start_test, "enable": self.enable, "disable": self.disable}[action]()
+        if action != "disable":
+            self.set_target(target)
 
 
 def verdict(path: Path = TEST_OUT) -> str | None:

@@ -21,6 +21,10 @@ main() {
         sudo rm -rf /var/lib/gleipnir
         sudo systemctl daemon-reload
     fi
+    # generation d'images : moteur, couche Vulkan et relais de lancement
+    rm -rf "$HOME/.local/share/clavithor-lsfg"
+    rm -f "$HOME/.local/share/vulkan/implicit_layer.d/VkLayer_CLAVITHOR_frame_generation.json" "$HOME/.clavithor-lsfg" \
+          "$HOME/.config/thor-input/lsfg/games/"*.env
     systemctl --user disable --now touch-master.service
     pkill -u "$(id -u)" -f 'thor-input/bin/thor_app.py'
 

@@ -3,7 +3,6 @@ import json
 import os
 import subprocess
 import sys
-import tomllib
 from configparser import ConfigParser
 from pathlib import Path
 
@@ -24,16 +23,21 @@ def read(text):
     return parser
 
 
-def test_curve_is_kept_safe():
-    assert tuning.safe_curve([0, 0, 0, 0, 0, 0]) == [20, 20, 20, 20, 50, 80]
-    assert tuning.safe_curve([90, 30, 30, 30, 30, 200]) == [90, 90, 90, 90, 90, 100]
+def test_curve_is_free_and_only_flagged():
+    assert tuning.check_curve([0, 0, 0, 0, 0, 0]) == [0] * 6  # aucune limite
+    assert tuning.check_curve([90, 30, -5, 30, 30, 200]) == [90, 30, 0, 30, 30, 100]  # ni ordre imposé
     with pytest.raises(ValueError):
-        tuning.safe_curve([50])
-    assert tuning.curve_text([20, 20, 30, 40, 60, 90]).startswith("100:255,90:230,80:153")
+        tuning.check_curve([50])
+    assert tuning.below_recommended([20, 0, 20, 20, 40, 80]) == [50, 80]
+    assert tuning.below_recommended(tuning.DEFAULT_CURVE) == []
+    assert tuning.curve_text([0, 20, 30, 40, 60, 90]) == "90:230,80:153,70:102,60:76,50:51,40:0,0:0"
+    changed, _ = tuning.apply_to(USER, {}, {"fan": [0] * 6, "custom": None})
+    assert read(changed).get("fan_curve.clavithor", "min_pwm") == "0"  # sinon Armada remonte à 20 %
 
 
 @pytest.mark.parametrize("bad", [None, {"fan": "x"}, {"fan": None, "custom": {"cpu": "turbo", "gpu": 80}},
-                                 {"custom": {"cpu": "small", "gpu": 120}}, {"charge": "rm -rf"}])
+                                 {"custom": {"cpu": "small", "gpu": 120}}, {"charge": "rm -rf"},
+                                 {"charge": "target", "target": 30}, {"charge": "target", "target": "90; rm"}])
 def test_bad_requests_are_refused(bad):
     with pytest.raises((ValueError, TypeError)):
         tuning.validate_request(bad)
@@ -65,8 +69,11 @@ def test_request_is_served_once_and_links_are_not_followed(tmp_path):
     os.unlink(store.request_path)
     store.send_charge("test")
     asked = []
-    assert tuning.serve(store.request_path, store.result_path, None, do=done.append, charge=asked.append)
-    assert asked == ["test"] and len(done) == 1
+    assert tuning.serve(store.request_path, store.result_path, None, do=done.append, charge=lambda *a: asked.append(a))
+    assert asked == [("test", 80, False)] and len(done) == 1
+    store.send_charge("target", 65)
+    assert tuning.serve(store.request_path, store.result_path, None, do=done.append, charge=lambda *a: asked.append(a))
+    assert asked[-1] == ("target", 65, False)
 
 
 def test_apply_writes_backup_and_reloads(tmp_path):
@@ -89,24 +96,6 @@ def test_store_keeps_references_straight_when_a_curve_goes(tmp_path):
     assert store.profiles[0]["curve"] == 0 and tuning.Store(str(tmp_path)).profiles == store.profiles
     store.remove_profile(0)
     assert store.profile is None and store.request() == {"fan": None, "custom": None}
-
-
-def test_lsfg_profile_is_created_listed_and_removed(tmp_path):
-    conf = tmp_path / ".config/lsfg-vk/conf.toml"
-    conf.parent.mkdir(parents=True)
-    conf.write_text('version = 2\n\n[global]\nallow_fp16 = true\n\n[[profile]]\nname = "A"\nactive_in = [ "1" ]\nmultiplier = 3\n')
-    lsfg = game_info.Lsfg(str(tmp_path))
-    assert lsfg.create("42", 'Jeu "spécial"') and lsfg.all() == {"1": 3, "42": 2}
-    assert lsfg.delete("1") and lsfg.all() == {"42": 2} and not lsfg.delete("7")
-    assert tomllib.loads(conf.read_text())["global"] == {"allow_fp16": True}
-
-
-def test_lsfg_layer_is_seen_in_a_running_program(tmp_path):
-    (tmp_path / "5").mkdir()
-    (tmp_path / "5/maps").write_text("7f00 r-xp /usr/lib/libc.so\n")
-    assert not game_info.lsfg_loaded(str(tmp_path))
-    (tmp_path / "5/maps").write_text("7f00 r-xp /home/armada/.local/lib/liblsfg-vk-layer.so\n")
-    assert game_info.lsfg_loaded(str(tmp_path))
 
 
 def test_installed_games_skip_tools(tmp_path):
@@ -134,6 +123,15 @@ def test_charge_install_test_and_disable(tmp_path):
     limiter.test.join(5)
     assert charge.verdict(limiter.out) == "pass"
     assert ["systemctl", "stop", "gleipnir.service"] in calls and ["systemctl", "start", "gleipnir.service"] in calls
+    limiter.do("target", 90)
+    assert calls[-1] == [str(tmp_path / "bin/gleipnir"), "--set-target", "90"]
+    limiter.do("sleep", sleep=True)
+    assert calls[-1][1:] == ["--set-sleep-floor", "101"]
     limiter.do("disable")
     assert calls[-1] == [str(tmp_path / "bin/gleipnir"), "--restore"]
+    (tmp_path / "bin/gleipnir").write_text("ancienne copie")
+    calls.clear()
+    limiter.refresh()  # après une mise à jour de Clavithor
+    assert (tmp_path / "bin/gleipnir").read_bytes() == (source / "gleipnir").read_bytes()
+    assert ["systemctl", "try-restart", "gleipnir.service"] in calls
     assert charge.verdict(tmp_path / "absent") is None

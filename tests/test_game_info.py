@@ -1,11 +1,11 @@
 """La page « Jeu » : jeu en cours, profils Armada, LSFG, bilan et alertes."""
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
 
+import framegen
 import game_info as G  # noqa: E402
 
 
@@ -64,54 +64,6 @@ def test_armada_curves_and_status(tmp_path):
     assert G.Power(run, "").status(config) is None
 
 
-LSFG = """version = 2
-# gardé tel quel
-
-[global]
-allow_fp16 = true
-
-[[profile]]
-name = "Autre"
-active_in = [ "1" ]
-multiplier = 4
-
-[[profile]]
-name = "GTA V"
-active_in = [ "271590" ]
-multiplier = 2
-flow_scale = 0.8
-pacing_mode = "vsync"
-"""
-
-
-def lsfg_at(tmp_path, content=LSFG):
-    path = tmp_path / ".config/lsfg-vk/conf.toml"
-    path.parent.mkdir(parents=True)
-    path.write_text(content)
-    return G.Lsfg(str(tmp_path)), path
-
-
-def test_lsfg_changes_one_line_of_one_profile(tmp_path):
-    lsfg, path = lsfg_at(tmp_path)
-    assert lsfg.profile("271590") == {"multiplier": 2, "flow_scale": 0.8, "performance_mode": False}
-    assert lsfg.set("271590", "multiplier", 3) and lsfg.set("271590", "performance_mode", True)
-    assert lsfg.set("271590", "flow_scale", 9)
-    text = path.read_text()
-    assert lsfg.profile("271590") == {"multiplier": 3, "flow_scale": 1.0, "performance_mode": True}
-    assert lsfg.profile("1")["multiplier"] == 4 and "# gardé tel quel" in text and 'pacing_mode = "vsync"' in text
-    assert tomllib.loads(text)["global"] == {"allow_fp16": True}
-    assert list(path.parent.iterdir()) == [path]  # pas de fichier temporaire oublié
-
-
-def test_lsfg_refuses_what_it_does_not_understand(tmp_path):
-    lsfg, path = lsfg_at(tmp_path)
-    assert lsfg.profile("999") is None and not lsfg.set("999", "multiplier", 3)
-    assert not lsfg.set("271590", "multiplier", 12) and not lsfg.set("271590", "dll", "x")
-    path.write_text(LSFG.replace("version = 2", "version = 1"))
-    assert lsfg.profile("271590") is None and not lsfg.set("271590", "multiplier", 3)
-    assert "multiplier = 3" not in path.read_text()
-
-
 def test_session_report():
     s = G.Session()
     base = {"cpu_temp": 60, "gpu_temp": 55, "bat_status": "Discharging", "bat_watts": -8.0}
@@ -138,7 +90,9 @@ def test_alerts_speak_once_per_episode():
 
 
 def test_watch_follows_a_game_from_start_to_report(tmp_path):
-    lsfg, _ = lsfg_at(tmp_path)
+    lsfg = framegen.Framegen(str(tmp_path), run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0))
+    lsfg.installed = lambda: True
+    assert lsfg.create("271590", "GTA V")
 
     class Meter:
         def start(self): pass

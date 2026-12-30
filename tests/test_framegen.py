@@ -1,0 +1,128 @@
+"""La génération d'images gérée par Clavithor : moteur, relais de lancement, profils."""
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bin"))
+
+import framegen  # noqa: E402
+
+
+def archive():
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:xz") as tar:
+        for name in ("./lib/liblsfg-vk-layer.so", "./bin/lsfg-vk-cli", "./share/ignored"):
+            info = tarfile.TarInfo(name)
+            info.size = 4
+            tar.addfile(info, io.BytesIO(b"elf\n"))
+    return out.getvalue()
+
+
+def make(tmp_path, data=None, dll=True):
+    data = archive() if data is None else data
+    lossless = tmp_path / ".local/share/Steam/steamapps/common/Lossless Scaling"
+    lossless.mkdir(parents=True, exist_ok=True)
+    if dll:
+        (lossless / "lsfg-vk.dll").write_bytes(b"MZ")
+    return framegen.Framegen(str(tmp_path), run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0),
+                             fetch=lambda url: data, sha256=hashlib.sha256(archive()).hexdigest())
+
+
+def test_a_wrong_download_installs_nothing(tmp_path):
+    engine = make(tmp_path, data=b"autre chose")
+    with pytest.raises(framegen.FramegenError):
+        engine.install()
+    assert not engine.installed() and not os.path.exists(engine.lib) and not os.path.exists(engine.manifest)
+    assert not engine.create("42", "Jeu")
+
+
+def test_install_makes_a_layer_that_stays_off_elsewhere(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    assert engine.installed() and os.access(engine.cli, os.X_OK) and os.access(engine.wrapper, os.X_OK)
+    layer = json.loads(Path(engine.manifest).read_text())["layer"]
+    assert layer["enable_environment"] == {"CLAVITHOR_LSFG": "1"} and layer["library_path"] == engine.lib
+    assert tomllib.loads(Path(engine.config).read_text())["profile"] == [{"name": "Clavithor", "multiplier": 1}]
+
+
+def test_the_name_armada_launches_is_the_one_we_write(tmp_path):
+    declared = json.loads((ROOT / "plugin.json").read_text())["armada"]["launch"]["wrapper"]
+    assert declared == "~/" + framegen.WRAPPER
+
+
+def test_profiles_drive_the_config_and_the_game_environment(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    assert engine.create("42", 'Jeu "spécial"') and engine.create("43", 'Jeu "spécial"')
+    assert engine.set("42", "multiplier", 3) and engine.set("42", "flow_scale", 9) and engine.set("42", "model", "lsfg-4.0")
+    assert not engine.set("42", "multiplier", 12) and not engine.set("42", "model", "x") and not engine.set("7", "multiplier", 2)
+    assert engine.profile("42") == {"name": 'Jeu "spécial"', "multiplier": 3, "flow_scale": 1.0,
+                                    "performance_mode": True, "model": "lsfg-4.0"}
+    config = tomllib.loads(Path(engine.config).read_text())
+    assert config["global"]["dll"].endswith("Lossless Scaling/lsfg-vk.dll")
+    assert [p["active_in"] for p in config["profile"]] == [["42"], ["43"]] and len({p["name"] for p in config["profile"]}) == 2
+    env = Path(engine.folder, "games/42.env").read_text()
+    for line in ("export CLAVITHOR_LSFG=1", "export DISABLE_LSFGVK=1", "export SteamAppId=42", "export ENABLE_GAMESCOPE_WSI=0"):
+        assert line in env
+    # rien n'a changé : le fichier n'est pas réécrit (le moteur recharge le jeu à chaque écriture)
+    before = os.stat(engine.config).st_ino
+    engine.refresh_dll()
+    assert os.stat(engine.config).st_ino == before
+    assert engine.delete("43") and engine.all() == {"42": 3} and not os.path.exists(os.path.join(engine.folder, "games/43.env"))
+    engine.remove()
+    assert not engine.installed() and not os.path.exists(engine.manifest) and os.path.exists(engine.wrapper)
+    assert engine.all() == {"42": 3}  # les réglages restent
+
+
+def test_decky_profiles_are_taken_over(tmp_path):
+    engine = make(tmp_path)
+    old = tmp_path / ".config/lsfg-vk/conf.toml"
+    old.parent.mkdir(parents=True)
+    old.write_text('version = 2\n\n[[profile]]\nname = "Just Cause 2"\nactive_in = [ "8190" ]\nmultiplier = 3\n')
+    engine.install()
+    assert engine.all() == {"8190": 3} and old.exists()
+
+
+def test_the_wrapper_gives_the_settings_to_that_game_only(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    engine.create("42", "Jeu")
+
+    def launch(**env):
+        clean = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], **env}
+        process = subprocess.Popen([engine.wrapper, "sh", "-c", 'echo "$CLAVITHOR_LSFG|$SteamAppId|$0|$1"', "a b", "c"],
+                                   env=clean, stdout=subprocess.PIPE, text=True)
+        return process.communicate(timeout=10)[0].strip()
+
+    assert not engine.launched("42")
+    assert launch(SteamAppId="42") == "1|42|a b|c" and engine.launched("42")
+    assert launch(STEAM_COMPAT_APP_ID="0", SteamGameId="42") == "1|42|a b|c"
+    assert launch(SteamAppId="99") == "|99|a b|c" and launch() == "||a b|c"
+    assert launch(SteamAppId="../x") == "|../x|a b|c"
+
+
+def test_diagnosis_reads_the_log_and_the_loaded_layer(tmp_path):
+    engine = make(tmp_path, dll=False)
+    assert engine.lossless()["state"] == "branch"
+    engine.install()
+    log = Path(engine.folder, "logs/42.log")
+    log.write_text("lsfg-vk: Loaded\n\x1b[31mERROR Unable to locate lsfg-vk.dll\x1b[0m\nbye\n")
+    assert engine.log_line("42") == "ERROR Unable to locate lsfg-vk.dll" and engine.log_line("7") == ""
+    log.write_text("(lsfg-vk) [INFO]: Loaded lsfg-vk layer version 2.1.0\n(lsfg-vk) [INFO]: Using profile with name 'Jeu' "
+                   "(identified via Steam App ID)\n(lsfg-vk) [INFO]:   Performance mode: true\n")
+    assert engine.log_line("42") == "Using profile with name 'Jeu' (identified via Steam App ID)"
+    proc = tmp_path / "proc/5"
+    proc.mkdir(parents=True)
+    (proc / "maps").write_text("7f00 r-xp /home/armada/.local/lib/liblsfg-vk-layer.so\n")
+    assert not engine.loaded(str(tmp_path / "proc"))  # un autre lsfg-vk ne compte pas
+    (proc / "maps").write_text(f"7f00 r-xp {engine.lib}\n")
+    assert engine.loaded(str(tmp_path / "proc"))
