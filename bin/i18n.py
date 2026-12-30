@@ -140,7 +140,6 @@ T = {
     "Le navigateur signale un certificat inconnu : c'est normal, continue.": ("The browser warns about an unknown certificate: that's expected.", "El navegador avisa de un certificado desconocido: es normal.", "Der Browser meldet ein unbekanntes Zertifikat: das ist normal.", "Il browser segnala un certificato sconosciuto: è normale."),
     "Activer le contrôle à distance": ("Start remote control", "Activar control remoto", "Fernsteuerung starten", "Attiva controllo remoto"),
     "Téléchargement du module de capture…": ("Downloading the capture module…", "Descargando el módulo de captura…", "Aufnahmemodul wird geladen…", "Scarico il modulo di cattura…"),
-    "Module de capture introuvable (pipewiresrc)": ("Capture module missing (pipewiresrc)", "Falta el módulo de captura (pipewiresrc)", "Aufnahmemodul fehlt (pipewiresrc)", "Modulo di cattura mancante (pipewiresrc)"),
     "Arrêt : trop de codes faux": ("Stopped: too many wrong codes", "Parado: demasiados códigos erróneos", "Gestoppt: zu viele falsche Codes", "Fermato: troppi codici errati"),
     "Arrêt automatique : personne depuis 5 min": ("Auto stop: nobody for 5 min", "Parada automática: nadie desde hace 5 min", "Automatisch gestoppt: 5 Min. niemand", "Arresto automatico: nessuno da 5 min"),
     "Arrêté depuis la page web": ("Stopped from the web page", "Parado desde la página web", "Von der Webseite gestoppt", "Fermato dalla pagina web"),

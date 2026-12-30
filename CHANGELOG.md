@@ -3,6 +3,7 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Fixed:** the IPKVM no longer started after the Armada update that ships its own PipeWire build (`1.6.12-1.fc45.armada`): the capture module is now looked up under the Fedora version it was rebuilt from, then the latest one, then one already downloaded.
 - **Changed:** the repository page is a showcase: logo, banner, photos, an animation for each of the sixteen light effects and for the main screens.
 - **Added:** a game mode in the remote-control page: windowed or fullscreen, up to 1080p and 120 fps, with or without the bottom screen, constant bitrate that adapts to the network, a visible cursor with automatic aiming when the game hides its own (raw mouse on an unordered channel), side mouse buttons, a delay readout and a connection test. New settings in the **Jouer** menu.
 - **Fixed:** remote-control sound is captured in its own pipeline (`bin/kvm_audio.py`), follows the active output (headphones, external screen), tries another capture method when nothing arrives, and is timestamped by sample count. **Infos de performance** shows where it stops.

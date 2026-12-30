@@ -26,26 +26,55 @@ def _run(cmd, **kw) -> str:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True, **kw).stdout
 
 
+PLUGIN_FILE = "usr/lib64/gstreamer-1.0/libgstpipewire.so"
+
+
+def stock_version(version: str) -> str:
+    """La version de Fedora dont Armada est parti : elle ajoute « .armada » à ses propres reconstructions,
+    et n'en publie pas le module de capture. 1.6.12-1.fc45.armada -> 1.6.12-1.fc45"""
+    return re.sub(r"(\.fc\d+)\..*$", r"\1", version)
+
+
+def _fetch_plugin(package: str, folder: str) -> None:
+    os.makedirs(folder, exist_ok=True)
+    _run(["dnf", "download", package], cwd=folder)
+    for rpm in glob.glob(os.path.join(folder, "*.rpm")):
+        archive = subprocess.run(["rpm2cpio", rpm], capture_output=True, timeout=60, check=True).stdout
+        subprocess.run(["cpio", "-idmu", "--quiet"], input=archive, cwd=folder, timeout=60, check=True)
+        os.remove(rpm)
+
+
+def _load_plugin(folder: str) -> bool:
+    if not os.path.exists(os.path.join(folder, PLUGIN_FILE)):
+        return False
+    Gst.Registry.get().scan_path(os.path.dirname(os.path.join(folder, PLUGIN_FILE)))
+    return bool(Gst.ElementFactory.find("pipewiresrc"))
+
+
 def ensure_pipewiresrc(say=lambda m: None) -> None:
-    """Armada n'installe pas le module GStreamer de PipeWire. On le récupère dans le dossier personnel,
-    à la même version que PipeWire (une mise à jour d'Armada en redemande une autre)."""
+    """Armada n'installe pas le module GStreamer de PipeWire. On le récupère dans le dossier personnel, à la même
+    version que PipeWire ; à défaut la plus récente de Fedora, ou une déjà téléchargée (l'interface de PipeWire est stable)."""
     Gst.init(None)
     if Gst.ElementFactory.find("pipewiresrc"):
         return
-    version = _run(["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", "pipewire-libs"]).strip()
-    folder = os.path.join(PLUGIN_ROOT, version)
-    so = os.path.join(folder, "usr/lib64/gstreamer-1.0/libgstpipewire.so")
-    if not os.path.exists(so):
-        say("Téléchargement du module de capture…")
-        os.makedirs(folder, exist_ok=True)
-        _run(["dnf", "download", f"pipewire-gstreamer-{version}"], cwd=folder)
-        for rpm in glob.glob(os.path.join(folder, "*.rpm")):
-            archive = subprocess.run(["rpm2cpio", rpm], capture_output=True, timeout=60, check=True).stdout
-            subprocess.run(["cpio", "-idm", "--quiet"], input=archive, cwd=folder, timeout=60, check=True)
-            os.remove(rpm)
-    Gst.Registry.get().scan_path(os.path.dirname(so))
-    if not Gst.ElementFactory.find("pipewiresrc"):
-        raise RuntimeError("Module de capture introuvable (pipewiresrc)")
+    version = stock_version(_run(["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", "pipewire-libs"]).strip())
+    exact, latest = os.path.join(PLUGIN_ROOT, version), os.path.join(PLUGIN_ROOT, version + "-proche")
+    if _load_plugin(exact) or _load_plugin(latest):  # déjà téléchargé pour cette version
+        return
+    say("Téléchargement du module de capture…")
+    problem = ""
+    for package, folder in ((f"pipewire-gstreamer-{version}", exact), ("pipewire-gstreamer", latest)):
+        try:
+            _fetch_plugin(package, folder)
+        except (OSError, subprocess.SubprocessError) as err:
+            lines = str(getattr(err, "stderr", "") or err).strip().splitlines()
+            problem = problem or (lines[-1] if lines else "")
+        if _load_plugin(folder):
+            return
+    others = sorted(glob.glob(os.path.join(PLUGIN_ROOT, "*")), key=os.path.getmtime, reverse=True)
+    if any(_load_plugin(folder) for folder in others):
+        return
+    raise RuntimeError(f"Module de capture introuvable pour PipeWire {version}. Internet est-il actif ? {problem}"[:200])
 
 
 def gamescope_sources(dump: str) -> dict:
