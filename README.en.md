@@ -21,7 +21,7 @@ For Armada OS, in both Game Mode and Desktop Mode.
 - **Dashboard**: CPU, GPU, frame rate, memory, battery, storage and temperatures.
 - **Remote control (IPKVM)**: both screens and the sound in your PC's browser, with keyboard, mouse, text and files.
 - **Settings** in categories, as a list you scroll with a finger: pointer, keyboard, screen, appearance (accent and menu colours, corners, your own shortcuts) and lights.
-- **Stick lights**: set for one stick or both, each with its colour and effects (breathing, spinning, rainbow, by temperature or battery, with your own thresholds). Until you hand them to Clavithor, Armada's colour stays.
+- **Stick lights**: set for one stick or both, each with sixteen effects: steady, zone by zone, two colours, gradient, breathing, crossfade, spinning, rainbow, colour cycle, heartbeat, blinking, sparkles, flame, temperature, battery and gauge. Until you hand them to Clavithor, Armada's colour stays.
 - **Languages**: English, French, Spanish, German and Italian. The language follows Steam's, and the keyboard follows the language; both can be changed in Settings. After changing the keyboard layout, restart the console.
 
 The screenshots show the French interface with sample values.

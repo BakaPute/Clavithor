@@ -17,10 +17,16 @@ import time
 
 LEDS = "/sys/class/leds"
 ZONES = {"left": ("rgb:l1", "rgb:l2", "rgb:l3", "rgb:l4"), "right": ("rgb:r1", "rgb:r2", "rgb:r3", "rgb:r4")}
-EFFECTS = ("static", "breathe", "rotate", "rainbow", "temperature", "battery")
-ANIMATED = ("breathe", "rotate", "rainbow")
+EFFECTS = ("static", "zones", "duo", "gradient", "breathe", "fade", "rotate", "rainbow", "spectrum", "heartbeat",
+           "blink", "sparkle", "fire", "temperature", "battery", "gauge")
+ANIMATED = ("breathe", "fade", "rotate", "rainbow", "spectrum", "heartbeat", "blink", "sparkle", "fire")
+TURNABLE = ("zones", "duo", "gradient")  # fixes ou tournants, au choix
+COLORED = ("static", "duo", "gradient", "breathe", "fade", "rotate", "heartbeat", "blink", "sparkle", "fire", "gauge")
+SECOND = ("duo", "gradient", "fade", "blink", "sparkle", "fire")  # utilisent aussi la deuxième couleur
+SENSING = ("temperature", "battery", "gauge")
 # Les réglages d'un stick ; chacun a les siens.
-STICK = {"effect": "static", "color": "00C8FF", "brightness": 40, "speed": 3, "reverse": False,
+STICK = {"effect": "static", "color": "00C8FF", "color2": "8000FF", "zones": ("FF0000", "FFB000", "00FF30", "00C8FF"),
+         "spin": True, "brightness": 40, "speed": 3, "reverse": False,
          "temp_low": 40, "temp_high": 85, "gradient": True, "batt_low": 20, "batt_high": 50}
 DEFAULTS = {"owner": "armada", "left": STICK, "right": dict(STICK, color="FF2D6F")}
 # Paliers réglables : (bas, haut, bornes du bas, bornes du haut). Le haut reste au moins GAP au-dessus du bas.
@@ -31,15 +37,28 @@ ARMADA_TOOL = "/usr/libexec/armada/armada-rgb-env"  # « apply » avec les régl
 SPEEDS = (0.12, 0.25, 0.45, 0.8, 1.4)  # tours ou respirations par seconde, pour les vitesses 1 à 5
 
 
+def is_color(value) -> bool:
+    return isinstance(value, str) and len(value) == 6 and all(c in "0123456789abcdefABCDEF" for c in value)
+
+
+def moves(stick: dict) -> bool:
+    """Vrai si l'effet change avec le temps."""
+    return stick["effect"] in ANIMATED or (stick["effect"] in TURNABLE and stick["spin"])
+
+
 def clean_stick(raw, default: dict) -> dict:
     out = dict(default)
     if not isinstance(raw, dict):
         return out
     if raw.get("effect") in EFFECTS:
         out["effect"] = raw["effect"]
-    value = raw.get("color")
-    if isinstance(value, str) and len(value) == 6 and all(c in "0123456789abcdefABCDEF" for c in value):
-        out["color"] = value.upper()
+    for key in ("color", "color2"):
+        if is_color(raw.get(key)):
+            out[key] = raw[key].upper()
+    zones = raw.get("zones")
+    if isinstance(zones, (list, tuple)) and len(zones) == len(default["zones"]) and all(map(is_color, zones)):
+        out["zones"] = tuple(value.upper() for value in zones)
+    out["spin"] = raw.get("spin") is not False
     for key, low, high in (("brightness", 0, 100), ("speed", 1, len(SPEEDS))):
         value = raw.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
@@ -93,6 +112,26 @@ def _from_hsv(hue: float, sat: float = 1.0, val: float = 1.0) -> tuple[int, int,
     return tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue % 1.0, sat, val))
 
 
+def _mix(a: tuple, b: tuple, share: float) -> tuple:
+    return tuple(a[i] + (b[i] - a[i]) * share for i in range(3))
+
+
+def _noise(*key: int) -> float:
+    """Un hasard reproductible entre 0 et 1 : la même image pour le même instant."""
+    value = 2166136261
+    for part in key:
+        value = ((value ^ (part & 0xFFFFFFFF)) * 16777619) & 0xFFFFFFFF
+    value ^= value >> 15
+    value = (value * 2246822519) & 0xFFFFFFFF
+    return (value ^ (value >> 13)) / 0xFFFFFFFF
+
+
+def _ring(colors: list, position: float) -> tuple:
+    """La couleur à cette place d'un anneau de couleurs, entre deux voisines."""
+    low = math.floor(position)
+    return _mix(colors[low % len(colors)], colors[(low + 1) % len(colors)], position - low)
+
+
 def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int = 100,
           charging: bool = False) -> dict[str, tuple[int, int, int]]:
     """La couleur de chaque zone à cet instant, luminosité comprise."""
@@ -100,7 +139,7 @@ def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int
     for side, (name, zones) in enumerate(ZONES.items()):
         stick = settings[name]
         effect, turn = stick["effect"], seconds * SPEEDS[stick["speed"] - 1]
-        base = rgb_of(stick["color"])
+        base, other, count = rgb_of(stick["color"]), rgb_of(stick["color2"]), len(zones)
         for i, zone in enumerate(zones):
             color, level = base, 1.0
             step = -i if stick["reverse"] else i
@@ -111,6 +150,41 @@ def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int
                 away = (head - step % len(zones)) % len(zones)  # la traîne derrière la tête
                 away = min(away, away - len(zones), key=abs)
                 level = max(0.05, 1.0 - abs(away) / 1.6)
+            elif effect in ("zones", "duo"):
+                ring = [rgb_of(c) for c in stick["zones"]] if effect == "zones" else [base, base, other, other]
+                way = -1 if stick["reverse"] else 1
+                color = _ring(ring, i - way * turn * count) if stick["spin"] else ring[i]
+            elif effect == "gradient":
+                place = step / count - (turn if stick["spin"] else 0.0)
+                color = _mix(base, other, 0.5 - 0.5 * math.cos(math.tau * place))
+            elif effect == "fade":
+                color = _mix(base, other, 0.5 - 0.5 * math.cos(math.tau * turn))
+            elif effect == "spectrum":
+                color = _from_hsv(turn * 0.35 + side * 0.5)
+            elif effect == "heartbeat":  # deux battements rapprochés, puis le repos
+                beat = (turn * 1.6) % 1.0
+                level = max(0.04, *(math.exp(-((beat - at) / 0.07) ** 2) for at in (0.12, 0.38)))
+            elif effect == "blink":  # les deux sticks en opposition : avec deux couleurs, un gyrophare
+                color = base if (turn * 1.5 + side * 0.5) % 1.0 < 0.5 else other
+            elif effect == "sparkle":
+                slot, part = divmod(turn * 7.0, 1.0)
+                if _noise(int(slot), side, i) < 0.22:
+                    color = _mix(base, other, 1.0 - part)
+                    level = 1.0 - 0.75 * part
+                else:
+                    level = 0.18
+            elif effect == "fire":
+                slot, part = divmod(turn * 12.0, 1.0)
+                flicker = lambda n: _noise(n, side, i) * (1.0 - part) + _noise(n + 1, side, i) * part
+                color = _mix(base, other, flicker(int(slot)))
+                level = 0.3 + 0.7 * flicker(int(slot) + 977)
+            elif effect == "gauge":  # le niveau de batterie, zone après zone
+                if battery <= stick["batt_low"]:
+                    color = (255, 0, 0)
+                place = count - 1 - i if stick["reverse"] else i
+                level = min(1.0, max(0.03, battery / 100 * count - place))
+                if charging:
+                    level *= 0.35 + 0.65 * (0.5 - 0.5 * math.cos(math.tau * seconds * 0.35))
             elif effect == "rainbow":
                 color = _from_hsv(turn + step / len(zones) + side * 0.5)
             elif effect == "temperature":  # bleu jusqu'au palier bas, rouge à partir du palier haut
@@ -223,10 +297,10 @@ class Lights:
             return 1.0
         now = self.clock()
         effects = {settings[side]["effect"] for side in ZONES}
-        if effects & {"temperature", "battery"} and now - self._sense_at >= 2.0:
+        if effects & set(SENSING) and now - self._sense_at >= 2.0:
             self._sensed, self._sense_at = self.read_sensors(), now
         self.leds.show(frame(settings, now, *self._sensed))
-        if effects & set(ANIMATED) or ("battery" in effects and self._sensed[2]):
+        if any(moves(settings[side]) for side in ZONES) or (effects & {"battery", "gauge"} and self._sensed[2]):
             return 0.05
         return 0.25
 

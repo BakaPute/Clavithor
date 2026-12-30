@@ -93,8 +93,16 @@ DRAG_PX = 16.0  # en deçà, c'est un toucher ; au-delà, un glissement
 WAKE_PAGES = (("dash", "Infos"), ("game", "Jeu"), ("trackpad", "Pavé"), ("keyboard", "Clavier"), ("quick", "Raccourcis"),
               ("last", "La dernière utilisée"))
 SWATCHES = ("FF0000", "FF5000", "FFB000", "FFF000", "00FF30", "00FFC0", "00C8FF", "0040FF", "8000FF", "FF2D6F", "FFFFFF")
-EFFECT_NAMES = {"static": "Fixe", "breathe": "Respiration", "rotate": "Rotation", "rainbow": "Arc-en-ciel",
-                "temperature": "Selon la température", "battery": "Selon la batterie"}
+EFFECT_NAMES = {"static": "Fixe", "zones": "Zone par zone", "duo": "Deux couleurs", "gradient": "Dégradé",
+                "breathe": "Respiration", "fade": "Fondu", "rotate": "Rotation", "rainbow": "Arc-en-ciel",
+                "spectrum": "Cycle de couleurs", "heartbeat": "Battement de cœur", "blink": "Clignotant",
+                "sparkle": "Étincelles", "fire": "Flamme", "temperature": "Selon la température",
+                "battery": "Selon la batterie", "gauge": "Jauge de batterie"}
+EFFECT_NOTES = {"blink": "Les deux sticks clignotent en alternance. Le noir éteint.",
+                "sparkle": "La première couleur en fond, des éclats de la deuxième.",
+                "fire": "Pour une vraie flamme : rouge et orange.",
+                "gauge": "Les zones s'allument selon la charge restante."}
+OFF_COLOR = "000000"
 RGB_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "rgb.json")
 
 
@@ -401,6 +409,7 @@ class ModernApp(core.ThorApp):
         self._list_touch: dict[int, list] = {}    # doigt -> [x, y, défilement, widget, geste]
         self.lights = rgb.load(RGB_PATH)
         self._stick = "both"  # page Lumières : « both », « left » ou « right »
+        self._zone = 0        # zone en cours de réglage pour l'effet « zone par zone »
         self.has_lights = rgb.Leds().available()
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
         self.game = game_info.GameWatch(lambda: self.stats.get_stats(), dash_stats.FrameMeter(), REPORT_PATH,
@@ -516,6 +525,13 @@ class ModernApp(core.ThorApp):
     def _set_light(self, key: str, value) -> None:
         for side in self._sticks():
             self.lights[side] = dict(self.lights[side], **{key: value})
+        self._save_lights()
+
+    def _set_zone(self, color: str) -> None:
+        for side in self._sticks():
+            zones = list(self.lights[side]["zones"])
+            zones[self._zone] = color
+            self.lights[side] = dict(self.lights[side], zones=tuple(zones))
         self._save_lights()
 
     def _set_level(self, key: str, value: int) -> None:
@@ -1257,26 +1273,41 @@ class ModernApp(core.ThorApp):
         put = lambda key: (lambda value: self._set_light(key, value))
         effect = stick["effect"]
         rows += self._r_select("effect", "Effet", [(e, EFFECT_NAMES[e]) for e in rgb.EFFECTS], now("effect"), put("effect"))
-        if effect in ("static", "breathe", "rotate"):
-            colors = [(c, tuple(v / 255 for v in rgb.rgb_of(c))) for c in SWATCHES]
-            rows += self._r_note("color_title", "Couleur")
-            rows += self._r_swatches("color_", colors, now("color"), put("color"))
-            rows += [[Widget("hue", 0, 0, 0, 62, "hue", "",
-                             lambda f: self._set_light("color", rgb.from_hue(f * 0.999)),
-                             lambda: rgb.hue_of(self.lights[side]["color"]))]]
-        if effect in ("temperature", "battery"):
+        if effect in EFFECT_NOTES:
+            rows += self._r_note("effect_note", EFFECT_NOTES[effect])
+        if effect == "zones":
+            rows += [[Widget(f"zone_{i}", 0, 0, 0, 76, "segment", i18n.tf("Zone {}", i + 1),
+                             lambda i=i: setattr(self, "_zone", i), lambda i=i: self._zone == i) for i in range(4)]]
+            rows += self._color_rows("zone", "Couleur de la zone", lambda: self.lights[side]["zones"][self._zone],
+                                     self._set_zone, off=True)
+        if effect in rgb.COLORED:
+            rows += self._color_rows("color", "Couleur", now("color"), put("color"))
+        if effect in rgb.SECOND:
+            rows += self._color_rows("color2", "Deuxième couleur", now("color2"), put("color2"), off=True)
+        if effect in rgb.TURNABLE:
+            rows += self._r_switch("spin", "Faire tourner", now("spin"),
+                                   lambda: self._set_light("spin", not self.lights[side]["spin"]))
+        if effect in ("temperature", "battery", "gauge"):
             rows += self._level_rows(effect, side)
         rows += self._r_slider("light", "Luminosité", lambda f: self._set_light("brightness", round(f * 20) * 5),
                                lambda: self.lights[side]["brightness"] / 100)
-        if effect in rgb.ANIMATED:
+        if rgb.moves(stick):
             top = len(rgb.SPEEDS) - 1
             rows += self._r_slider("speed", "Vitesse", lambda f: self._set_light("speed", 1 + round(f * top)),
                                    lambda: (self.lights[side]["speed"] - 1) / top,
                                    lambda: f"{self.lights[side]['speed']} / {top + 1}")
-        if effect in ("rotate", "rainbow"):
+        if effect in ("rotate", "rainbow", "gauge") or (effect in rgb.TURNABLE and stick["spin"]):
             rows += self._r_switch("reverse", "Inverser le sens", now("reverse"),
                                    lambda: self._set_light("reverse", not self.lights[side]["reverse"]))
         return rows
+
+    def _color_rows(self, prefix: str, title: str, current, choose, off: bool = False) -> list:
+        """Des pastilles et une teinte libre ; « off » ajoute le noir, c'est-à-dire éteint."""
+        colors = [(c, tuple(v / 255 for v in rgb.rgb_of(c))) for c in SWATCHES + ((OFF_COLOR,) if off else ())]
+        rows = self._r_note(prefix + "_title", title)
+        rows += self._r_swatches(prefix + "_", colors, current, choose)
+        return rows + [[Widget(prefix + "_hue", 0, 0, 0, 62, "hue", "",
+                               lambda f: choose(rgb.from_hue(f * 0.999)), lambda: rgb.hue_of(current()))]]
 
     def _level_rows(self, effect: str, side: str) -> list:
         stats = self.stats.get_stats()
@@ -1288,6 +1319,8 @@ class ModernApp(core.ThorApp):
         else:
             rows = self._r_note("levels_title", i18n.tf("Paliers · maintenant {} %", stats.get("bat_cap", 0)))
             labels = (("batt_low", "Rouge jusqu'à"), ("batt_high", "Vert au-dessus de"))
+            if effect == "gauge":  # la jauge garde ta couleur : seul le palier d'alerte compte
+                labels = labels[:1]
             unit, step, (_, _, low_range, high_range) = "%", 5, rgb.LEVELS[1]
         for (key, label), (start, end) in zip(labels, (low_range, high_range)):
             rows += self._r_slider(
@@ -1299,6 +1332,8 @@ class ModernApp(core.ThorApp):
             rows += self._r_switch("gradient", "Dégradé entre les paliers", lambda: self.lights[side]["gradient"],
                                    lambda: self._set_light("gradient", not self.lights[side]["gradient"]))
             return rows + self._r_note("levels_note", "Entre les deux : vert, ou un dégradé du bleu au rouge.")
+        if effect == "gauge":
+            return rows
         return rows + self._r_note("levels_note", "Entre les deux : orange. En charge, la lumière respire.")
 
     def _settings_widgets(self) -> list[Widget]:
@@ -1581,6 +1616,15 @@ class ModernApp(core.ThorApp):
             cr.arc(cx, cy, radius - (0 if chosen else 4), 0, math.tau)
             cr.set_source_rgb(*color)
             cr.fill()
+            if not any(color):  # « éteint » : un rond barré
+                cr.set_source_rgb(*SUB)
+                cr.set_line_width(3)
+                cr.new_sub_path()
+                cr.arc(cx, cy, radius - (0 if chosen else 4), 0, math.tau)
+                cr.stroke()
+                cr.move_to(cx - radius * 0.5, cy + radius * 0.5)
+                cr.line_to(cx + radius * 0.5, cy - radius * 0.5)
+                cr.stroke()
             if chosen:
                 cr.new_sub_path()
                 cr.arc(cx, cy, radius + 5, 0, math.tau)

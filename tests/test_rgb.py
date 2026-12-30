@@ -55,8 +55,6 @@ def test_the_previous_single_effect_file_is_taken_over():
 def test_each_stick_has_its_colour_and_effects_move():
     still = rgb.frame(both(brightness=50), 0.0)
     assert still["rgb:l1"] == (128, 0, 0) and still["rgb:r4"] == (0, 0, 128) and set(still) == set(ALL)
-    for effect in rgb.ANIMATED:
-        assert rgb.frame(both(effect), 0.0) != rgb.frame(both(effect), 0.4)
     spin = rgb.frame(both("rotate", brightness=50), 0.0)
     assert spin["rgb:l1"][0] == 128 and spin["rgb:l3"][0] < 20  # une tête lumineuse, l'opposé presque éteint
     cold, hot = (rgb.frame(both("temperature", brightness=50), 0.0, temperature=t)["rgb:l1"] for t in (35, 90))
@@ -71,6 +69,33 @@ def test_one_stick_can_show_the_rainbow_and_the_other_the_battery():
                  right=dict(rgb.STICK, effect="battery", brightness=20))
     first, later = rgb.frame(mixed, 0.0, battery=80), rgb.frame(mixed, 0.7, battery=80)
     assert first["rgb:l1"] != later["rgb:l1"] and first["rgb:r1"] == later["rgb:r1"] == (0, 51, 12)
+
+
+def test_every_effect_gives_valid_colours_and_moving_ones_move():
+    for effect in rgb.EFFECTS:
+        settings = both(effect, brightness=100, color2="00FF00")
+        images = [rgb.frame(settings, n * 0.13, temperature=60, battery=60) for n in range(40)]
+        assert all(set(i) == set(ALL) and all(0 <= c <= 255 for rgb_ in i.values() for c in rgb_) for i in images), effect
+        assert (len({tuple(sorted(i.items())) for i in images}) > 1) == rgb.moves(settings["left"]), effect
+
+
+def test_zones_two_colours_and_the_gauge():
+    zones = ("FF0000", "00FF00", "0000FF", "000000")
+    still = rgb.frame(both("zones", zones=zones, spin=False, brightness=100), 7.0)
+    assert [still[z] for z in rgb.ZONES["left"]] == [(255, 0, 0), (0, 255, 0), (0, 0, 255), (0, 0, 0)]
+    turning = both("zones", zones=zones, brightness=100, speed=1)
+    quarter = 0.25 / rgb.SPEEDS[0]  # un quart de tour : chaque couleur avance d'une zone
+    assert rgb.frame(turning, quarter)["rgb:l2"] == (255, 0, 0)
+    assert rgb.frame(dict(turning, left=dict(turning["left"], reverse=True)), quarter)["rgb:l4"] == (255, 0, 0)
+    duo = rgb.frame(both("duo", color2="00FF00", spin=False, brightness=100), 0.0)
+    assert duo["rgb:l1"] == (255, 0, 0) and duo["rgb:l3"] == (0, 255, 0)
+    gauge = lambda battery: rgb.frame(both("gauge", brightness=100), 0.0, battery=battery)
+    assert [gauge(50)[z][0] > 200 for z in rgb.ZONES["left"]] == [True, True, False, False]
+    assert gauge(15)["rgb:r1"][2] == 0 and gauge(15)["rgb:r1"][0] > 0  # rouge sous le palier
+    police = rgb.frame(both("blink", color2="000000", brightness=100), 0.0)
+    assert police["rgb:l1"] == (255, 0, 0) and police["rgb:r1"] == (0, 0, 0)  # en opposition
+    got = rgb.clean({"left": {"zones": ["FF0000", "x", "00FF00", "0000FF"], "color2": "zz"}})["left"]
+    assert got["zones"] == rgb.STICK["zones"] and got["color2"] == rgb.STICK["color2"]
 
 
 def test_temperature_and_battery_levels_can_be_chosen(tmp_path):
