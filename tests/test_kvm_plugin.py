@@ -70,3 +70,53 @@ def test_without_internet_an_older_module_still_serves(console, tmp_path):
 def test_the_error_says_what_is_missing(console):
     with pytest.raises(RuntimeError, match="PipeWire 1.6.12-1.fc45.*No package matched"):
         kvm_media.ensure_pipewiresrc()
+
+
+class Listed:
+    """Un appareil tel que GStreamer le rend."""
+
+    def __init__(self, ident, width, name="gamescope", kind="Video/Source"):
+        self.ident, self.kind = ident, kind
+        self.props = kvm_media.Gst.Structure.new_from_string(f"props, node.name=(string){name}")
+        self.caps = kvm_media.Gst.Caps.from_string(f"video/x-raw, format=NV12, width={width}, height=1080") if width else None
+
+    def get_properties(self): return self.props
+    def get_caps(self): return self.caps
+    def get_device_class(self): return self.kind
+    def get_property(self, name): return self.ident
+
+
+def test_screens_are_found_without_pw_dump(monkeypatch):
+    kvm_media.Gst.init(None)
+    devices = [Listed(51, 1240), Listed(54, 1920), Listed(60, 4000, name="camera"), Listed(61, 4000, kind="Audio/Sink")]
+    provider = type("Provider", (), {"get_devices": lambda self: devices})()
+    monkeypatch.setattr(kvm_media.Gst.DeviceProviderFactory, "find",
+                        staticmethod(lambda name: type("Factory", (), {"get": lambda self: provider})()))
+    monkeypatch.setattr(kvm_media.shutil, "which", lambda name: None)
+    monkeypatch.setattr(kvm_media, "_run", lambda *a, **k: pytest.fail("pw-dump n'existe pas ici"))
+    assert kvm_media.screen_sources() == {"top": {"path": "54"}, "bottom": {"path": "51"}}
+    monkeypatch.setattr(kvm_media.Gst.DeviceProviderFactory, "find", staticmethod(lambda name: None))
+    assert kvm_media.screen_sources() == {}
+
+
+def test_a_missing_webrtc_module_is_fetched_from_fedora(monkeypatch, tmp_path):
+    present, asked = {"webrtcbin"}, []
+
+    def fetch(package, folder):
+        asked.append(package)
+        (Path(folder) / kvm_media.PLUGIN_FOLDER).mkdir(parents=True)
+        present.add("nicesink")
+
+    monkeypatch.setattr(kvm_media, "PLUGIN_ROOT", str(tmp_path))
+    monkeypatch.setattr(kvm_media, "_fetch_plugin", fetch)
+    monkeypatch.setattr(kvm_media.Gst.ElementFactory, "find", staticmethod(lambda name: name in present or None))
+    kvm_media.ensure_webrtc()
+    kvm_media.ensure_webrtc()
+    assert asked == ["libnice-gstreamer1"]
+
+    def refuse(package, folder):
+        raise subprocess.CalledProcessError(1, "dnf", stderr="No package matched\n")
+    present.discard("webrtcbin")
+    monkeypatch.setattr(kvm_media, "_fetch_plugin", refuse)
+    with pytest.raises(RuntimeError, match="gstreamer1-plugins-bad-free.*No package matched"):
+        kvm_media.ensure_webrtc()

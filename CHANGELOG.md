@@ -4,6 +4,10 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.0.4 (2026-12-30)
+- **Fixed:** remote control failed with `No such file or directory: 'pw-dump'` on Armada versions that do not ship `pipewire-utils`. The screens are then listed with the capture module, which OmniThor already uses.
+- **Added:** if the WebRTC module `libnice-gstreamer1` is missing, it is downloaded from Fedora into the home folder, like the capture module.
+
 ## 1.0.3 (2026-12-30)
 - **Fixed:** an OmniThor frame generation profile had no effect, or the game did not start, when its launch options still held something from another LSFG tool. The relay now drops old `lsfg` relays and `LSFGVK_*` variables for games that have a profile. If a removed tool (`~/.lsfg`, `~/lsfg`) is called before Armada's launcher, the Decky panel takes that word out of the launch options; nothing else in them is changed.
 - **Added:** the LSFG page says when the running game started without going through OmniThor, which happens when launch options are pasted while Steam is running: Armada puts its launcher back at the next start.

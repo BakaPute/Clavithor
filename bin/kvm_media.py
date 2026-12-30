@@ -5,6 +5,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -27,7 +28,8 @@ def _run(cmd, **kw) -> str:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True, **kw).stdout
 
 
-PLUGIN_FILE = "usr/lib64/gstreamer-1.0/libgstpipewire.so"
+PLUGIN_FOLDER = "usr/lib64/gstreamer-1.0"
+PLUGIN_FILE = PLUGIN_FOLDER + "/libgstpipewire.so"
 
 
 def stock_version(version: str) -> str:
@@ -78,6 +80,33 @@ def ensure_pipewiresrc(say=lambda m: None) -> None:
     raise RuntimeError(f"Module de capture introuvable pour PipeWire {version}. Internet est-il actif ? {problem}"[:200])
 
 
+# Ce que la connexion avec le navigateur demande à GStreamer, et le paquet de Fedora qui l'apporte. Selon la version
+# d'Armada, le second n'est pas toujours là.
+NEEDED = (("webrtcbin", "gstreamer1-plugins-bad-free"), ("nicesink", "libnice-gstreamer1"))
+
+
+def ensure_webrtc(say=lambda m: None) -> None:
+    """Récupère dans le dossier personnel un module manquant de la connexion vidéo."""
+    Gst.init(None)
+    for element, package in NEEDED:
+        if Gst.ElementFactory.find(element):
+            continue
+        folder = os.path.join(PLUGIN_ROOT, "modules", package)
+        plugins = os.path.join(folder, PLUGIN_FOLDER)
+        problem = ""
+        if not os.path.isdir(plugins):
+            say("Téléchargement du module vidéo…")
+            try:
+                _fetch_plugin(package, folder)
+            except (OSError, subprocess.SubprocessError) as err:
+                lines = str(getattr(err, "stderr", "") or err).strip().splitlines()
+                problem = lines[-1] if lines else ""
+        if os.path.isdir(plugins):
+            Gst.Registry.get().scan_path(plugins)
+        if not Gst.ElementFactory.find(element):
+            raise RuntimeError(f"Module vidéo « {package} » introuvable. Internet est-il actif ? {problem}"[:200])
+
+
 def dumped_objects(dump: str) -> list[dict]:
     """Les objets de « pw-dump ». Si quelque chose change pendant la lecture, il écrit plusieurs listes à la suite."""
     objects, at, decoder = {}, 0, json.JSONDecoder()
@@ -102,8 +131,35 @@ def gamescope_sources(dump: str) -> dict:
         formats = (info.get("params") or {}).get("EnumFormat") or [{}]
         size = formats[0].get("size") or {}
         found.append((size.get("width", 0), obj["id"]))
-    found.sort(reverse=True)
+    return _by_width(found)
+
+
+def _by_width(found: list[tuple[int, int]]) -> dict:
+    found = sorted(found, reverse=True)
     return {name: {"path": str(node)} for name, (_, node) in zip(("top", "bottom"), found)}
+
+
+def listed_sources() -> dict:
+    """La même chose sans « pw-dump », absent de certaines versions d'Armada : le module de capture sait lister PipeWire."""
+    factory = Gst.DeviceProviderFactory.find("pipewiredeviceprovider")
+    provider = factory and factory.get()
+    found = []
+    for device in (provider.get_devices() if provider else None) or []:
+        props, caps = device.get_properties(), device.get_caps()
+        if device.get_device_class() != "Video/Source" or not props or props.get_string("node.name") != "gamescope":
+            continue
+        widths = [caps.get_structure(i).get_int("width") for i in range(caps.get_size())] if caps else []
+        found.append((max((width for known, width in widths if known), default=0), device.get_property("id")))
+    return _by_width(found)
+
+
+def screen_sources() -> dict:
+    if shutil.which("pw-dump"):
+        try:
+            return gamescope_sources(_run(["pw-dump"]))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    return listed_sources()
 
 
 def desktop_outputs(report: str) -> list[tuple]:
@@ -268,7 +324,7 @@ def sources(portal: Portal | None) -> dict:
         return {"top": {"desc": "videotestsrc is-live=true pattern=smpte", "size": (1920, 1080)},
                 "bottom": {"desc": "videotestsrc is-live=true pattern=ball", "size": (1240, 1080)},
                 "audio": "audiotestsrc is-live=true wave=ticks volume=0.2"}
-    found = portal.sources() if portal else gamescope_sources(_run(["pw-dump"]))
+    found = portal.sources() if portal else screen_sources()
     if "top" not in found:
         raise RuntimeError("Aucun écran à capturer pour le moment")
     return found  # le son est capté à part : kvm_audio

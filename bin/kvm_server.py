@@ -478,7 +478,9 @@ def page_language() -> str:
 def main() -> None:
     keyboard_layout.current = keyboard_layout.system_layout()  # pour taper le texte envoyé par le navigateur
     try:
-        kvm_media.ensure_pipewiresrc(lambda m: print(json.dumps({"progress": m}), flush=True))
+        tell = lambda m: print(json.dumps({"progress": m}), flush=True)  # noqa: E731
+        kvm_media.ensure_pipewiresrc(tell)
+        kvm_media.ensure_webrtc(tell)
         state = State()
         state.auth.restore(kvm_control.FLAG)
         state.codec = "h264" if kvm_media.hardware_h264_works() else "vp8"
