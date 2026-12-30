@@ -158,7 +158,7 @@ class Warp:
         self.size = size or SurfaceSize().get
         self._size, self._size_at = DEFAULT_SIZE, 0.0
         self.ei = lib.ei_new_sender(None)
-        lib.ei_configure_name(self.ei, b"Clavithor")
+        lib.ei_configure_name(self.ei, b"OmniThor")
         if lib.ei_setup_backend_socket(self.ei, path.encode()) != 0:
             raise RuntimeError("Connexion à gamescope refusée")
         deadline = time.monotonic() + 3.0

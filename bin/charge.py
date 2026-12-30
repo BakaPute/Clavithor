@@ -48,7 +48,7 @@ class Charge:
         self.enable()
 
     def refresh(self) -> None:
-        """Après une mise à jour de Clavithor : remplace la copie installée, sans rien activer de plus."""
+        """Après une mise à jour de OmniThor : remplace la copie installée, sans rien activer de plus."""
         if not self.binary.exists() or (self.test and self.test.is_alive()):
             return
         if all(dst.exists() and dst.read_bytes() == src.read_bytes() for src, dst, _ in self._files()):

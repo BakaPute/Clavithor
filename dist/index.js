@@ -1,4 +1,4 @@
-const manifest = { "name": "Clavithor" };
+const manifest = { "name": "OmniThor" };
 const API_VERSION = 2;
 const internalAPIConnection = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!internalAPIConnection) {
@@ -89,9 +89,9 @@ function UpdateSection() {
         try {
             const res = await action();
             setInfo(res);
-            if (res && res.error) toaster.toast({ title: "Clavithor", body: res.error });
+            if (res && res.error) toaster.toast({ title: "OmniThor", body: res.error });
         } catch (e) {
-            toaster.toast({ title: "Clavithor", body: tr("Mise à jour impossible : ") + String(e) });
+            toaster.toast({ title: "OmniThor", body: tr("Mise à jour impossible : ") + String(e) });
         } finally {
             setBusy("");
         }
@@ -105,7 +105,7 @@ function UpdateSection() {
     return SP_JSX.jsxs(DFL.PanelSection, {
         title: tr("Mise à jour"),
         children: [
-            SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Clavithor", description: text }) }),
+            SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "OmniThor", description: text }) }),
             SP_JSX.jsx(DFL.PanelSectionRow, {
                 children: SP_JSX.jsx(DFL.ButtonItem, {
                     layout: "below",
@@ -149,7 +149,7 @@ function Content() {
         try {
             await send(value);
         } catch (e) {
-            toaster.toast({ title: "Clavithor", body: tr("Impossible : ") + String(e) });
+            toaster.toast({ title: "OmniThor", body: tr("Impossible : ") + String(e) });
             delete editedAt.current[key];
             refreshStatus();
         }
@@ -230,7 +230,7 @@ function Content() {
 
 const index = definePlugin((serverApi) => {
     return {
-        name: "Clavithor",
+        name: "OmniThor",
         content: SP_JSX.jsx(Content, {}),
         icon: SP_JSX.jsx("svg", {
             xmlns: "http://www.w3.org/2000/svg",

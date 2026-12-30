@@ -3,6 +3,8 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Changed:** the project is renamed **OmniThor** (it was Clavithor): Decky plugin, screens, remote-control page, scripts and repository. Internal names and settings are unchanged. Received files now go to `Downloads/OmniThor` (the old folder is renamed).
+- **Changed:** the repository page is rewritten in French and English, with new screenshots.
 - **Added:** ten more stick light effects (zone by zone, two colours, gradient, crossfade, colour cycle, heartbeat, blinking, sparkles, flame, battery gauge), with a second colour and optional rotation.
 - **Changed:** each stick has its own effect, colour, brightness, speed and thresholds; the Lights page edits one stick or both. The previous settings file is taken over.
 - **Fixed:** turning LSFG frame generation back on in a game that had it off froze the game; this now applies at the next start. The log of the previous session is kept (`*.avant.log`).

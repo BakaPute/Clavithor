@@ -1087,7 +1087,7 @@ class ModernApp(core.ThorApp):
         if not data["lsfg_installed"]:
             lines = ("La génération d'images ajoute des images entre celles du jeu.",
                      "Il faut posséder Lossless Scaling sur Steam.",
-                     "Clavithor télécharge le moteur lsfg-vk 2.1 (0,4 Mo).")
+                     "OmniThor télécharge le moteur lsfg-vk 2.1 (0,4 Mo).")
             for i, line in enumerate(lines):
                 text(cr, line, W / 2, 240 + i * 60, 26, SUB, bold=False, max_w=width - 60)
             text(cr, "Téléchargement…" if self.game.installing else "Moteur pas encore installé", W / 2, 690, 32, TXT)
@@ -1258,7 +1258,7 @@ class ModernApp(core.ThorApp):
     def _page_lights(self) -> list:
         if not self.has_lights:
             return self._r_note("no_lights", "Les lumières des sticks sont introuvables sur cette console.")
-        rows = self._r_select("owner", "Lumières gérées par", [("armada", "Armada"), ("clavithor", "Clavithor")],
+        rows = self._r_select("owner", "Lumières gérées par", [("armada", "Armada"), ("clavithor", "OmniThor")],
                               lambda: self.lights["owner"], self._set_owner)
         if self.lights["owner"] != "clavithor":
             return rows + self._r_note("armada_note", "La couleur reste celle réglée dans Armada Control.")

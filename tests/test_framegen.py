@@ -1,4 +1,4 @@
-"""La génération d'images gérée par Clavithor : moteur, relais de lancement, profils."""
+"""La génération d'images gérée par OmniThor : moteur, relais de lancement, profils."""
 import hashlib
 import io
 import json
@@ -51,7 +51,7 @@ def test_install_makes_a_layer_that_stays_off_elsewhere(tmp_path):
     assert engine.installed() and os.access(engine.cli, os.X_OK) and os.access(engine.wrapper, os.X_OK)
     layer = json.loads(Path(engine.manifest).read_text())["layer"]
     assert layer["enable_environment"] == {"CLAVITHOR_LSFG": "1"} and layer["library_path"] == engine.lib
-    assert tomllib.loads(Path(engine.config).read_text())["profile"] == [{"name": "Clavithor", "multiplier": 1}]
+    assert tomllib.loads(Path(engine.config).read_text())["profile"] == [{"name": "OmniThor", "multiplier": 1}]
 
 
 def test_the_name_armada_launches_is_the_one_we_write(tmp_path):

@@ -21,7 +21,7 @@ def fake_github(monkeypatch, tmp_path, broken=False):
                 if broken and rel.as_posix() == "main.py":
                     path = tmp_path / "bad.py"
                     path.write_text("def (:\n")
-                tar.add(path, f"Clavithor-{SHA}/{rel.as_posix()}")
+                tar.add(path, f"OmniThor-{SHA}/{rel.as_posix()}")
     calls = []
 
     def local(cmd):

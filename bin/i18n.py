@@ -261,6 +261,7 @@ T = {
     "Couleur de la zone": ("Zone colour", "Color de la zona", "Farbe der Zone", "Colore della zona"),
     "Deuxième couleur": ("Second colour", "Segundo color", "Zweite Farbe", "Secondo colore"),
     "Faire tourner": ("Rotate", "Hacer girar", "Drehen lassen", "Fai ruotare"),
+    "VENTILATEUR": ("FAN", "VENTILADOR", "LÜFTER", "VENTOLA"),
     # LSFG
     "JEUX": ("GAMES", "JUEGOS", "SPIELE", "GIOCHI"),
     "Précédents": ("Previous", "Anteriores", "Zurück", "Precedenti"),
@@ -285,7 +286,7 @@ T = {
     "Au dernier lancement, le jeu a bien reçu ces réglages.": ("At the last launch the game received these settings.", "En el último inicio el juego recibió estos ajustes.", "Beim letzten Start hat das Spiel diese Einstellungen erhalten.", "All'ultimo avvio il gioco ha ricevuto queste impostazioni."),
     "La génération d'images ajoute des images entre celles du jeu.": ("Frame generation adds frames between those of the game.", "La generación de fotogramas añade imágenes entre las del juego.", "Bildgenerierung fügt Bilder zwischen die des Spiels ein.", "La generazione di fotogrammi aggiunge immagini tra quelle del gioco."),
     "Il faut posséder Lossless Scaling sur Steam.": ("You need to own Lossless Scaling on Steam.", "Necesitas tener Lossless Scaling en Steam.", "Du brauchst Lossless Scaling auf Steam.", "Serve Lossless Scaling su Steam."),
-    "Clavithor télécharge le moteur lsfg-vk 2.1 (0,4 Mo).": ("Clavithor downloads the lsfg-vk 2.1 engine (0.4 MB).", "Clavithor descarga el motor lsfg-vk 2.1 (0,4 MB).", "Clavithor lädt die Engine lsfg-vk 2.1 herunter (0,4 MB).", "Clavithor scarica il motore lsfg-vk 2.1 (0,4 MB)."),
+    "OmniThor télécharge le moteur lsfg-vk 2.1 (0,4 Mo).": ("OmniThor downloads the lsfg-vk 2.1 engine (0.4 MB).", "OmniThor descarga el motor lsfg-vk 2.1 (0,4 MB).", "OmniThor lädt die Engine lsfg-vk 2.1 herunter (0,4 MB).", "OmniThor scarica il motore lsfg-vk 2.1 (0,4 MB)."),
     "Téléchargement…": ("Downloading…", "Descargando…", "Wird geladen…", "Download…"),
     "Moteur pas encore installé": ("Engine not installed yet", "Motor aún sin instalar", "Engine noch nicht installiert", "Motore non ancora installato"),
     "Il manque un fichier de Lossless Scaling.": ("A Lossless Scaling file is missing.", "Falta un archivo de Lossless Scaling.", "Eine Datei von Lossless Scaling fehlt.", "Manca un file di Lossless Scaling."),

@@ -131,7 +131,7 @@ def test_charge_install_test_and_disable(tmp_path):
     assert calls[-1] == [str(tmp_path / "bin/gleipnir"), "--restore"]
     (tmp_path / "bin/gleipnir").write_text("ancienne copie")
     calls.clear()
-    limiter.refresh()  # après une mise à jour de Clavithor
+    limiter.refresh()  # après une mise à jour de OmniThor
     assert (tmp_path / "bin/gleipnir").read_bytes() == (source / "gleipnir").read_bytes()
     assert ["systemctl", "try-restart", "gleipnir.service"] in calls
     assert charge.verdict(tmp_path / "absent") is None

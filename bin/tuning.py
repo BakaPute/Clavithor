@@ -101,7 +101,7 @@ def apply_to(config_text: str, saved: dict, request: dict) -> tuple[str, dict]:
 
     if request["fan"] is not None:
         parser.add_section(CURVE_SECTION)
-        parser.set(CURVE_SECTION, "label", "Clavithor")
+        parser.set(CURVE_SECTION, "label", "OmniThor")
         parser.set(CURVE_SECTION, "curve", curve_text(request["fan"]))
         parser.set(CURVE_SECTION, "min_pwm", "0")  # sinon Armada remonte tout à 20 %
         for slot in SLOTS:

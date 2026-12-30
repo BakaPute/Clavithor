@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build Clavithor.zip, the Decky plugin archive the Armada Store installs.
+"""Build OmniThor.zip, the Decky plugin archive the Armada Store installs.
 
 One top-level folder, thor-input/ (the name existing installs use, so a Store install replaces a deploy.sh install
 instead of loading a second copy). It holds the plugin files plus the driver under driver/, which main.py copies into
 the user's home on first load (see _sync_driver). Files come from git (committed content, LF), not the working tree.
 
-Usage: python scripts/build-release.py [OUT.zip]      default: release/Clavithor.zip
+Usage: python scripts/build-release.py [OUT.zip]      default: release/OmniThor.zip
 """
 import subprocess
 import sys
@@ -33,7 +33,7 @@ def git(*args: str) -> bytes:
 
 
 def main() -> None:
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "release" / "Clavithor.zip"
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "release" / "OmniThor.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
     from_git = (ROOT / ".git").exists()  # a downloaded source archive has no .git: read the files themselves
     if from_git:

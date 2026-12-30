@@ -1,4 +1,4 @@
-"""La génération d'images de Lossless Scaling (moteur lsfg-vk 2.1), gérée de bout en bout par Clavithor.
+"""La génération d'images de Lossless Scaling (moteur lsfg-vk 2.1), gérée de bout en bout par OmniThor.
 
 - Le moteur est téléchargé à la demande, à une adresse et une empreinte fixées ici ; il n'est pas dans ce dépôt.
 - Sa couche Vulkan ne s'active que pour les jeux qui ont un profil (« enable_environment ») : ailleurs, rien ne change.
@@ -43,7 +43,7 @@ FLOW_MIN, FLOW_MAX = 0.25, 1.0
 DEFAULTS = {"multiplier": 2, "flow_scale": 0.8, "performance_mode": True, "model": "lsfg-3.1"}
 
 SCRIPT = """#!/bin/sh
-# Clavithor : génération d'images, jeu par jeu. Sans profil, ce relais ne fait que lancer le jeu.
+# OmniThor : génération d'images, jeu par jeu. Sans profil, ce relais ne fait que lancer le jeu.
 dir="$HOME/.config/thor-input/lsfg"
 app="$STEAM_COMPAT_APP_ID"
 case "$app" in ''|0|*[!0-9]*) app="$SteamAppId" ;; esac
@@ -93,7 +93,7 @@ def _read(path: str) -> str | None:
 
 
 def _download(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "Clavithor"})
+    request = urllib.request.Request(url, headers={"User-Agent": "OmniThor"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read(MAX_BYTES + 1)
 
@@ -151,7 +151,7 @@ class Framegen:
                     os.chmod(target + ".new", mode)
                     os.replace(target + ".new", target)
             layer = {"name": LAYER, "type": "GLOBAL", "library_path": self.lib, "api_version": "1.4.350",
-                     "implementation_version": "2", "description": "lsfg-vk (Clavithor)",
+                     "implementation_version": "2", "description": "lsfg-vk (OmniThor)",
                      "enable_environment": {"CLAVITHOR_LSFG": "1"},
                      "disable_environment": {"DISABLE_CLAVITHOR_LSFG": "1"}}
             _write_text(self.manifest, json.dumps({"file_format_version": "1.1.0", "layer": layer}, indent=2) + "\n")
@@ -229,7 +229,7 @@ class Framegen:
         if dll:
             lines.append(f"dll = {json.dumps(dll, ensure_ascii=False)}")
         if not profiles:  # le moteur exige au moins un profil
-            lines += ["", "[[profile]]", 'name = "Clavithor"', "multiplier = 1"]
+            lines += ["", "[[profile]]", 'name = "OmniThor"', "multiplier = 1"]
         names = set()
         for appid, profile in sorted(profiles.items()):
             name = profile["name"]

@@ -1,7 +1,7 @@
 {
   "name": "thor-input",
   "version": "0.2.0",
-  "description": "Clavithor: keyboard, trackpad and controls on the AYN Thor bottom screen (Decky plugin), built from Ratatoskr",
+  "description": "OmniThor: keyboard, trackpad and controls on the AYN Thor bottom screen (Decky plugin), built from Ratatoskr",
   "type": "module",
   "scripts": {
     "deploy": "./scripts/deploy.sh"

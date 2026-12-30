@@ -1,4 +1,4 @@
-> Original Ratatoskr documentation. To install, update or remove **Clavithor**, follow the [README](../README.md).
+> Original Ratatoskr documentation. To install, update or remove **OmniThor**, follow the [README](../README.md).
 
 # Installing Ratatoskr
 

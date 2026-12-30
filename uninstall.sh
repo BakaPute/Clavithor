@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Clavithor : desinstallation. A lancer SUR la Thor avec l'utilisateur armada.
-#   curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/uninstall.sh | bash
+# OmniThor : desinstallation. A lancer SUR la Thor avec l'utilisateur armada.
+#   curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/uninstall.sh | bash
 # Ajouter "-s -- --tout" apres "bash" pour effacer aussi les reglages.
 set -uo pipefail
 
@@ -13,7 +13,7 @@ main() {
     sudo -v || exit 1
     sudo rm -rf "$plugins/thor-input"
     sudo systemctl restart plugin_loader.service
-    # limite de charge installee par Clavithor (on la laisse si le module Gleipnir est la)
+    # limite de charge installee par OmniThor (on la laisse si le module Gleipnir est la)
     if [ -e /var/local/bin/gleipnir ] && [ ! -d "$plugins/gleipnir" ]; then
         sudo systemctl disable --now gleipnir.service gleipnir-sleep.service
         sudo /var/local/bin/gleipnir --restore
@@ -44,7 +44,7 @@ main() {
     systemctl --user daemon-reload
     systemctl --user enable --now armada-bottom-screen.service
     echo
-    echo "Clavithor est desinstalle. Redemarre la Thor."
+    echo "OmniThor est desinstalle. Redemarre la Thor."
 }
 
 main "$@"

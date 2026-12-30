@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Clavithor : installation ET mise a jour. A lancer SUR la Thor (Terminal ou SSH), avec l'utilisateur armada.
-#   curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/install.sh | bash
+# OmniThor : installation ET mise a jour. A lancer SUR la Thor (Terminal ou SSH), avec l'utilisateur armada.
+#   curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
 set -euo pipefail
 
 main() {
-    local repo="${CLAVITHOR_REPO:-BakaPute/Clavithor}" branch="${CLAVITHOR_BRANCH:-main}"
+    local repo="${CLAVITHOR_REPO:-BakaPute/OmniThor}" branch="${CLAVITHOR_BRANCH:-main}"
     local plugins="${CLAVITHOR_PLUGINS:-$HOME/homebrew/plugins}"
     local brightness="${CLAVITHOR_BRIGHTNESS:-/etc/armada/bottom-screen-brightness}"
 
@@ -16,11 +16,11 @@ main() {
     if [ -n "${CLAVITHOR_ARCHIVE:-}" ]; then cp "$CLAVITHOR_ARCHIVE" "$tmp/src.tar.gz"
     else curl -fsSL "https://codeload.github.com/$repo/tar.gz/refs/heads/$branch" -o "$tmp/src.tar.gz"; fi
     mkdir "$tmp/src"; tar -xzf "$tmp/src.tar.gz" -C "$tmp/src" --strip-components=1
-    python3 -B "$tmp/src/scripts/build-release.py" "$tmp/Clavithor.zip"
+    python3 -B "$tmp/src/scripts/build-release.py" "$tmp/OmniThor.zip"
 
     echo "==> Installation du module (ton mot de passe peut etre demande)"
     sudo rm -rf "$plugins/thor-input/driver"
-    sudo python3 -I -m zipfile -e "$tmp/Clavithor.zip" "$plugins/"
+    sudo python3 -I -m zipfile -e "$tmp/OmniThor.zip" "$plugins/"
     # version installée, pour le bouton de mise à jour du module
     if sha="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/$branch" 2>/dev/null)"; then
         echo "$sha" | sudo tee "$plugins/thor-input/VERSION" >/dev/null
@@ -42,7 +42,7 @@ UNIT
     cat > "$HOME/.config/autostart/ratatoskr-bureau.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Clavithor (bureau)
+Name=OmniThor (bureau)
 Exec=/usr/bin/python3 $HOME/.local/share/thor-input/bin/desktop_start.py
 OnlyShowIn=KDE;
 DESKTOP
@@ -56,7 +56,7 @@ DESKTOP
     systemctl --user daemon-reload || true
     sudo systemctl restart plugin_loader.service
     echo
-    echo "Clavithor est installe. Redemarre la Thor pour tout appliquer."
+    echo "OmniThor est installe. Redemarre la Thor pour tout appliquer."
 }
 
 main "$@"

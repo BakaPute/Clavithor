@@ -129,7 +129,7 @@ def certificate() -> tuple[str, str]:
         old = os.umask(0o077)
         try:
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj",
-                            "/CN=Clavithor", "-keyout", key, "-out", cert], check=True, capture_output=True, timeout=60)
+                            "/CN=OmniThor", "-keyout", key, "-out", cert], check=True, capture_output=True, timeout=60)
         finally:
             os.umask(old)
     return cert, key
@@ -142,7 +142,13 @@ def download_dir() -> str:
         base = ""
     if not base or base == os.path.expanduser("~"):
         base = os.path.expanduser("~/Downloads")
-    folder = os.path.join(base, "Clavithor")
+    folder = os.path.join(base, "OmniThor")
+    old = os.path.join(base, "Clavithor")  # l'ancien nom du projet : ses fichiers suivent
+    if os.path.isdir(old) and not os.path.lexists(folder):
+        try:
+            os.rename(old, folder)
+        except OSError:
+            pass
     os.makedirs(folder, exist_ok=True)
     return folder
 
@@ -241,7 +247,7 @@ class State:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Clavithor"
+    server_version = "OmniThor"
     sys_version = ""
     protocol_version = "HTTP/1.1"
     timeout = 30

@@ -1,7 +1,7 @@
 """La page web de l'IPKVM (en .py pour être livrée avec le reste du programme)."""
 
 PAGE = r"""<!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><title>Clavithor KVM</title>
+<html lang="fr"><head><meta charset="utf-8"><title>OmniThor KVM</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{--bg:#0b0d12;--bar:#11141b;--card:#171b24;--hover:#1f2531;--line:#262c3a;--txt:#e8ecf4;--sub:#8b94a8;--acc:#3fcbe4;--ok:#43d18a;--wait:#f0b44c;--bad:#f2736a}
@@ -86,14 +86,14 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
 <svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol></svg>
 <form id="login"><div class="card">
   <svg class="i"><use href="#i-logo"/></svg>
-  <h1>Clavithor KVM</h1>
+  <h1>OmniThor KVM</h1>
   <p>Tape le code affiché sur l'écran du bas de la Thor</p>
   <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-label="Code" autofocus>
   <button class="primary">Se connecter</button><div id="loginError" role="alert"></div>
 </div></form>
 <div id="app" hidden>
   <header>
-    <div class="brand"><svg class="i"><use href="#i-logo"/></svg><b>Clavithor</b><span id="status">Connexion…</span></div>
+    <div class="brand"><svg class="i"><use href="#i-logo"/></svg><b>OmniThor</b><span id="status">Connexion…</span></div>
     <div class="seg" id="view" role="group" aria-label="Écrans affichés">
       <button data-view="top">Haut</button><button data-view="both">Les deux</button><button data-view="bottom">Bas</button>
     </div>
@@ -157,7 +157,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
         <input id="pick" type="file" multiple hidden>
         <div id="progress"></div>
         <div id="files"></div>
-        <p class="hint">Dossier Téléchargements/Clavithor de la Thor</p>
+        <p class="hint">Dossier Téléchargements/OmniThor de la Thor</p>
       </section>
     </aside>
   </main>
@@ -580,7 +580,7 @@ async function uploadAll(files) {
   showPanel(true); showTab("fileTab");
   try {
     for (const f of files) await upload(f);
-    $("progress").textContent = "Envoyé dans Téléchargements/Clavithor";
+    $("progress").textContent = "Envoyé dans Téléchargements/OmniThor";
   } catch (e) { $("progress").textContent = e.message; }
   refreshFiles();
 }

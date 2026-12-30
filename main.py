@@ -190,7 +190,7 @@ def _save_config(data: dict) -> None:
 
 
 # --- mise à jour depuis GitHub ---
-REPO = os.environ.get("CLAVITHOR_REPO", "BakaPute/Clavithor")
+REPO = os.environ.get("CLAVITHOR_REPO", "BakaPute/OmniThor")
 VERSION_FILE = PLUGIN_DIR / "VERSION"
 
 
@@ -229,7 +229,7 @@ def _install_version(sha: str) -> None:
         _run(["curl", "-fsSL", f"https://codeload.github.com/{REPO}/tar.gz/{sha}", "-o", str(archive)])
         source.mkdir()
         _run(["tar", "-xzf", str(archive), "-C", str(source), "--strip-components=1"])
-        package = Path(tmp, "Clavithor.zip")
+        package = Path(tmp, "OmniThor.zip")
         _run(["/usr/bin/python3", "-B", str(source / "scripts/build-release.py"), str(package)])
         _run(["/usr/bin/python3", "-I", "-m", "zipfile", "-e", str(package), str(out)])
         new = out / "thor-input"

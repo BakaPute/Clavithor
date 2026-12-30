@@ -42,9 +42,9 @@ class Devices:
     """Les trois périphériques virtuels. Tout ce qui est enfoncé est mémorisé pour être relâché à la déconnexion."""
 
     def __init__(self) -> None:
-        self.kb = _device("Clavithor KVM clavier", keys=range(1, 249))
-        self.mouse = _device("Clavithor KVM souris", keys=BUTTONS, rels=(REL_X, REL_Y, REL_WHEEL, REL_HWHEEL))
-        self.tablet = _device("Clavithor KVM pointeur", keys=BUTTONS, absolute=(0, 1))
+        self.kb = _device("OmniThor KVM clavier", keys=range(1, 249))
+        self.mouse = _device("OmniThor KVM souris", keys=BUTTONS, rels=(REL_X, REL_Y, REL_WHEEL, REL_HWHEEL))
+        self.tablet = _device("OmniThor KVM pointeur", keys=BUTTONS, absolute=(0, 1))
 
     def emit(self, fd: int, *events) -> None:
         os.write(fd, b"".join(EVENT.pack(0, 0, *e) for e in events) + EVENT.pack(0, 0, EV_SYN, 0, 0))

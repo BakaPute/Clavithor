@@ -254,7 +254,7 @@ class Leds:
 
 
 class Lights:
-    """Tient les lumières à jour tant que Clavithor les gère."""
+    """Tient les lumières à jour tant que OmniThor les gère."""
 
     def __init__(self, path: str, leds: Leds | None = None, run=subprocess.run, asleep_flag: str = ASLEEP_FLAG,
                  read_sensors=sensors, clock=time.monotonic) -> None:

@@ -235,7 +235,7 @@ class ThorApp:
 
         # UI Window
         self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-        self.window.set_title("Clavithor")
+        self.window.set_title("OmniThor")
         self.window.set_decorated(False)
         self.window.set_resizable(False)
         self.window.set_default_size(SCREEN_WIDTH, SCREEN_HEIGHT)
@@ -469,7 +469,7 @@ class ThorApp:
 
             menu = Gtk.Menu()
 
-            hdr = Gtk.MenuItem(label="Clavithor")
+            hdr = Gtk.MenuItem(label="OmniThor")
             hdr.set_sensitive(False)
             menu.append(hdr)
             menu.append(Gtk.SeparatorMenuItem())
@@ -486,13 +486,13 @@ class ThorApp:
 
             menu.append(Gtk.SeparatorMenuItem())
 
-            mgr_item = Gtk.MenuItem(label="Clavithor Manager...")
+            mgr_item = Gtk.MenuItem(label="OmniThor Manager...")
             mgr_item.connect("activate", self._launch_manager)
             menu.append(mgr_item)
 
             menu.append(Gtk.SeparatorMenuItem())
 
-            stop_item = Gtk.MenuItem(label="Stop Clavithor")
+            stop_item = Gtk.MenuItem(label="Stop OmniThor")
             stop_item.connect("activate", self._stop_via_indicator)
             menu.append(stop_item)
 
@@ -1419,7 +1419,7 @@ class ThorApp:
             cr.set_source_rgba(theme.TEXT_SECONDARY[0], theme.TEXT_SECONDARY[1], theme.TEXT_SECONDARY[2], hint_alpha)
             cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
             cr.set_font_size(22.0)
-            hint = "Clavithor: 1 finger moves · Tap clicks · 2 fingers scroll · Flick glides"
+            hint = "OmniThor: 1 finger moves · Tap clicks · 2 fingers scroll · Flick glides"
             if self.gesture.stylus_mode:
                 hint = "Pen: touch moves · Double-tap clicks · Hold right-clicks · Edge strips scroll"
                 if self.pen_mode == "pen_plus" and not self._cursor_status["cursor_stay_visible_active"]:

@@ -6,7 +6,7 @@
 # Rewritten here for safety: see "Safety design" below. The fork ships Armada's LICENSE.md (GPL-2.0-or-later).
 #
 # Gleipnir: the 80 % battery ceiling for the AYN Thor (a Decky plugin; this is its root daemon).
-# Modified for Clavithor (2026-12-30): the ceiling is adjustable from 60 to 100 % (--set-target, read at every poll; charging
+# Modified for OmniThor (2026-12-30): the ceiling is adjustable from 60 to 100 % (--set-target, read at every poll; charging
 # resumes 3 points below it; 100 means no ceiling). Everything else is upstream.
 #
 # How it limits charging: the Thor's firmware ignores the standard charge_control_end_threshold (observed: it reads
