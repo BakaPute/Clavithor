@@ -117,7 +117,6 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/install.sh 
 
 - **Après une mise à jour d'Armada OS**, rien à faire en principe : tout est dans les dossiers conservés. Si l'écran du bas ne répond plus, relance la ligne.
 - **N'installe pas de mise à jour « Ratatoskr »** depuis un magasin de modules : elle remplacerait Clavithor. Si c'est arrivé, relance la ligne.
-- **Pour récupérer les nouveautés de Ratatoskr** (côté dépôt), il faut les fusionner avec celles de Clavithor. Sur GitHub, ne clique **jamais** sur « Discard commits » dans « Sync fork » : cela effacerait Clavithor.
 
 Depuis la console, **sans ligne de commande** : menu rapide → Decky → Clavithor → **Mise à jour**. Pour le permettre, le module tourne avec les droits administrateur et installe ce qui se trouve sur la branche `main` de ce dépôt.
 
@@ -144,9 +143,9 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/uninstall.s
 
 ## Origine du projet
 
-Clavithor est un fork de **[Ratatoskr](https://github.com/venatrix-ritz/Ratatoskr)**, créé par **Ven ([venatrix-ritz](https://github.com/venatrix-ritz))**. Le cœur du projet (lecture du tactile, clavier et souris virtuels, module Decky) est son travail. Merci à lui.
+Clavithor est un projet à part, construit à partir de **[Ratatoskr](https://github.com/venatrix-ritz/Ratatoskr)**, le clavier et pavé tactile créé par **Ven ([venatrix-ritz](https://github.com/venatrix-ritz))**. La lecture du tactile, le clavier et la souris virtuels et la base du module Decky viennent de son travail. Merci à lui.
 
-Clavithor y ajoute : l'AZERTY français, la nouvelle interface, l'extinction automatique de l'écran, le mode bureau, le toucher-glisser et les scripts d'installation. Ces changements ont été écrits avec Claude (Anthropic).
+Depuis, Clavithor a pris sa propre direction : clavier AZERTY et autres langues, nouvelle interface, tableau de bord, écran et clavier à distance depuis un PC, courbes de ventilateur et profils, limite de charge, génération d'images LSFG, lumières des sticks, mise à jour depuis Decky. Ces ajouts ont été écrits avec Claude (Anthropic).
 
 Essayé sur une AYN Thor Max sous Armada OS. Projet non affilié à AYN ni à Armada. Voir aussi [CREDITS.md](CREDITS.md) ; la [documentation d'origine](docs/) (en anglais) décrit le fonctionnement interne.
 

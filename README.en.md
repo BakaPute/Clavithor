@@ -80,6 +80,6 @@ It is off by default, limited to your local network, and stops after 5 minutes w
 
 ## Credits
 
-Clavithor is a fork of [Ratatoskr](https://github.com/venatrix-ritz/Ratatoskr) by Ven ([venatrix-ritz](https://github.com/venatrix-ritz)): touch reading, virtual keyboard and mouse and the Decky plugin are Ven's work. The charge limit is Ven's [Gleipnir](https://github.com/venatrix-ritz/Gleipnir), adapted from MgeeeeK's work, included in `gleipnir/` under GPL-2.0-or-later and modified so the limit is adjustable. Everything else is MIT, see [LICENSE](LICENSE). Clavithor's additions were written with Claude (Anthropic).
+Clavithor is a project of its own, built from [Ratatoskr](https://github.com/venatrix-ritz/Ratatoskr), the keyboard and trackpad by Ven ([venatrix-ritz](https://github.com/venatrix-ritz)): touch reading, the virtual keyboard and mouse and the base of the Decky plugin are Ven's work. It has since gone its own way. The charge limit is Ven's [Gleipnir](https://github.com/venatrix-ritz/Gleipnir), adapted from MgeeeeK's work, included in `gleipnir/` under GPL-2.0-or-later and modified so the limit is adjustable. Everything else is MIT, see [LICENSE](LICENSE). Clavithor's additions were written with Claude (Anthropic).
 
 Tried on an AYN Thor Max running Armada OS. Not affiliated with AYN or Armada.

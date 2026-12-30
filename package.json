@@ -1,7 +1,7 @@
 {
   "name": "thor-input",
   "version": "0.2.0",
-  "description": "Ratatoskr: AYN Thor bottom AMOLED screen input driver and Decky plugin (trackpad and keyboard)",
+  "description": "Clavithor: keyboard, trackpad and controls on the AYN Thor bottom screen (Decky plugin), built from Ratatoskr",
   "type": "module",
   "scripts": {
     "deploy": "./scripts/deploy.sh"
