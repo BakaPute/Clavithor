@@ -1,142 +1,190 @@
 <div align="center">
 
-# OmniThor
+<img src="docs/images/en/banner.jpg" width="100%" alt="OmniThor: everything your AYN Thor can do, on its second screen">
 
-**The Swiss army knife for the AYN Thor's second screen.**
+### One plugin. Your second screen becomes the console's control room.
 
-Keyboard, dashboard, game settings, stick lights and remote control.<br>
-For Armada OS, in both Game Mode and Desktop Mode. *Formerly Clavithor.*
+Keyboard, dashboard, frame generation, fan, battery, lights, and your Thor playable from a PC.<br>
+For Armada OS, in both Game Mode and Desktop Mode. Free and open source.
 
-[Français](README.md) · [Install](#install) · [Update](#update) · [Uninstall](#uninstall) · [Credits](#credits)
-
-<img src="docs/images/en/banner.png" width="900" alt="Dashboard, keyboard and Game page">
+**[⚡ Install in one line](#install)** · [Update](#update) · [🇫🇷 Français](README.md)
 
 </div>
 
-## What it does
+```bash
+curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
+```
 
-| | |
-|---|---|
-| 📊 **[Dashboard](#dashboard-and-quick-access)** | CPU, GPU, frame rate, memory, battery, temperatures |
-| ⌨️ **[Keyboard and trackpad](#keyboard-and-trackpad)** | AZERTY, QWERTY, QWERTZ, gestures, pen mode |
-| 🎮 **[Profiles and fan](#profiles-and-fan)** | Armada's modes, your profiles, your curves, session report |
-| 🖼️ **[Frame generation](#frame-generation-lsfg)** | Lossless Scaling, set game by game |
-| 🔋 **[Charge limit](#charge-limit)** | stop charging anywhere from 60 to 100 % |
-| 💡 **[Stick lights](#stick-lights)** | sixteen effects, stick by stick |
-| 🎨 **[Personalisation](#settings-and-appearance)** | colours, themes, shortcuts, language |
-| 🖥️ **[Remote control](#remote-control-ipkvm)** | both screens and the sound in a PC's browser |
+---
 
-*The screenshots are rendered by the program, with sample values.*
+## 💡 Sticks with your own style
 
-## Dashboard and quick access
+**Sixteen effects, four zones per stick, and each stick does its own thing.** Rainbow on the left, battery level on the right? Two taps.
 
-The **dashboard** shows up on the first touch after a boot: load of each core, GPU clock, frame rate, memory, storage, remaining battery time, temperatures, fan and network address. At the top of every page, an arrow tells whether the battery charges or drains.
+<table>
+<tr><td align="center"><img src="docs/images/fx/rainbow.gif" width="200" alt="Rainbow"><br><b>Rainbow</b></td><td align="center"><img src="docs/images/fx/rotate.gif" width="200" alt="Spinning"><br><b>Spinning</b></td><td align="center"><img src="docs/images/fx/fire.gif" width="200" alt="Flame"><br><b>Flame</b></td><td align="center"><img src="docs/images/fx/blink.gif" width="200" alt="Blinking"><br><b>Blinking</b></td></tr>
+<tr><td align="center"><img src="docs/images/fx/gradient.gif" width="200" alt="Gradient"><br><b>Gradient</b></td><td align="center"><img src="docs/images/fx/duo.gif" width="200" alt="Two colours"><br><b>Two colours</b></td><td align="center"><img src="docs/images/fx/zones.gif" width="200" alt="Zone by zone"><br><b>Zone by zone</b></td><td align="center"><img src="docs/images/fx/sparkle.gif" width="200" alt="Sparkles"><br><b>Sparkles</b></td></tr>
+<tr><td align="center"><img src="docs/images/fx/breathe.gif" width="200" alt="Breathing"><br><b>Breathing</b></td><td align="center"><img src="docs/images/fx/heartbeat.gif" width="200" alt="Heartbeat"><br><b>Heartbeat</b></td><td align="center"><img src="docs/images/fx/fade.gif" width="200" alt="Crossfade"><br><b>Crossfade</b></td><td align="center"><img src="docs/images/fx/spectrum.gif" width="200" alt="Colour cycle"><br><b>Colour cycle</b></td></tr>
+<tr><td align="center"><img src="docs/images/fx/temperature.gif" width="200" alt="By temperature"><br><b>By temperature</b></td><td align="center"><img src="docs/images/fx/battery.gif" width="200" alt="By battery"><br><b>By battery</b></td><td align="center"><img src="docs/images/fx/gauge.gif" width="200" alt="Battery gauge"><br><b>Battery gauge</b></td><td align="center"><img src="docs/images/fx/static.gif" width="200" alt="Steady"><br><b>Steady</b></td></tr>
+</table>
 
-**Quick access** gathers Steam menus, screenshot, copy and paste, media, volume and both brightness levels.
+<sub>Animations computed by the code that drives the LEDs, applied to a photo of the sticks.</sub>
 
-| Dashboard | Quick access |
-|:---:|:---:|
-| <img src="docs/images/en/dashboard.png" width="400" alt="Dashboard"> | <img src="docs/images/en/quick.png" width="400" alt="Quick access"> |
+<img src="docs/images/en/anim-lights.gif" width="430" align="right" alt="Setting the lights">
 
-## Keyboard and trackpad
+**All set with a finger**
+- one or two colours, or one per zone
+- brightness, speed, direction
+- your own temperature and battery thresholds
+- both sticks together, or each on its own
 
-- **Full keyboard**: AZERTY (French), QWERTY (US, Spanish, Italian) or QWERTZ (German).
-- **Trackpad** like a laptop's: tap to click, two fingers to right-click and scroll, tap then drag to move a window or scroll Steam's lists.
-- **Split**: both at once.
-- Also: your choice of shortcuts above the trackpad, pen mode, and a PS touchpad with Chiaki.
+In **Settings → Lights**, hand the lights to OmniThor. Changed your mind? Armada takes them back, with your old setting.
 
-| Keyboard | Trackpad | Split |
-|:---:|:---:|:---:|
-| <img src="docs/images/en/keyboard.png" width="270" alt="Keyboard"> | <img src="docs/images/en/trackpad.png" width="270" alt="Trackpad"> | <img src="docs/images/en/split.png" width="270" alt="Trackpad and keyboard"> |
+<br clear="both">
 
-## Profiles and fan
+## 📊 Everything at a glance
 
-- **Armada's modes** (Eco, Balanced, Performance) in one touch.
-- **Your profiles**: CPU limit, GPU ceiling, fan.
-- **Your fan curves**, drawn with a finger and independent from the power mode. No limits: a warning shows below the recommended speeds.
-- **Last session report**: length, average and low FPS, peak temperatures, battery and power.
-- **Alerts** for low battery and overheating.
+<img src="docs/images/en/anim-dashboard.gif" width="430" align="right" alt="Live dashboard">
 
-| Profiles | Fan curve |
-|:---:|:---:|
-| <img src="docs/images/en/game.png" width="400" alt="Profiles"> | <img src="docs/images/en/fan.png" width="400" alt="Fan curve"> |
+**What your console is doing, with nothing drawn over the game.**
 
-## Frame generation (LSFG)
+- frame rate and load of each core
+- GPU, memory, storage
+- temperatures and fan speed
+- remaining battery time, and an arrow telling whether it charges or drains
 
-<img src="docs/images/en/lsfg.png" width="400" align="right" alt="LSFG profiles">
+It is the first page when the screen wakes up. You can pick another one.
 
-Frame generation from [Lossless Scaling](https://store.steampowered.com/app/993090/), which you need to own on Steam. The Decky LSFG-VK plugin is not needed.
+<br clear="both">
 
-1. In Steam: Lossless Scaling → Properties → Game Versions & Betas → **lsfg-vk**.
-2. On the bottom screen: **Game** → **LSFG** → **Install the engine**.
+## 🚀 More frames per second
+
+<img src="docs/images/en/anim-lsfg.gif" width="430" align="right" alt="Changing LSFG live">
+
+**Frame generation from [Lossless Scaling](https://store.steampowered.com/app/993090/), built in.** ×2, ×3 or ×4, set game by game, and changed **while playing**.
+
+No other plugin to install, no launch options to type.
+
+1. You need to own Lossless Scaling on Steam: Properties → Game Versions & Betas → **lsfg-vk**.
+2. On the bottom screen: **Game → LSFG → Install the engine**.
 3. Pick a game → **Enable for this game**, then start it.
 
-Each game has its own settings: ×2, ×3, ×4, flow scale, performance mode, LSFG 3.1 or 4.
+<br clear="both">
 
-**While playing**, the multiplier changes live. Turning generation back on once it is off waits for the next start (the game would freeze otherwise), and so do the model and performance mode. LSFG 4 has no performance mode.
+<details>
+<summary>Good to know about LSFG</summary>
 
-No launch options to type: Armada runs OmniThor's relay before each game. HDR and the gamescope WSI layer are turned off for those games.
+- Turning generation back on once it is off waits for the next start (the game would freeze otherwise), and so do the model and performance mode. LSFG 4 has no performance mode.
+- HDR and the gamescope WSI layer are turned off for those games.
+- The engine is [lsfg-vk](https://lsfg-vk.dev/) 2.1.0 by PancakeTAS (CC BY-NC-ND 4.0). It is not in this repository: it is downloaded from [virtudude's ARM64 build](https://github.com/virtudude/decky-lsfg-vk/releases/tag/lsfg-vk-2.1.0-aarch64) and checked against its hash.
+- Coming from Decky LSFG-VK? Install the engine in OmniThor first (your profiles are taken over), then remove that plugin.
+</details>
 
-The engine is [lsfg-vk](https://lsfg-vk.dev/) 2.1.0 by PancakeTAS (CC BY-NC-ND 4.0). It is not in this repository: it is downloaded from [virtudude's ARM64 build](https://github.com/virtudude/decky-lsfg-vk/releases/tag/lsfg-vk-2.1.0-aarch64) and checked against its hash.
+## 🌀 Silent or full power
 
-Coming from Decky LSFG-VK? Install the engine in OmniThor first (your profiles are taken over), then remove that plugin.
+<img src="docs/images/en/anim-fan.gif" width="430" align="right" alt="Fan curve drawn with a finger">
 
-<br clear="right">
+**Draw your fan curve with a finger.** It is yours, with no limits: a warning shows if you go below the recommended speeds.
 
-## Charge limit
+- several curves, independent from the power mode
+- your profiles: CPU, GPU, fan
+- Armada's modes (Eco, Balanced, Performance) in one touch
 
-<img src="docs/images/en/charge.png" width="400" align="right" alt="Charge limit">
+<br clear="both">
 
-To go easy on the battery, charging can stop anywhere from **60 to 100 %**, with or without charging during sleep.
+<img src="docs/images/en/game.png" width="430" align="right" alt="Profiles and session report">
 
-1. **Game** → **Battery** → **Install the limit**.
-2. Plug in the charger, battery between 10 and 90 %, then **Run the test (5 min)**.
+**And after the game, the report**: length, average and low FPS, peak temperatures, battery used, power.
+
+**Alerts** warn you when the battery is low or the console runs hot.
+
+<br clear="both">
+
+## 🎮 Your Thor in a browser
+
+<div align="center"><img src="docs/images/en/web-game.jpg" width="860" alt="Game mode in the browser (sample picture)"></div>
+
+**Open an address on your PC, type a code, and the console is there**: both screens, sound, your keyboard, your mouse. Nothing to install on the PC.
+
+### Game mode: play with keyboard and mouse 🆕
+
+The **Play** button keeps the top screen only and tunes everything to cut the delay:
+
+- **up to 1080p and 120 frames per second**, with the Thor's hardware encoder
+- **raw mouse**, without the PC's acceleration, on a channel where nothing waits
+- a **connection test** that measures your link and applies matching settings
+- **automatic bitrate** when the Wi-Fi weakens, and the delay shown live
+
+| Setting | Recommended bitrate | Measured link, at least |
+|---|:---:|:---:|
+| 720p, 30 fps | 2 to 8 Mb/s | 5 Mb/s |
+| 720p, 60 fps | 8 to 12 Mb/s | 16 Mb/s |
+| 900p, 60 fps | 14 Mb/s | 28 Mb/s |
+| 1080p, 60 fps | 20 to 30 Mb/s | 40 Mb/s |
+
+`Ctrl+Alt+Shift+Q` to leave (or hold Esc), `+M` for the menu mouse, `+S` for the delay readout. Chrome or Edge recommended. Available when the Thor is in Game Mode, not in Desktop Mode.
+
+### Remote control (IPKVM)
+
+<img src="docs/images/en/ipkvm.png" width="300" align="right" alt="Address and code on the Thor">
+
+1. On the Thor: **Quick → IPKVM → Start remote control**. The first time, a small capture module is downloaded (internet needed).
+2. On a PC on the same network, open the address shown. The certificate warning is expected: the Thor made that certificate.
+3. Type the 6-digit code.
+
+<br clear="both">
+
+From the page you control both screens, hear the sound, resize the views, send text and files, and take screenshots or videos. Files sent to the console arrive in `Downloads/OmniThor`. In Desktop Mode, KDE asks on the Thor to share the screen: **pick both screens**.
+
+> **Security.** Off by default. Local network only, encrypted, a new code at each start, one person at a time. It blocks after 5 wrong codes, stops after 20, or after 5 minutes with nobody connected. Whoever gets in controls the whole console, so do not use it on public Wi-Fi and do not forward the port on your router.
+
+## 👆 A real keyboard under your thumbs
+
+<img src="docs/images/en/anim-keyboard.gif" width="430" align="right" alt="Typing on the keyboard">
+
+**QWERTY, AZERTY or QWERTZ, with AltGr, accents and arrows**, in every game and on the desktop.
+
+- **trackpad** like a laptop's: tap, two-finger right click, scroll, drag
+- **split**: keyboard and trackpad together
+- pen mode, PS touchpad with Chiaki, vibration
+
+<br clear="both">
+
+| Trackpad | Split | Shortcuts, volume, brightness |
+|:---:|:---:|:---:|
+| <img src="docs/images/en/trackpad.png" width="270" alt="Trackpad"> | <img src="docs/images/en/split.png" width="270" alt="Trackpad and keyboard"> | <img src="docs/images/en/quick.png" width="270" alt="Quick access"> |
+
+## 🎨 Your colours
+
+<img src="docs/images/en/anim-look.gif" width="430" align="right" alt="Changing the theme live">
+
+**Ten colours, seven themes, square or very round corners.** And the shortcuts you want above the trackpad.
+
+- five languages: English, French, Spanish, German and Italian, following Steam's
+- screen off at boot and after 30 s without a touch, back with a finger (delays can be changed)
+
+<br clear="both">
+
+## 🔋 A battery that lasts
+
+<img src="docs/images/en/charge.png" width="430" align="right" alt="Charge limit">
+
+**Stop charging wherever you like, from 60 to 100 %.** A battery that does not stay full wears more slowly.
+
+1. **Game → Battery → Install the limit**
+2. Charger plugged in, battery between 10 and 90 %: **Run the test (5 min)**
 
 Nothing is limited until the test has passed on your console. Run it again after an Armada update.
 
-<br clear="right">
-
-## Stick lights
-
-In **Settings → Lights**, hand the lights to OmniThor, then set both sticks together or each on its own: effect, colours, brightness, speed and direction.
-
-| Family | Effects |
-|---|---|
-| Colours | steady, zone by zone (4 zones per stick), two colours, gradient |
-| Animated | breathing, crossfade, spinning, rainbow, colour cycle, heartbeat, blinking, sparkles, flame |
-| Following the console | temperature, battery, battery gauge (with your own thresholds) |
-
-Until you hand them to OmniThor, Armada's setting stays.
-
-| Setting an effect | Effect list |
-|:---:|:---:|
-| <img src="docs/images/en/lights.png" width="400" alt="Stick lights"> | <img src="docs/images/en/lights-effects.png" width="400" alt="Effect list"> |
-
-## Settings and appearance
-
-Categories on the left, a list you scroll with a finger on the right.
-
-- **Appearance**: accent colour, menu colour, corners, shortcut buttons.
-- **Language**: English, French, Spanish, German and Italian. It follows Steam's, and the keyboard follows the language; both can also be picked by hand (restart after changing the keyboard).
-- **Screen saving**: off at boot, then after 30 s without a touch (10 s once hidden), and back on touch. The delays can be changed.
-
-| Pointer | Appearance |
-|:---:|:---:|
-| <img src="docs/images/en/settings.png" width="400" alt="Pointer settings"> | <img src="docs/images/en/look.png" width="400" alt="Appearance"> |
-
-## Remote control (IPKVM)
+<br clear="both">
 
 <div align="center">
-<img src="docs/images/en/web.png" width="820" alt="The Thor in a PC's browser (sample pictures)">
+<img src="docs/images/photo-rainbow.jpg" width="47%" alt="OmniThor on an AYN Thor Max, rainbow sticks"> <img src="docs/images/photo-violet.jpg" width="50%" alt="OmniThor on an AYN Thor Max, purple sticks">
+
+<sub>For real, on an AYN Thor Max. Interface pictures are rendered by the program, with sample values.</sub>
 </div>
 
-1. On the bottom screen: **Quick → IPKVM → Start remote control**. The first time, a small capture module is downloaded (internet needed).
-2. On a PC on the same network, open the address shown (`https://…:8443`). The certificate warning is expected: the Thor made that certificate.
-3. Type the 6-digit code shown on the Thor.
-
-From the page you control both screens with mouse and keyboard, hear the sound, resize the views, send text and files, and take screenshots or videos. Files sent to the console arrive in `Downloads/OmniThor`. In Desktop Mode, KDE asks on the Thor to share the screen: **pick both screens**.
-
-**Security.** Off by default. Local network only, encrypted, a new code at each start, one person at a time. It blocks after 5 wrong codes, stops after 20, or after 5 minutes with nobody connected. Whoever gets in controls the whole console, so do not use it on public Wi-Fi and do not forward the port on your router.
+---
 
 ## Install
 
@@ -168,4 +216,4 @@ OmniThor is a project of its own, built from [Ratatoskr](https://github.com/vena
 
 The charge limit is Ven's [Gleipnir](https://github.com/venatrix-ritz/Gleipnir), adapted from MgeeeeK's work, included in `gleipnir/` under GPL-2.0-or-later and modified so the limit is adjustable. Everything else is MIT, see [LICENSE](LICENSE). See also [CREDITS.md](CREDITS.md).
 
-Tried on an AYN Thor Max running Armada OS. The charge limit and the languages other than French have had little or no testing on a real console, and the translations have not been proofread by native speakers. Not affiliated with AYN or Armada.
+Tried on an AYN Thor Max running Armada OS. The charge limit, the languages other than French and the new browser game mode have had little or no testing on a real console, and the translations have not been proofread by native speakers. Not affiliated with AYN or Armada.

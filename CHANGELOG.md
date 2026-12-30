@@ -3,6 +3,7 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Changed:** the repository page is a showcase: logo, banner, photos, an animation for each of the sixteen light effects and for the main screens.
 - **Added:** a game mode in the remote-control page: top screen only, up to 1080p and 120 fps, constant bitrate that adapts to the network, raw mouse on its own unordered channel, side mouse buttons, a delay readout and a connection test. New settings in the **Jouer** menu.
 - **Fixed:** remote-control sound is captured in its own pipeline (`bin/kvm_audio.py`), follows the active output (headphones, external screen), tries another capture method when nothing arrives, and is timestamped by sample count. **Infos de performance** shows where it stops.
 - **Changed:** the project is renamed **OmniThor** (it was Clavithor): Decky plugin, screens, remote-control page, scripts and repository. Internal names and settings are unchanged. Received files now go to `Downloads/OmniThor` (the old folder is renamed).

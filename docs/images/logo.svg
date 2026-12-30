@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+  <title>OmniThor</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#241a38"/><stop offset="1" stop-color="#0c0a14"/></linearGradient>
+    <linearGradient id="a" gradientUnits="userSpaceOnUse" x1="256" y1="96" x2="416" y2="256"><stop offset="0" stop-color="#8b5cff"/><stop offset="1" stop-color="#ff4d9d"/></linearGradient>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="416" y1="256" x2="256" y2="416"><stop offset="0" stop-color="#ff4d9d"/><stop offset="1" stop-color="#ffb23e"/></linearGradient>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="256" y1="416" x2="96" y2="256"><stop offset="0" stop-color="#ffb23e"/><stop offset="1" stop-color="#2fe0c8"/></linearGradient>
+    <linearGradient id="d" gradientUnits="userSpaceOnUse" x1="96" y1="256" x2="256" y2="96"><stop offset="0" stop-color="#2fe0c8"/><stop offset="1" stop-color="#8b5cff"/></linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
+    <g id="ring" fill="none" stroke-width="44">
+      <path d="M256 96A160 160 0 0 1 416 256" stroke="url(#a)"/><path d="M416 256A160 160 0 0 1 256 416" stroke="url(#b)"/>
+      <path d="M256 416A160 160 0 0 1 96 256" stroke="url(#c)"/><path d="M96 256A160 160 0 0 1 256 96" stroke="url(#d)"/>
+    </g>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <use href="#ring" xlink:href="#ring" filter="url(#glow)" opacity=".55"/>
+  <use href="#ring" xlink:href="#ring"/>
+  <path d="M300 44L150 282h84l-26 186L366 222h-90z" fill="#120d1d" stroke="#120d1d" stroke-width="34" stroke-linejoin="round"/>
+  <path d="M300 44L150 282h84l-26 186L366 222h-90z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+</svg>
