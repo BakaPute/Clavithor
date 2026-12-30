@@ -5,6 +5,7 @@ import glob
 import os
 import time
 
+import displays
 import kvm_gamescope as g
 
 
@@ -12,6 +13,7 @@ def main() -> None:
     runtime = os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000")
     print("sockets:", [os.path.basename(p) for p in sorted(glob.glob(runtime + "/gamescope*"))])
     print("choisi:", os.path.basename(g.top_socket(runtime) or "aucun"))
+    print("affichages:", displays.running(), "· écran du haut:", displays.top())
     size = g.SurfaceSize()
     if not size.x:
         print("libX11 absente")
@@ -44,7 +46,7 @@ def main() -> None:
         warp.move(fx, fy)
         time.sleep(0.8)
         print(f"demandé {fx:.2f},{fy:.2f} ({warp.describe()})")
-        for name in (":0", ":1"):
+        for name in displays.running():
             if state := look(name):
                 print(f"   {name} {state}")
 

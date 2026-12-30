@@ -171,7 +171,7 @@ def test_steam_never_counts_as_a_hidden_cursor():
     class Size:
         x = True
 
-        def _open(self, name):
+        def _first(self):
             return 1
 
         def steam_focused(self):

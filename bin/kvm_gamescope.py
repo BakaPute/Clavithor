@@ -12,6 +12,8 @@ import select
 import threading
 import time
 
+import displays
+
 POINTER_ABSOLUTE = 1 << 1
 SEAT_ADDED, DEVICE_ADDED, DEVICE_REMOVED, DEVICE_PAUSED, DEVICE_RESUMED, DISCONNECT = 3, 5, 6, 7, 8, 2
 DEFAULT_SIZE = (1920, 1080)
@@ -65,13 +67,23 @@ class SurfaceSize:
             x.XSetErrorHandler(self._handler)  # une fenêtre disparue ne doit pas arrêter le serveur
         self.x = x
 
+    def _first(self) -> int | None:
+        """Le premier affichage du gamescope du haut, où il écrit ce qui est au premier plan."""
+        return self._open(displays.top()) if self.x else None
+
     def _open(self, name: str) -> int | None:
         if name not in self.displays:
             handle = self.x.XOpenDisplay(name.encode())
             if not handle:
                 return None
             self.displays[name] = handle
+            if hasattr(self.x, "XSetIOErrorExitHandler"):  # cet écran s'arrête : ne pas emporter le programme avec lui
+                gone = self._gone = getattr(self, "_gone", None) or C.CFUNCTYPE(None, C.c_void_p, C.c_void_p)(self._forget)
+                self.x.XSetIOErrorExitHandler(C.c_void_p(handle), gone, None)
         return self.displays[name]
+
+    def _forget(self, handle: int, _data) -> None:
+        self.displays = {name: known for name, known in self.displays.items() if known != handle}
 
     def _focused(self, first: int, name: bytes = b"GAMESCOPE_MOUSE_FOCUS_DISPLAY") -> int:
         atom = self.x.XInternAtom(first, name, 0)
@@ -88,7 +100,7 @@ class SurfaceSize:
 
     def pointer(self) -> tuple | None:
         """(x, y, largeur, hauteur) du pointeur sur l'écran du haut. Ne touche qu'à la fenêtre racine."""
-        first = self.x and self._open(":0")
+        first = self._first()
         if not first:
             return None
         display = self._focused(first)
@@ -106,7 +118,7 @@ class SurfaceSize:
 
     def steam_focused(self) -> bool:
         """L'interface Steam est-elle devant ? Dans un jeu, la souris doit rester une souris."""
-        display = self.x and self._open(":0")
+        display = self._first()
         if not display:
             return False
         atom = self.x.XInternAtom(display, b"GAMESCOPE_FOCUSED_APP", 0)
@@ -143,7 +155,7 @@ class SurfaceSize:
 
     def layout(self) -> dict:
         """Ce que l'on sait des fenêtres : « window » (celle qui a la souris), « screen », et « key », qui change avec elles."""
-        first = self.x and self._open(":0")
+        first = self._first()
         if not first:
             return {"window": DEFAULT_SIZE, "screen": DEFAULT_SIZE, "origin": (0, 0), "steam": False, "key": None}
         display = self._focused(first)
@@ -190,7 +202,7 @@ class CursorWatch:
 
     def hidden(self) -> bool | None:
         """None : impossible à savoir."""
-        first = self.fixes and self.size.x and self.size._open(":0")
+        first = self.fixes and self.size._first()
         if not first:
             return None
         if self.size.steam_focused():

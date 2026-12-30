@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 
+import displays
 import ipc_util
 import keyboard_layout as kl
 
@@ -219,7 +220,7 @@ def paste_from_thor() -> str | None:
     else:  # mode jeu : le presse-papiers est celui du Xwayland de l'écran du haut
         code = ("import gi,sys;gi.require_version('Gtk','3.0');from gi.repository import Gtk,Gdk;"
                 "t=Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text();sys.stdout.write(t or '')")
-        cmd, env = [sys.executable, "-c", code], dict(os.environ, DISPLAY=":0", GDK_BACKEND="x11")
+        cmd, env = [sys.executable, "-c", code], dict(os.environ, DISPLAY=displays.top(), GDK_BACKEND="x11")
     try:
         res = subprocess.run(cmd, env=env, capture_output=True, timeout=4)
     except (OSError, subprocess.TimeoutExpired):

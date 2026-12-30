@@ -67,6 +67,7 @@ import ps_pad
 import haptics
 import atomic_json
 import ipc_util
+import displays
 import session_cursor
 import tray_actions
 import theme
@@ -507,8 +508,8 @@ class ThorApp:
 
             mgr_script = str(SCRIPT_DIR / "touch_master_manager.py")
             env = os.environ.copy()
-            if env.get("DISPLAY") == ":1":
-                env["DISPLAY"] = ":0"
+            if env.get("RATATOSKR_DESKTOP") != "1":
+                env["DISPLAY"] = displays.top()
             subprocess.Popen([sys.executable, mgr_script], env=env)
         except Exception as err:
             self.logger.log(DebugCode.ERR_SOCKET_PROTOCOL, f"launch manager: {err}")

@@ -21,6 +21,7 @@ import subprocess
 import threading
 import time
 
+import displays
 from engine import LONG_PRESS_MAX_DIST_PX, TAP_MAX_DISTANCE_PX, TAP_MAX_TIME_S
 
 KEY_ESC = 1
@@ -46,7 +47,6 @@ EDGE_INSET = 0.06
 NUDGE = 0.004
 ROTATIONS = (0, 90, 180, 270)
 
-STEAM_DISPLAY = ":0"
 FOCUS_ATOM = "GAMESCOPE_FOCUSED_APP"
 CHIAKI_COMMS = ("chiaki",)
 FOCUS_POLL_S = 1.0
@@ -279,10 +279,10 @@ def parse_focused_app(text: str) -> int | None:
         return None
 
 
-def read_focused_app(run=subprocess.run, display: str = STEAM_DISPLAY) -> int | None:
+def read_focused_app(run=subprocess.run, display: str | None = None) -> int | None:
     """The Steam app id gamescope reports as focused on Game Mode's X display, or None."""
     try:
-        res = run(["xprop", "-display", display, "-root", FOCUS_ATOM], capture_output=True, text=True, timeout=1.0)
+        res = run(["xprop", "-display", display or displays.top(), "-root", FOCUS_ATOM], capture_output=True, text=True, timeout=1.0)
     except (OSError, subprocess.SubprocessError):
         return None
     if res.returncode != 0:
