@@ -47,7 +47,7 @@ Il faut posséder [Lossless Scaling](https://store.steampowered.com/app/993090/)
 
 1. Dans Steam : Lossless Scaling → Propriétés → Versions du jeu et bêtas → **lsfg-vk**.
 2. Sur l'écran du bas : **Jeu** → **LSFG** → **Installer le moteur**.
-3. Choisis un jeu → **Activer pour ce jeu**, puis lance-le. Le multiplicateur change ensuite en pleine partie.
+3. Choisis un jeu → **Activer pour ce jeu**, puis lance-le. Le multiplicateur change ensuite en pleine partie ; le modèle (3.1 ou 4) et le mode léger, changés pendant que le jeu tourne, sont pris à son prochain lancement. LSFG 4 n'a pas de mode léger.
 
 Aucune option de lancement à écrire : Armada lance le relais de Clavithor devant chaque jeu. Pendant le jeu, la page dit si le moteur est chargé et montre ce qu'il a écrit dans son journal. Pour les jeux concernés, le HDR et la couche gamescope WSI sont coupés, comme le fait Decky LSFG-VK.
 

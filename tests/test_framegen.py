@@ -66,7 +66,7 @@ def test_profiles_drive_the_config_and_the_game_environment(tmp_path):
     assert engine.set("42", "multiplier", 3) and engine.set("42", "flow_scale", 9) and engine.set("42", "model", "lsfg-4.0")
     assert not engine.set("42", "multiplier", 12) and not engine.set("42", "model", "x") and not engine.set("7", "multiplier", 2)
     assert engine.profile("42") == {"name": 'Jeu "spécial"', "multiplier": 3, "flow_scale": 1.0,
-                                    "performance_mode": True, "model": "lsfg-4.0"}
+                                    "performance_mode": False, "model": "lsfg-4.0", "pending": []}  # 4.0 : pas de mode léger
     config = tomllib.loads(Path(engine.config).read_text())
     assert config["global"]["dll"].endswith("Lossless Scaling/lsfg-vk.dll")
     assert [p["active_in"] for p in config["profile"]] == [["42"], ["43"]] and len({p["name"] for p in config["profile"]}) == 2
@@ -81,6 +81,32 @@ def test_profiles_drive_the_config_and_the_game_environment(tmp_path):
     engine.remove()
     assert not engine.installed() and not os.path.exists(engine.manifest) and os.path.exists(engine.wrapper)
     assert engine.all() == {"42": 3}  # les réglages restent
+
+
+def test_model_and_light_mode_wait_for_the_next_launch_while_the_game_runs(tmp_path):
+    engine = make(tmp_path)
+    engine.install()
+    engine.create("42", "Jeu")
+    game = lambda: tomllib.loads(Path(engine.config).read_text())["profile"][0]
+
+    assert engine.set("42", "model", "lsfg-4.0", running=True)
+    assert game()["model"] == "lsfg-3.1" and game()["performance_mode"] is True  # la partie en cours n'est pas touchée
+    assert engine.profile("42")["model"] == "lsfg-4.0" and engine.profile("42")["pending"] == ["model", "performance_mode"]
+    assert engine.set("42", "multiplier", 4, running=True)  # le multiplicateur, lui, est immédiat
+    assert game()["multiplier"] == 4 and game()["model"] == "lsfg-3.1" and engine.profile("42")["multiplier"] == 4
+
+    environment = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "SteamAppId": "42"}
+    assert subprocess.Popen([engine.wrapper, "true"], env=environment).wait(timeout=10) == 0
+    assert game()["model"] == "lsfg-4.0" and game()["multiplier"] == 4 and not os.path.exists(engine.next_config)
+    assert engine.profile("42")["pending"] == []
+
+    # revenir en arrière avant le lancement : plus rien n'attend
+    assert engine.set("42", "model", "lsfg-3.1", running=True) and os.path.exists(engine.next_config)
+    assert engine.set("42", "model", "lsfg-4.0", running=True) and not os.path.exists(engine.next_config)
+    # jeu fermé sans relance : le prochain changement applique aussi ce qui attendait
+    engine.set("42", "model", "lsfg-3.1", running=True)
+    assert engine.set("42", "multiplier", 2) and game()["model"] == "lsfg-3.1" and not os.path.exists(engine.next_config)
+    assert game()["performance_mode"] is True  # revenu avec 3.1
 
 
 def test_decky_profiles_are_taken_over(tmp_path):

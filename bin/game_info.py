@@ -345,7 +345,13 @@ class GameWatch:
 
     def set_lsfg(self, key: str, value) -> threading.Thread:
         appid = self.selected
-        return self._later(lambda: bool(appid) and self.lsfg.set(appid, key, value), "Réglage LSFG non enregistré")
+        def change() -> bool:
+            if not appid:
+                return False
+            current = self.find()
+            running = current == appid or (current is None and self.lsfg.loaded())
+            return self.lsfg.set(appid, key, value, running)
+        return self._later(change, "Réglage LSFG non enregistré")
 
     def delete_lsfg(self) -> threading.Thread:
         appid = self.selected

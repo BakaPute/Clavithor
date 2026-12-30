@@ -36,7 +36,7 @@ You need [Lossless Scaling](https://store.steampowered.com/app/993090/) on Steam
 
 1. In Steam: Lossless Scaling → Properties → Game Versions & Betas → **lsfg-vk**.
 2. On the bottom screen: **Game** → **LSFG** → **Install the engine**.
-3. Pick a game → **Enable for this game**, then start it. The multiplier can then be changed while playing.
+3. Pick a game → **Enable for this game**, then start it. The multiplier can then be changed while playing; the model (3.1 or 4) and light mode, if changed while the game runs, apply the next time it starts. LSFG 4 has no light mode.
 
 No launch options to type: Armada runs Clavithor's relay before each game. While the game runs, the page says whether the engine is loaded and shows its log. HDR and the gamescope WSI layer are turned off for those games, as Decky LSFG-VK does.
 

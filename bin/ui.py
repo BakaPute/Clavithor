@@ -767,9 +767,10 @@ class ModernApp(core.ThorApp):
         out += self._row("x", M + 22, 670, W - 2 * M - 44, 70, [
             (str(n), "Désactivé" if n == 1 else f"× {n}", *choose("multiplier", n)[1:]) for n in framegen.MULTIPLIERS])
         out.append(Widget("flow", M + 22, 752, 746, 104, "slider", "Qualité du flux", self._set_flow, self._flow_fraction))
-        out.append(Widget("perf", M + 22 + 746 + M, 752, W - 2 * M - 44 - 746 - M, 104, "toggle", "Mode léger",
-                          lambda: self.game.set_lsfg("performance_mode", not (self.game.data["lsfg"] or {}).get("performance_mode")),
-                          lambda: bool((self.game.data["lsfg"] or {}).get("performance_mode"))))
+        if data["lsfg"]["model"] != framegen.NO_LIGHT_MODE:
+            out.append(Widget("perf", M + 22 + 746 + M, 752, W - 2 * M - 44 - 746 - M, 104, "toggle", "Mode léger",
+                              lambda: self.game.set_lsfg("performance_mode", not (self.game.data["lsfg"] or {}).get("performance_mode")),
+                              lambda: bool((self.game.data["lsfg"] or {}).get("performance_mode"))))
         out += self._row("m", M + 22, 876, 420, 62, [
             (model, "LSFG " + model[5:].removesuffix(".0"), *choose("model", model)[1:]) for model in framegen.MODELS])
         out.append(Widget("drop_lsfg", W - M - 312, 879, 290, 56, "danger", "Désactiver ce jeu", self.game.delete_lsfg))
@@ -937,6 +938,8 @@ class ModernApp(core.ThorApp):
 
     def _lsfg_note(self, selected: str) -> tuple[str, tuple]:
         data = self.game.data
+        if (data["lsfg"] or {}).get("pending") and selected == data["appid"]:
+            return "Modèle et mode léger : pris au prochain lancement du jeu.", AMBER
         if selected == data["appid"]:
             if data["loaded"]:
                 return "Moteur chargé dans le jeu : les changements s'appliquent en direct.", GREEN
@@ -981,6 +984,9 @@ class ModernApp(core.ThorApp):
         if data["lsfg"]:
             note, ink = self._lsfg_note(selected)
             text(cr, note, M + 22, 622, 23, ink, "l", False, max_w=width - 44)
+            if data["lsfg"]["model"] == framegen.NO_LIGHT_MODE:
+                text(cr, "LSFG 4 : pas de mode léger", M + 22 + 746 + M + (width - 44 - 746 - M) / 2, 804, 22, SUB,
+                     bold=False, max_w=width - 44 - 746 - M)
             if data["log"]:
                 text(cr, i18n.tf("Journal : {}", data["log"]), M + 22, 652, 18, SUB, "l", False, max_w=width - 44)
         elif selected not in data["profiles"]:

@@ -36,6 +36,9 @@ LOSSLESS_APPID, BRANCH = "993090", "lsfg-vk"
 
 MULTIPLIERS = (1, 2, 3, 4)
 MODELS = ("lsfg-3.1", "lsfg-4.0")
+NO_LIGHT_MODE = "lsfg-4.0"  # ce modèle n'a pas de mode léger
+# Ces réglages obligent le moteur à se reconstruire : en pleine partie, il cesse de générer des images.
+RESTART_KEYS = ("model", "performance_mode")
 FLOW_MIN, FLOW_MAX = 0.25, 1.0
 DEFAULTS = {"multiplier": 2, "flow_scale": 0.8, "performance_mode": True, "model": "lsfg-3.1"}
 
@@ -49,6 +52,8 @@ case "$app" in
   ''|0|*[!0-9]*) ;;
   *)
     if [ -r "$dir/games/$app.env" ]; then
+      # les réglages mis de côté pendant la dernière partie
+      [ -f "$dir/conf.next.toml" ] && mv -f "$dir/conf.next.toml" "$dir/conf.toml"
       . "$dir/games/$app.env"
       : > "$dir/launches/$app" 2>/dev/null
       : > "$LSFGVK_LOG_FILE" 2>/dev/null
@@ -92,9 +97,9 @@ def _download(url: str) -> bytes:
 
 
 def _locked(method):
-    def held(self, *args):
+    def held(self, *args, **kwargs):
         with self._lock:
-            return method(self, *args)
+            return method(self, *args, **kwargs)
     return held
 
 
@@ -109,6 +114,7 @@ class Framegen:
         self.manifest = os.path.join(self.home, ".local/share/vulkan/implicit_layer.d", MANIFEST)
         self.folder = os.path.join(self.home, ".config/thor-input/lsfg")
         self.config = os.path.join(self.folder, "conf.toml")
+        self.next_config = os.path.join(self.folder, "conf.next.toml")  # pris au prochain lancement
         self.wrapper = os.path.join(self.home, WRAPPER)
         self.decky_config = os.path.join(self.home, ".config/lsfg-vk/conf.toml")
         self._lock = threading.RLock()  # un seul à la fois lit puis réécrit les profils
@@ -157,6 +163,7 @@ class Framegen:
 
     def remove(self) -> None:
         """Retire le moteur et désactive les jeux ; les réglages restent pour une réinstallation."""
+        self._keep_next()
         for path in [self.manifest, *glob.glob(os.path.join(glob.escape(self.folder), "games", "*.env"))]:
             try:
                 os.unlink(path)
@@ -230,7 +237,7 @@ class Framegen:
             lines += ["", "[[profile]]", f"name = {json.dumps(name, ensure_ascii=False)}", f'active_in = [ "{appid}" ]',
                       'pacing_mode = "vsync"', f'model = "{profile["model"]}"',
                       f"multiplier = {profile['multiplier']}", f"flow_scale = {profile['flow_scale']}",
-                      f"performance_mode = {str(profile['performance_mode']).lower()}",
+                      f"performance_mode = {str(profile['performance_mode'] and profile['model'] != NO_LIGHT_MODE).lower()}",
                       "override_present_mode = true", "preserve_swapchain_image_count = false"]
         return "\n".join(lines) + "\n"
 
@@ -241,7 +248,8 @@ class Framegen:
                   "ENABLE_GAMESCOPE_WSI": "0", "DXVK_HDR": "0"}  # les mêmes précautions que Decky LSFG-VK
         return "".join(f"export {key}={shlex.quote(value)}\n" for key, value in values.items())
 
-    def _save(self, profiles: dict) -> bool:
+    def _write_config(self, path: str, profiles: dict) -> bool:
+        """Écrit une configuration que le moteur accepte, ou rien."""
         content = self.render(profiles)
         os.makedirs(self.folder, exist_ok=True)
         fd, temp = tempfile.mkstemp(prefix=".conf.", suffix=".toml", dir=self.folder)
@@ -254,10 +262,37 @@ class Framegen:
                         return False
                 except (OSError, subprocess.SubprocessError):
                     return False
-            os.replace(temp, self.config)
+            os.replace(temp, path)
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
+        return True
+
+    def _future(self) -> dict | None:
+        """Les profils du prochain lancement, s'ils diffèrent de ceux en cours."""
+        return self._profiles(self.next_config) if os.path.isfile(self.next_config) else None
+
+    def _keep_next(self) -> None:
+        """Avant de tout retirer : ce qui attendait le prochain lancement devient le réglage."""
+        try:
+            os.replace(self.next_config, self.config)
+        except FileNotFoundError:
+            pass
+
+    def _save_both(self, current: dict, future: dict) -> bool:
+        if not self._save(current):
+            return False
+        if self.render(future) == self.render(current):
+            try:
+                os.unlink(self.next_config)
+            except FileNotFoundError:
+                pass
+            return True
+        return self._write_config(self.next_config, future)
+
+    def _save(self, profiles: dict) -> bool:
+        if not self._write_config(self.config, profiles):
+            return False
         folder = os.path.join(self.folder, "games")
         for appid in profiles:
             path, wanted = os.path.join(folder, f"{appid}.env"), self._game_env(appid)
@@ -273,37 +308,66 @@ class Framegen:
         return {appid: p["multiplier"] for appid, p in self._profiles().items()}
 
     def profile(self, appid: str) -> dict | None:
-        return self._profiles().get(str(appid))
+        """Les réglages choisis ; « pending » nomme ceux qui attendent le prochain lancement."""
+        profile = self._profiles().get(str(appid))
+        later = (self._future() or {}).get(str(appid))
+        if profile is None or later is None:
+            return None if profile is None else dict(profile, pending=[])
+        return dict(later, pending=[key for key in RESTART_KEYS if later[key] != profile[key]])
 
     @_locked
     def create(self, appid: str, name: str) -> bool:
         if not self.installed() or not str(appid).isdigit():
             return False
-        profiles = self._profiles()
-        profiles.setdefault(str(appid), dict(DEFAULTS, name=name))
-        return self._save(profiles)
+        profiles, future = self._profiles(), self._future()
+        profile = profiles.setdefault(str(appid), dict(DEFAULTS, name=name))
+        if future is None:
+            return self._save(profiles)
+        future.setdefault(str(appid), profile)
+        return self._save_both(profiles, future)
 
     @_locked
-    def set(self, appid: str, key: str, value) -> bool:
+    def set(self, appid: str, key: str, value, running: bool = False) -> bool:
+        """running : le jeu tourne, et les réglages de RESTART_KEYS attendent son prochain lancement."""
+        appid = str(appid)
         profiles = self._profiles()
-        profile = profiles.get(str(appid))
+        future = self._future() or {k: dict(v) for k, v in profiles.items()}
+        profile = future.get(appid)
         allowed = {"multiplier": value in MULTIPLIERS, "model": value in MODELS, "performance_mode": True,
                    "flow_scale": isinstance(value, (int, float))}
-        if profile is None or not allowed.get(key):
+        if profile is None or appid not in profiles or not allowed.get(key):
             return False
-        profiles[str(appid)] = self._clean(profile["name"], dict(profile, **{key: value}))
-        return self._save(profiles)
+        changes = {key: value}
+        if key == "model" and profile["model"] == NO_LIGHT_MODE != value:
+            changes["performance_mode"] = DEFAULTS["performance_mode"]  # retour à 3.1 : le mode léger revient
+        future[appid] = self._clean(profile["name"], dict(profile, **changes))
+        if future[appid]["model"] == NO_LIGHT_MODE:
+            future[appid]["performance_mode"] = False
+        if not (running and key in RESTART_KEYS):
+            profiles[appid] = self._clean(profile["name"], dict(profiles[appid], **changes))
+        if not running:  # rien à ménager : tout ce qui attendait est appliqué
+            profiles = future
+        return self._save_both(profiles, future)
 
     @_locked
     def delete(self, appid: str) -> bool:
-        profiles = self._profiles()
-        return profiles.pop(str(appid), None) is not None and self._save(profiles)
+        profiles, future = self._profiles(), self._future()
+        if profiles.pop(str(appid), None) is None:
+            return False
+        if future is None:
+            return self._save(profiles)
+        future.pop(str(appid), None)
+        return self._save_both(profiles, future)
 
     @_locked
     def refresh_dll(self) -> None:
         """Lossless Scaling a pu être installé, déplacé ou changé de version depuis."""
-        if self.installed() and self.render(self._profiles()) != _read(self.config):
-            self._save(self._profiles())
+        if not self.installed():
+            return
+        profiles, future = self._profiles(), self._future()
+        if (self.render(profiles) != _read(self.config)
+                or future is not None and self.render(future) != _read(self.next_config)):
+            self._save_both(profiles, profiles if future is None else future)
 
     # -- diagnostic -----------------------------------------------------------------------------------------
     def launched(self, appid: str) -> bool:
