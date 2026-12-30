@@ -3,6 +3,7 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Fixed:** the Thor's own arrow was not where the PC's pointer is. The window size used for placing it now comes from gamescope's focused window, is measured once in the Steam interface, and black bars are taken into account.
 - **Fixed:** the remote picture froze after the first still moment, in game mode and in normal mode. `pipewiresrc` dates repeated pictures with the clock's absolute time; the pipeline now counts time from the same origin. The previous capture is also fully stopped before a new one starts, and the page reconnects by itself if the picture stops.
 - **Fixed:** game mode shortcuts follow the letters printed on the keyboard (Q and M on AZERTY), and the pointer is an arrow everywhere on the page.
 - **Fixed:** the IPKVM no longer started after the Armada update that ships its own PipeWire build (`1.6.12-1.fc45.armada`): the capture module is now looked up under the Fedora version it was rebuilt from, then the latest one, then one already downloaded.

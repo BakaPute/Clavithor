@@ -33,6 +33,13 @@ def surface_size(window: tuple, screen: tuple) -> tuple:
     return window if window[0] >= screen[0] * 0.6 and window[1] >= screen[1] * 0.6 else screen
 
 
+def place(x: float, y: float, window: tuple, screen: tuple) -> tuple[float, float]:
+    """Un point de l'écran (0..1) en pixels de la fenêtre, que gamescope agrandit au centre sans la déformer."""
+    scale = min(screen[0] / window[0], screen[1] / window[1])
+    return ((x * screen[0] - (screen[0] - window[0] * scale) / 2) / scale,
+            (y * screen[1] - (screen[1] - window[1] * scale) / 2) / scale)
+
+
 STEAM_APP = 769
 
 
@@ -66,8 +73,8 @@ class SurfaceSize:
             self.displays[name] = handle
         return self.displays[name]
 
-    def _focused(self, first: int) -> int:
-        atom = self.x.XInternAtom(first, b"GAMESCOPE_MOUSE_FOCUS_DISPLAY", 0)
+    def _focused(self, first: int, name: bytes = b"GAMESCOPE_MOUSE_FOCUS_DISPLAY") -> int:
+        atom = self.x.XInternAtom(first, name, 0)
         kind, fmt, count, after, data = C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong(), C.c_void_p()
         self.x.XGetWindowProperty(first, self.x.XDefaultRootWindow(first), atom, 0, 16, 0, 0, C.byref(kind),
                                   C.byref(fmt), C.byref(count), C.byref(after), C.byref(data))
@@ -113,24 +120,52 @@ class SurfaceSize:
         self.x.XFree(data)
         return app in (0, STEAM_APP)
 
-    def get(self) -> tuple[int, int]:
+    def _number(self, display: int, name: bytes) -> int:
+        """Une propriété numérique de gamescope sur la fenêtre racine, 0 si elle manque."""
+        atom = self.x.XInternAtom(display, name, 0)
+        kind, fmt, count, after, data = C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong(), C.c_void_p()
+        self.x.XGetWindowProperty(display, self.x.XDefaultRootWindow(display), atom, 0, 1, 0, 0, C.byref(kind),
+                                  C.byref(fmt), C.byref(count), C.byref(after), C.byref(data))
+        if not data.value:
+            return 0
+        value = C.cast(data, C.POINTER(C.c_ulong))[0] if count.value else 0
+        self.x.XFree(data)
+        return value
+
+    def _box(self, display: int, window: int) -> tuple[int, int, int, int] | None:
+        """(x, y, largeur, hauteur), ou None si la fenêtre n'existe plus."""
+        root = C.c_ulong()
+        x, y, w, h, border, depth = C.c_int(), C.c_int(), C.c_uint(), C.c_uint(), C.c_uint(), C.c_uint()
+        if not window or not self.x.XGetGeometry(display, window, C.byref(root), C.byref(x), C.byref(y), C.byref(w),
+                                                 C.byref(h), C.byref(border), C.byref(depth)) or not w.value or not h.value:
+            return None
+        return x.value, y.value, w.value, h.value
+
+    def layout(self) -> dict:
+        """Ce que l'on sait des fenêtres : « window » (celle qui a la souris), « screen », et « key », qui change avec elles."""
         first = self.x and self._open(":0")
         if not first:
-            return DEFAULT_SIZE
+            return {"window": DEFAULT_SIZE, "screen": DEFAULT_SIZE, "origin": (0, 0), "steam": False, "key": None}
         display = self._focused(first)
-        root, child = C.c_ulong(), C.c_ulong()
+        root = self.x.XDefaultRootWindow(display)
+        screen = (self._box(display, root) or (0, 0, *DEFAULT_SIZE))[2:]
+        other, child = C.c_ulong(), C.c_ulong()
         rx, ry, wx, wy, mask = C.c_int(), C.c_int(), C.c_int(), C.c_int(), C.c_uint()
-        self.x.XQueryPointer(display, self.x.XDefaultRootWindow(display), C.byref(root), C.byref(child),
-                             C.byref(rx), C.byref(ry), C.byref(wx), C.byref(wy), C.byref(mask))
-        window = child.value or self.x.XDefaultRootWindow(display)
-        x, y, w, h, border, depth = C.c_int(), C.c_int(), C.c_uint(), C.c_uint(), C.c_uint(), C.c_uint()
-        ok = self.x.XGetGeometry(display, window, C.byref(root), C.byref(x), C.byref(y), C.byref(w), C.byref(h),
-                                 C.byref(border), C.byref(depth))
-        screen_w, screen_h = C.c_uint(), C.c_uint()
-        self.x.XGetGeometry(display, self.x.XDefaultRootWindow(display), C.byref(root), C.byref(x), C.byref(y),
-                            C.byref(screen_w), C.byref(screen_h), C.byref(border), C.byref(depth))
-        screen = (screen_w.value, screen_h.value) if screen_w.value else DEFAULT_SIZE
-        return surface_size((w.value, h.value) if ok else (0, 0), screen)
+        self.x.XQueryPointer(display, root, C.byref(other), C.byref(child), C.byref(rx), C.byref(ry), C.byref(wx),
+                             C.byref(wy), C.byref(mask))
+        under = self._box(display, child.value)
+        front_id = self._number(first, b"GAMESCOPE_FOCUSED_WINDOW")
+        front = self._box(self._focused(first, b"GAMESCOPE_FOCUS_DISPLAY"), front_id)
+        app = self._number(first, b"GAMESCOPE_FOCUSED_APP")
+        menu = app != self._number(first, b"GAMESCOPE_FOCUSED_APP_GFX")  # le menu Steam par-dessus un jeu a la souris
+        if front and not menu:
+            chosen = front
+        elif under and surface_size(under[2:], screen) == under[2:]:
+            chosen = under
+        else:
+            chosen = (0, 0, *screen)
+        return {"window": chosen[2:], "screen": screen, "origin": chosen[:2], "steam": app in (0, STEAM_APP),
+                "key": (display, front_id, app, chosen, screen)}
 
 
 class _CursorImage(C.Structure):
@@ -177,7 +212,7 @@ class CursorWatch:
 class Warp:
     """Client libei minimal : un seul geste, « curseur en (x, y) »."""
 
-    def __init__(self, path: str | None = None, size=None) -> None:
+    def __init__(self, path: str | None = None, surface=None) -> None:
         path = path or top_socket(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"))
         if not path:
             raise RuntimeError("Entrée de gamescope introuvable")
@@ -196,8 +231,8 @@ class Warp:
             fn.restype, fn.argtypes = res, args
         self.lib, self.device, self.lock = lib, None, threading.Lock()
         self.path = path
-        self.size = size or SurfaceSize().get
-        self._size, self._size_at = DEFAULT_SIZE, 0.0
+        self.surface = surface or SurfaceSize()
+        self._layout, self._seen_at, self._measured = None, 0.0, None
         self.ei = lib.ei_new_sender(None)
         lib.ei_configure_name(self.ei, b"OmniThor")
         if lib.ei_setup_backend_socket(self.ei, path.encode()) != 0:
@@ -226,7 +261,40 @@ class Warp:
             lib.ei_event_unref(event)
 
     def describe(self) -> str:
-        return f"{os.path.basename(self.path)} {self._size[0]}x{self._size[1]}"
+        now = self._layout or {"window": DEFAULT_SIZE, "screen": DEFAULT_SIZE}
+        size = lambda pair: "{}x{}".format(*pair)
+        return (f"{os.path.basename(self.path)} fenêtre {size(now['window'])}, écran {size(now['screen'])}"
+                + (f", mesurée {size(self._measured)}" if self._measured else ""))
+
+    def _send(self, x: float, y: float) -> None:
+        self.lib.ei_device_pointer_motion_absolute(self.device, x, y)
+        self.lib.ei_device_frame(self.device, self.lib.ei_now(self.ei))
+        self.lib.ei_dispatch(self.ei)
+
+    def _settled(self, before, limit: float = 0.12) -> tuple | None:
+        """La position lue une fois qu'elle a changé et ne bouge plus."""
+        end, last = time.monotonic() + limit, None
+        while time.monotonic() < end:
+            time.sleep(0.008)
+            spot = self.surface.pointer()
+            spot = spot and spot[:2]
+            if spot and spot != before and spot == last:
+                return spot
+            last = spot
+        return None
+
+    def _measure(self, layout: dict) -> tuple | None:
+        """La taille de la fenêtre telle que gamescope la voit : envoyée très loin, la flèche s'arrête sur son bord.
+        Seulement dans l'interface Steam, où cet aller-retour ne dérange rien."""
+        ox, oy = layout["origin"]
+        self._send(8, 8)
+        start = self._settled(None)
+        self._send(100_000, 100_000)
+        corner = self._settled(start)
+        if not start or not corner or abs(start[0] - ox - 8) > 2 or abs(start[1] - oy - 8) > 2:
+            return None  # le pointeur lu n'est pas celui que l'on déplace
+        size = (corner[0] - ox + 1, corner[1] - oy + 1)
+        return size if size[0] >= 320 and size[1] >= 180 else None
 
     def move(self, x: float, y: float) -> bool:
         """x et y en fractions de l'écran du haut."""
@@ -235,10 +303,10 @@ class Warp:
             if not self.device:
                 return False
             now = time.monotonic()
-            if now - self._size_at > 0.5:
-                self._size, self._size_at = self.size(), now
-            width, height = self._size
-            self.lib.ei_device_pointer_motion_absolute(self.device, x * (width - 1), y * (height - 1))
-            self.lib.ei_device_frame(self.device, self.lib.ei_now(self.ei))
-            self.lib.ei_dispatch(self.ei)
+            if self._layout is None or now - self._seen_at > 0.5:
+                layout, known = self.surface.layout(), self._layout
+                self._layout, self._seen_at = layout, now
+                if known is None or layout["key"] != known["key"]:
+                    self._measured = self._measure(layout) if layout["steam"] and layout["key"] else None
+            self._send(*place(x, y, self._measured or self._layout["window"], self._layout["screen"]))
             return True

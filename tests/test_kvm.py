@@ -201,3 +201,66 @@ def test_the_object_list_can_come_in_several_parts():
                                   "params": {"EnumFormat": [{"size": {"width": width}}]}}}
     dump = json.dumps([node(83, 1920), node(85, 1240), node(90, 640)]) + "\n" + json.dumps([{"id": 90, "info": None}])
     assert kvm_media.gamescope_sources(dump) == {"top": {"path": "83"}, "bottom": {"path": "85"}}
+
+
+def test_a_point_of_the_screen_in_window_pixels():
+    from kvm_gamescope import place
+    assert place(0.5, 0.25, (1280, 720), (1920, 1080)) == (640, 180)
+    assert place(0.5, 0.5, (1280, 800), (1920, 1080)) == pytest.approx((640, 400))
+    x, y = place(0.05, 0.0, (1280, 800), (1920, 1080))   # 16:10 sur 16:9 : bandes noires à gauche et à droite
+    assert x == pytest.approx(0) and y == 0
+
+
+class FakeGamescope:
+    """Le comportement de gamescope : la position est en pixels de la fenêtre, bloquée à ses bords."""
+
+    def __init__(self, window, guessed, steam=True, answers=True):
+        self.window, self.guessed, self.steam, self.answers = window, guessed, steam, answers
+        self.at, self.sent, self.key = (0, 0), 0, 1
+
+    def layout(self):
+        return {"window": self.guessed, "screen": (1920, 1080), "origin": (0, 0), "steam": self.steam, "key": self.key}
+
+    def pointer(self):
+        return (*self.at, 1920, 1080) if self.answers else (5, 5, 1920, 1080)
+
+    def send(self, x, y):
+        self.sent += 1
+        self.at = tuple(int(min(size - 1, max(0, v))) for v, size in zip((x, y), self.window))
+
+
+def warp_to(fake):
+    import threading
+
+    import kvm_gamescope
+    warp = kvm_gamescope.Warp.__new__(kvm_gamescope.Warp)
+    warp.surface, warp.lock, warp.device, warp.path = fake, threading.Lock(), object(), "gamescope-0-ei"
+    warp._layout, warp._seen_at, warp._measured = None, 0.0, None
+    warp._pump, warp._send = lambda: None, fake.send
+    return warp
+
+
+def test_the_arrow_lands_right_even_when_the_window_size_is_guessed_wrong():
+    fake = FakeGamescope(window=(1280, 720), guessed=(1920, 1080))
+    warp = warp_to(fake)
+    warp.move(0.5, 0.5)
+    assert fake.at == (640, 360) and "mesurée 1280x720" in warp.describe()
+    sent = fake.sent
+    warp.move(0.25, 0.5)
+    assert fake.at == (320, 360) and fake.sent == sent + 1   # mesurée une seule fois
+    fake.window, fake.key, warp._seen_at = (1920, 1080), 2, 0.0   # une autre fenêtre passe devant
+    warp.move(0.5, 0.5)
+    assert fake.at == (960, 540)
+
+
+def test_a_game_is_never_disturbed_by_the_measure():
+    fake = FakeGamescope(window=(1280, 720), guessed=(1280, 720), steam=False)
+    warp_to(fake).move(0.5, 0.5)
+    assert fake.at == (640, 360) and fake.sent == 1
+
+
+def test_an_unreadable_pointer_keeps_the_guess():
+    fake = FakeGamescope(window=(1920, 1080), guessed=(1920, 1080), answers=False)
+    warp = warp_to(fake)
+    warp.move(0.5, 0.5)
+    assert fake.at == (960, 540) and warp._measured is None

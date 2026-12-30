@@ -34,7 +34,7 @@ def main() -> None:
 
         return f"écran {geometry(top)} · curseur {a.value},{b.value} · fenêtre {geometry(child.value) if child.value else 'aucune'}"
 
-    print("taille retenue:", size.get())
+    print("fenêtres:", size.layout())
     try:
         warp = g.Warp()
     except Exception as err:
@@ -43,7 +43,7 @@ def main() -> None:
     for fx, fy in ((0.25, 0.25), (0.75, 0.75), (1.0, 1.0)):
         warp.move(fx, fy)
         time.sleep(0.8)
-        print(f"demandé {fx:.2f},{fy:.2f} (taille {warp._size[0]}x{warp._size[1]})")
+        print(f"demandé {fx:.2f},{fy:.2f} ({warp.describe()})")
         for name in (":0", ":1"):
             if state := look(name):
                 print(f"   {name} {state}")
