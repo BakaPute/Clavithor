@@ -69,8 +69,9 @@ main{flex:1;display:flex;min-height:0;min-width:0}
 #play input[type=range]{flex:1;min-width:0;padding:0;accent-color:var(--acc)}#play .primary{justify-content:center;background:var(--acc);padding:10px}
 #play .primary:hover{background:#63d8ee}#play p{margin:0;padding:4px 12px;color:var(--sub);font-size:12.5px}
 #speedResult b{display:block;color:var(--txt);font-size:14px;margin-bottom:2px}
-#app.playing header,#app.playing #panel,#app.playing #stats{display:none}#app.playing #screens{padding:0;background:#000}
-#app.playing #top{cursor:none}
+#app.playing #top{cursor:default}#app.playing [data-view=bottom]{display:none}
+#app.playing:fullscreen header,#app.playing:fullscreen #panel,#app.playing:fullscreen #stats{display:none}
+#app.playing:fullscreen #screens.single{padding:0;background:#000}
 #hud{position:absolute;left:10px;top:10px;padding:5px 11px;border-radius:8px;background:#000b;color:#dfe6f3;font:12px ui-monospace,Consolas,monospace;pointer-events:none;z-index:5}
 
 #panel{width:300px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--bar);border-left:1px solid var(--line);overflow:auto}
@@ -114,11 +115,13 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
           <label class="row">Débit<input type="range" id="gRate" min="2" max="60" step="1"><span id="gRateText"></span></label>
           <label class="row" title="Baisse le débit quand le réseau sature, puis le remonte">Débit automatique<input type="checkbox" id="gAuto"></label>
           <label class="row" title="La puce graphique de la Thor prépare l'image. À couper si les couleurs sont fausses">Capture rapide<input type="checkbox" id="gFast"></label>
+          <label class="row" title="Automatique : le curseur se voit, et la visée s'active quand le jeu cache le sien">Souris<select id="gMouse"><option value="auto">Automatique</option><option value="cursor">Curseur visible</option><option value="aim">Visée</option></select></label>
+          <label class="row">Plein écran au lancement<input type="checkbox" id="gFull"></label>
           <label class="row">Afficher le retard<input type="checkbox" id="gHud"></label>
           <button id="speed">Tester le débit<kbd>4 s</kbd></button>
           <p id="speedResult" hidden><b></b><span></span></p>
           <button id="launch" class="primary">Lancer le mode jeu</button>
-          <p>Sortir : Ctrl+Alt+Maj+Q, ou maintiens Échap. Souris des menus : Ctrl+Alt+Maj+M.</p>
+          <p>Quitter : Ctrl+Alt+Maj+Q. Curseur ou visée : Ctrl+Alt+Maj+M.</p>
         </div>
       </div>
       <button id="capture" title="Capturer la souris (maintenir Échap pour la libérer)"><svg class="i"><use href="#i-mouse"/></svg><span class="label">Souris</span></button>
@@ -214,7 +217,8 @@ ArrowRight:106,End:107,ArrowDown:108,PageDown:109,Insert:110,Delete:111,Pause:11
 let pc = null, channel = null, desktop = false, direct = false, canFinger = false, held = new Set(), retry = null;
 const send = m => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(m)); };
 /* mode jeu : la souris a son propre canal, où un message perdu ne retarde pas les suivants */
-let playing = false, aim = true, fast = null, tuned = null;
+let playing = false, gameView = "top", hides = null, fast = null, tuned = null;
+const aiming = () => playing && ($("gMouse").value === "aim" || ($("gMouse").value === "auto" && hides === true));
 const sendMouse = m => { if (fast && fast.readyState === "open") fast.send(JSON.stringify(m)); else send(m); };
 const pings = new Map();
 let pingId = 0;
@@ -225,6 +229,7 @@ const ping = () => new Promise(done => {
 });
 function onChannelText(e) {
   let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (m.t === "cursor") { hides = m.hidden; return followAim(); }
   const p = m.t === "ping" && pings.get(m.i);
   if (p) { pings.delete(m.i); p.done(performance.now() - p.at); }
 }
@@ -235,7 +240,7 @@ async function connect() {
   if (pc) pc.close();
   status("Connexion…");
   const peer = pc = new RTCPeerConnection();
-  const offer = await api("/api/offer", {codec: $("codec").value, view: playing ? "top" : view, game: playing ? gameSettings() : null});
+  const offer = await api("/api/offer", {codec: $("codec").value, view: playing ? gameView : view, game: playing ? gameSettings() : null});
   if (peer !== pc) return;
   tuned = offer.game || null;
   fast = null;
@@ -330,7 +335,10 @@ function onKey(e, down) {
     if (!down || e.repeat) return;
     releaseAll();
     if (e.code === "KeyQ") stopGame();
-    if (e.code === "KeyM") { aim = !aim; drawCursor(); toast(aim ? "Souris de visée" : "Souris des menus : le curseur est dessiné ici"); }
+    if (e.code === "KeyM") {  /* l'autre souris ; « automatique » si c'est ce qu'il donnerait */
+      const want = !aiming();
+      $("gMouse").value = (hides === true) === want ? "auto" : want ? "aim" : "cursor"; saveGame(); followAim();
+    }
     if (e.code === "KeyS") { $("gHud").checked = !$("gHud").checked; saveGame(); }
     return;
   }
@@ -363,7 +371,7 @@ function inside(video, e) {
    « Souris de jeu » : mouvements relatifs, pour viser dans un jeu. */
 const top_ = $("top");
 const locked = () => document.pointerLockElement === top_;
-const relative = () => !direct || (locked() && (playing ? aim : $("relative").checked));
+const relative = () => !direct || (locked() && (playing ? aiming() : $("relative").checked));
 const spot = {x: 0.5, y: 0.5};
 const clamp = v => Math.min(1, Math.max(0, v));
 function box(video) {  /* le rectangle réellement occupé par l'image */
@@ -422,7 +430,7 @@ top_.addEventListener("pointermove", e => {
 for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventListener(type, e => {
   e.preventDefault();
   document.activeElement.blur();
-  if (playing && d && !locked()) return grabMouse();
+  if (aiming() && d && !locked()) return grabMouse();
   if (playing) flushMove();  /* le clic part après le mouvement qui le précède */
   if (d && !locked()) { top_.setPointerCapture(e.pointerId); Object.assign(spot, inside(top_, e)); }
   const abs = !relative();
@@ -543,8 +551,8 @@ const mark = (group, key, value) => $(group).querySelectorAll("button").forEach(
 });
 function applyView(videos) {
   shown = videos || shown;
-  mark("view", "view", view);
-  const only = playing ? "top" : view;
+  const only = playing ? gameView : view;
+  mark("view", "view", only);
   for (const name of ["top", "bottom"]) $(name).hidden = !shown.includes(name) || (only !== "both" && only !== name);
   $("split").hidden = $("top").hidden || $("bottom").hidden;
   $("screens").classList.toggle("single", $("split").hidden);
@@ -560,8 +568,9 @@ function setSide(on) {
   memory.set("side", on ? "1" : "0"); drawCursor();
 }
 $("view").querySelectorAll("button").forEach(b => b.onclick = () => {
-  if (view === b.dataset.view) return;
-  view = b.dataset.view; memory.set("view", view); applyView(); connect().catch(fail);
+  if ((playing ? gameView : view) === b.dataset.view) return;
+  if (playing) gameView = b.dataset.view; else { view = b.dataset.view; memory.set("view", view); }
+  applyView(["top", "bottom"]); connect().catch(fail);
 });
 $("layout").querySelectorAll("button").forEach(b => b.onclick = () => setSide(b.dataset.side === "1"));
 applyView();
@@ -630,12 +639,16 @@ $("again").onclick = () => { closeMenus(); connect().catch(fail); };
 $("codec").onchange = () => { $("codec").blur(); connect().catch(fail); };
 
 /* Mode jeu */
-const GAME = {gHeight: "720", gFps: "60", gRate: "12", gAuto: true, gFast: true, gHud: true};
+const GAME = {gHeight: "720", gFps: "60", gRate: "12", gAuto: true, gFast: true, gHud: true, gMouse: "auto", gFull: false};
 const isBox = id => $(id).type === "checkbox";
 for (const id in GAME) {
   const kept = memory.get(id);
   if (isBox(id)) $(id).checked = kept === null ? GAME[id] : kept === "1"; else $(id).value = kept || GAME[id];
-  $(id).onchange = () => { saveGame(); $(id).blur(); };
+  $(id).onchange = () => {
+    saveGame(); $(id).blur();
+    if (id === "gMouse") followAim();
+    if (playing && ["gHeight", "gFps", "gFast"].includes(id)) connect().catch(fail);  /* pris tout de suite */
+  };
 }
 function saveGame() {
   for (const id in GAME) memory.set(id, isBox(id) ? ($(id).checked ? "1" : "0") : $(id).value);
@@ -649,28 +662,40 @@ async function grabMouse() {
   try { await top_.requestPointerLock({unadjustedMovement: true}); }  /* sans l'accélération de Windows ou macOS */
   catch { try { await top_.requestPointerLock(); } catch {} }
 }
-$("launch").onclick = async () => {
+/* Le curseur du PC reste visible ; la souris n'est capturée que pour viser */
+let grabbed = false;
+async function followAim() {
+  if (aiming() && !locked()) {
+    await grabMouse();
+    grabbed = true;
+    toast(locked() ? "Visée · Ctrl+Alt+Maj+M pour revoir le curseur" : "Clique dans l'image pour viser");
+  } else if (!aiming() && locked() && grabbed) { grabbed = false; document.exitPointerLock(); }
+  drawCursor();
+}
+function showPlaying() {
+  $("app").classList.toggle("playing", playing);
+  document.querySelector("[data-menu=play]").classList.toggle("on", playing);
+  $("launch").textContent = playing ? "Quitter le mode jeu" : "Lancer le mode jeu";
+  $("launch").classList.toggle("primary", !playing); $("launch").classList.toggle("danger", playing);
+  saveGame(); applyView(["top", "bottom"]);
+}
+$("launch").onclick = () => {
   closeMenus(); releaseAll();
-  playing = true; aim = true;
-  $("app").classList.add("playing"); saveGame(); setSound(true); applyView();
-  connect().catch(fail);  /* sans attendre le plein écran ni la souris : le navigateur peut les refuser */
-  toast("Mode jeu · Ctrl+Alt+Maj+Q pour sortir");
-  try {
-    await $("app").requestFullscreen();
-    if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
-  } catch {}
-  grabMouse();  /* refusée : un clic dans l'image la capture */
+  if (playing) return stopGame();
+  playing = true; hides = null;
+  showPlaying(); setSound(true);
+  connect().catch(fail);  /* sans attendre le plein écran : le navigateur peut le refuser */
+  if ($("gFull").checked && !document.fullscreenElement) $("full").onclick().catch(() => {});
+  followAim();
 };
 function stopGame() {
   if (!playing) return;
-  playing = false; releaseAll();
-  $("app").classList.remove("playing"); saveGame();
+  playing = grabbed = false; releaseAll(); showPlaying();
   if (document.pointerLockElement) document.exitPointerLock();
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  applyView(["top", "bottom"]);
+  if (document.fullscreenElement && $("gFull").checked) document.exitFullscreen().catch(() => {});
   connect().catch(fail);
 }
-document.addEventListener("fullscreenchange", () => { if (playing && !document.fullscreenElement) stopGame(); });
+document.addEventListener("fullscreenchange", drawCursor);
 
 /* Chaque seconde : le retard affiché, et le débit ajusté à ce que le réseau supporte */
 let thorDelay = null, before = null, rateNow = 0, calm = 0, bestTrip = Infinity;

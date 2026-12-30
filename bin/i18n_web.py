@@ -5,6 +5,15 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
+    "Quitter : Ctrl+Alt+Maj+Q. Curseur ou visée : Ctrl+Alt+Maj+M.": ("Leave: Ctrl+Alt+Shift+Q. Cursor or aiming: Ctrl+Alt+Shift+M.", "Salir: Ctrl+Alt+Mayús+Q. Cursor o puntería: Ctrl+Alt+Mayús+M.", "Beenden: Strg+Alt+Umschalt+Q. Zeiger oder Zielen: Strg+Alt+Umschalt+M.", "Esci: Ctrl+Alt+Maiusc+Q. Cursore o mira: Ctrl+Alt+Maiusc+M."),
+    "Quitter le mode jeu": ("Leave game mode", "Salir del modo juego", "Spielmodus beenden", "Esci dalla modalità gioco"),
+    "Automatique": ("Automatic", "Automático", "Automatisch", "Automatico"),
+    "Curseur visible": ("Visible cursor", "Cursor visible", "Sichtbarer Zeiger", "Cursore visibile"),
+    "Visée": ("Aiming", "Puntería", "Zielen", "Mira"),
+    "Automatique : le curseur se voit, et la visée s'active quand le jeu cache le sien": ("Automatic: the cursor is visible, and aiming turns on when the game hides its own", "Automático: el cursor se ve, y la puntería se activa cuando el juego oculta el suyo", "Automatisch: der Zeiger ist sichtbar, Zielen beginnt, wenn das Spiel seinen ausblendet", "Automatico: il cursore è visibile, e la mira si attiva quando il gioco nasconde il suo"),
+    "Plein écran au lancement": ("Fullscreen at start", "Pantalla completa al iniciar", "Beim Start Vollbild", "Schermo intero all'avvio"),
+    "Visée · Ctrl+Alt+Maj+M pour revoir le curseur": ("Aiming · Ctrl+Alt+Shift+M to see the cursor again", "Puntería · Ctrl+Alt+Mayús+M para volver a ver el cursor", "Zielen · Strg+Alt+Umschalt+M zeigt den Zeiger wieder", "Mira · Ctrl+Alt+Maiusc+M per rivedere il cursore"),
+    "Clique dans l'image pour viser": ("Click the picture to aim", "Haz clic en la imagen para apuntar", "Zum Zielen ins Bild klicken", "Fai clic nell'immagine per mirare"),
     "Jouer": ("Play", "Jugar", "Spielen", "Gioca"),
     "Jouer au clavier et à la souris, avec le moins de retard possible": ("Play with keyboard and mouse, with as little delay as possible", "Jugar con teclado y ratón, con el menor retraso posible", "Mit Tastatur und Maus spielen, mit möglichst wenig Verzögerung", "Gioca con tastiera e mouse, con il minimo ritardo"),
     "Définition": ("Resolution", "Resolución", "Auflösung", "Risoluzione"),
@@ -19,10 +28,6 @@ TEXTS = {
     "Test en cours…": ("Testing…", "Probando…", "Test läuft…", "Test in corso…"),
     "Test impossible": ("Test failed", "Prueba imposible", "Test nicht möglich", "Test non riuscito"),
     "Lancer le mode jeu": ("Start game mode", "Iniciar el modo juego", "Spielmodus starten", "Avvia la modalità gioco"),
-    "Sortir : Ctrl+Alt+Maj+Q, ou maintiens Échap. Souris des menus : Ctrl+Alt+Maj+M.": ("Leave: Ctrl+Alt+Shift+Q, or hold Esc. Menu mouse: Ctrl+Alt+Shift+M.", "Salir: Ctrl+Alt+Mayús+Q, o mantén Esc. Ratón de menús: Ctrl+Alt+Mayús+M.", "Beenden: Strg+Alt+Umschalt+Q oder Esc halten. Menümaus: Strg+Alt+Umschalt+M.", "Esci: Ctrl+Alt+Maiusc+Q, o tieni Esc. Mouse dei menu: Ctrl+Alt+Maiusc+M."),
-    "Mode jeu · Ctrl+Alt+Maj+Q pour sortir": ("Game mode · Ctrl+Alt+Shift+Q to leave", "Modo juego · Ctrl+Alt+Mayús+Q para salir", "Spielmodus · Strg+Alt+Umschalt+Q zum Beenden", "Modalità gioco · Ctrl+Alt+Maiusc+Q per uscire"),
-    "Souris de visée": ("Aiming mouse", "Ratón de puntería", "Zielmaus", "Mouse di mira"),
-    "Souris des menus : le curseur est dessiné ici": ("Menu mouse: the cursor is drawn here", "Ratón de menús: el cursor se dibuja aquí", "Menümaus: der Zeiger wird hier gezeichnet", "Mouse dei menu: il cursore è disegnato qui"),
     "La Thor ne fournit aucun son : active « Infos de performance » pour voir pourquoi": ("The Thor provides no sound: turn on “Performance info” to see why", "La Thor no da sonido: activa «Datos de rendimiento» para ver por qué", "Die Thor liefert keinen Ton: „Leistungsdaten“ zeigt den Grund", "La Thor non fornisce audio: attiva «Dati prestazioni» per capire perché"),
     "Tape le code affiché sur l'écran du bas de la Thor": ("Type the code shown on the Thor's bottom screen", "Escribe el código de la pantalla inferior de la Thor", "Gib den Code vom unteren Bildschirm der Thor ein", "Digita il codice sullo schermo inferiore della Thor"),
     "Se connecter": ("Sign in", "Conectar", "Anmelden", "Accedi"),

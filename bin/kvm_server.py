@@ -184,6 +184,7 @@ class State:
         self.session: kvm_media.Session | None = None
         self.portal = kvm_media.Portal() if kvm_input.desktop_mode() else None
         self.input = None
+        self.cursor = None
         self.codec = "vp8"
         self.error = ""
         self.last_active = time.monotonic()
@@ -206,6 +207,11 @@ class State:
             self.input = kvm_input.Input(geometry=geometry)
         return self.input
 
+    def cursor_hidden(self) -> bool | None:
+        if self.cursor is None:
+            self.cursor = kvm_gamescope.CursorWatch()
+        return self.cursor.hidden()
+
     def wake_screen(self) -> None:
         for _ in range(12):
             time.sleep(0.25)
@@ -219,7 +225,7 @@ class State:
             inp = self.input_ready()
             if self.portal:
                 game = None  # le mode jeu lit directement gamescope, absent du bureau
-            found = only(kvm_media.sources(self.portal), "top" if game else view)
+            found = only(kvm_media.sources(self.portal), "top" if game and view != "both" else view)
             if game:
                 game = kvm_media.fit_game(game, codec)
             self.heard = time.monotonic()
@@ -241,7 +247,8 @@ class State:
                 except (ValueError, KeyError, TypeError, OSError):
                     pass
 
-            self.session = kvm_media.Session(found, codec, message, inp.release_all, game)
+            self.session = kvm_media.Session(found, codec, message, inp.release_all, game,
+                                             self.cursor_hidden if game else None)
             try:
                 return self.session.offer(inp.nudge), self.session.tracks
             except Exception:

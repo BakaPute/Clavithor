@@ -133,6 +133,47 @@ class SurfaceSize:
         return surface_size((w.value, h.value) if ok else (0, 0), screen)
 
 
+class _CursorImage(C.Structure):
+    _fields_ = [("x", C.c_short), ("y", C.c_short), ("width", C.c_ushort), ("height", C.c_ushort), ("xhot", C.c_ushort),
+                ("yhot", C.c_ushort), ("serial", C.c_ulong), ("pixels", C.POINTER(C.c_ulong)), ("atom", C.c_ulong),
+                ("name", C.c_char_p)]
+
+
+class CursorWatch:
+    """Le jeu cache-t-il son curseur ? Oui : il vise à la souris. Non : un menu, il faut voir où l'on clique."""
+
+    def __init__(self) -> None:
+        self.size = SurfaceSize()  # ses propres connexions : lue depuis un autre fil que le pointeur
+        self.fixes, self._known = None, {}
+        try:
+            fixes = C.CDLL("libXfixes.so.3")
+        except OSError:
+            return
+        fixes.XFixesQueryExtension.argtypes = [C.c_void_p, C.c_void_p, C.c_void_p]
+        fixes.XFixesGetCursorImage.restype, fixes.XFixesGetCursorImage.argtypes = C.POINTER(_CursorImage), [C.c_void_p]
+        self.fixes = fixes
+
+    def hidden(self) -> bool | None:
+        """None : impossible à savoir."""
+        first = self.fixes and self.size.x and self.size._open(":0")
+        if not first:
+            return None
+        if self.size.steam_focused():
+            return False  # Steam cache le sien au repos, mais on y clique toujours
+        display = self.size._focused(first)
+        if display not in self._known:
+            event, error = C.c_int(), C.c_int()
+            self._known[display] = bool(self.fixes.XFixesQueryExtension(display, C.byref(event), C.byref(error)))
+        image = self._known[display] and self.fixes.XFixesGetCursorImage(display)
+        if not image:
+            return None
+        cursor = image.contents
+        count = cursor.width * cursor.height
+        seen = sum(1 for pixel in cursor.pixels[:count] if (pixel >> 24) & 0xFF > 16) if count else 0
+        self.size.x.XFree(image)
+        return seen < 4  # un point isolé ne se voit pas
+
+
 class Warp:
     """Client libei minimal : un seul geste, « curseur en (x, y) »."""
 

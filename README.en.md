@@ -108,10 +108,10 @@ No other plugin to install, no launch options to type.
 
 ### Game mode: play with keyboard and mouse 🆕
 
-The **Play** button keeps the top screen only and tunes everything to cut the delay:
+The **Play** button switches the page to a link tuned for the shortest delay, windowed or fullscreen:
 
 - **up to 1080p and 120 frames per second**, with the Thor's hardware encoder
-- **raw mouse**, without the PC's acceleration, on a channel where nothing waits
+- **cursor always visible**, and aiming turns on by itself when the game hides its own: raw mouse, without the PC's acceleration
 - a **connection test** that measures your link and applies matching settings
 - **automatic bitrate** when the Wi-Fi weakens, and the delay shown live
 
@@ -122,7 +122,7 @@ The **Play** button keeps the top screen only and tunes everything to cut the de
 | 900p, 60 fps | 14 Mb/s | 28 Mb/s |
 | 1080p, 60 fps | 20 to 30 Mb/s | 40 Mb/s |
 
-`Ctrl+Alt+Shift+Q` to leave (or hold Esc), `+M` for the menu mouse, `+S` for the delay readout. Chrome or Edge recommended. Available when the Thor is in Game Mode, not in Desktop Mode.
+`Ctrl+Alt+Shift+Q` to leave, `+M` to switch between cursor and aiming, `+S` for the delay readout. Chrome or Edge recommended. Available when the Thor is in Game Mode, not in Desktop Mode.
 
 ### Remote control (IPKVM)
 

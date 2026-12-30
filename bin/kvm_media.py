@@ -324,13 +324,16 @@ AUDIO = (f'appsrc name=in_audio is-live=true format=time caps="{kvm_audio.CAPS}"
 
 def pipeline_description(found: dict, codec: str, game: dict | None = None) -> tuple[str, list[str]]:
     parts, names = ["webrtcbin name=web bundle-policy=max-bundle latency=0"], []
-    if game:
-        return "  ".join([*parts, game_video(found["top"], codec, game), AUDIO]), ["top", "audio"]
     payload = 96
     workspace = found.get("workspace")
     for name in ("top", "bottom"):
         src = found.get(name)
         if not src:
+            continue
+        if game and name == "top":
+            parts.append(game_video(src, codec, game))
+            names.append(name)
+            payload += 1
             continue
         width, height, bitrate = OUTPUT[name]
         read = src.get("desc") or ("pipewiresrc " + (f"fd={src['fd']} " if "fd" in src else "")
@@ -383,7 +386,9 @@ def isolate(description: str, names: list[str]) -> tuple[str, str]:
 class Session:
     """Une connexion WebRTC. La console fait l'offre, le navigateur répond ; la saisie passe par un canal de données."""
 
-    def __init__(self, found: dict, codec: str, on_message, on_closed, game: dict | None = None) -> None:
+    def __init__(self, found: dict, codec: str, on_message, on_closed, game: dict | None = None,
+                 cursor_hidden=None) -> None:
+        self.cursor_hidden = cursor_hidden  # mode jeu : fonction qui dit si le jeu cache son curseur
         self.on_message, self.on_closed, self.closed = on_message, on_closed, False
         self.game = game
         description, self.tracks = pipeline_description(found, codec, game)
@@ -427,6 +432,8 @@ class Session:
             self.mouse = self.web.emit("create-data-channel", "mouse", options)
             if self.mouse:
                 self.mouse.connect("on-message-string", self._receive)
+            if self.cursor_hidden:
+                threading.Thread(target=self._watch_cursor, name="kvm-cursor", daemon=True).start()
         self.web.connect("notify::connection-state", self._state)
         self.pipe.set_state(Gst.State.PLAYING)
         if self.capture:
@@ -461,6 +468,19 @@ class Session:
                 break
             time.sleep(0.05)
         return self.web.get_property("local-description").sdp.as_text()
+
+    def _watch_cursor(self) -> None:
+        """Prévient la page quand le curseur du jeu apparaît ou disparaît (deux lectures d'accord : pas de clignotement)."""
+        told, before = None, None
+        while not self.closed:
+            time.sleep(0.12)
+            if self.channel.get_property("ready-state") != GstWebRTC.WebRTCDataChannelState.OPEN:
+                continue
+            hidden = self.cursor_hidden()
+            if hidden is not None and hidden == before and hidden != told:
+                told = hidden
+                self.channel.emit("send-string", json.dumps({"t": "cursor", "hidden": hidden}))
+            before = hidden
 
     def _push_audio(self, data: bytes) -> None:
         """Date le son au nombre d'échantillons : daté à l'arrivée, par à-coups, le navigateur en jetterait une partie."""

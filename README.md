@@ -116,10 +116,10 @@ Des **alertes** te préviennent si la batterie est faible ou si la console chauf
 
 ### Mode jeu : joue au clavier et à la souris 🆕
 
-Le bouton **Jouer** ne garde que l'écran du haut et règle tout pour réduire le retard :
+Le bouton **Jouer** passe la page sur une liaison réglée pour le retard le plus court, dans la fenêtre ou en plein écran :
 
 - **jusqu'à 1080p et 120 images par seconde**, encodage matériel de la Thor
-- **souris brute**, sans l'accélération du PC, sur un canal où rien n'attend
+- **curseur toujours visible**, et la visée s'active toute seule quand le jeu cache le sien : souris brute, sans l'accélération du PC
 - **test de débit** qui mesure ta liaison et applique les réglages adaptés
 - **débit automatique** quand le Wi-Fi faiblit, et retard affiché en direct
 
@@ -130,7 +130,7 @@ Le bouton **Jouer** ne garde que l'écran du haut et règle tout pour réduire l
 | 900p, 60 i/s | 14 Mb/s | 28 Mb/s |
 | 1080p, 60 i/s | 20 à 30 Mb/s | 40 Mb/s |
 
-`Ctrl+Alt+Maj+Q` pour sortir (ou maintenir Échap), `+M` pour la souris des menus, `+S` pour l'affichage du retard. Chrome ou Edge conseillés. Disponible quand la Thor est en mode jeu, pas en mode bureau.
+`Ctrl+Alt+Maj+Q` pour quitter, `+M` pour passer du curseur à la visée, `+S` pour l'affichage du retard. Chrome ou Edge conseillés. Disponible quand la Thor est en mode jeu, pas en mode bureau.
 
 ### Contrôle à distance (IPKVM)
 

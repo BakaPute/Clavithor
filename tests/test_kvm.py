@@ -128,8 +128,8 @@ def test_game_mode_falls_back_to_what_the_encoder_accepts():
 def test_game_mode_sends_only_the_top_screen(fast, color):
     kvm_media.Gst.init(None)
     game = kvm_media.clean_game({"height": 1080, "fps": 60, "bitrate": 20e6, "fast": fast})
-    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "h264", game)
-    assert tracks == ["top", "audio"] and "path=83" in text and "path=85" not in text
+    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}}, "h264", game)
+    assert tracks == ["top", "audio"] and "path=83" in text
     assert f"keepalive-time=100 ! video/x-raw,format={color} !" in text and "level=(string)4.2" in text
     assert "video_bitrate=20000000" in text and "videorate" not in text  # videorate retiendrait une image
     if "capssetter" in text:  # placé avant les conversions, sinon il leur cache le format demandé
@@ -154,3 +154,32 @@ def test_side_mouse_buttons_reach_the_console():
     for button in (3, 4, 5, -1):
         inp.handle({"t": "b", "b": button, "d": 1})
     assert [events[0][1] for _, events in sent] == [0x113, 0x114]
+
+
+def test_game_mode_can_keep_the_bottom_screen():
+    kvm_media.Gst.init(None)
+    game = kvm_media.clean_game({"height": 720, "fps": 60})
+    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "vp8", game)
+    assert tracks == ["top", "bottom", "audio"]
+    top, bottom = text.index("path=83"), text.index("path=85")
+    assert "videorate" not in text[top:bottom] and "videorate" in text[bottom:]  # seul le haut est réglé pour jouer
+    assert text.count("pt=96") == 1 and text.count("pt=97") == 1
+
+
+def test_steam_never_counts_as_a_hidden_cursor():
+    import kvm_gamescope
+
+    class Size:
+        x = True
+
+        def _open(self, name):
+            return 1
+
+        def steam_focused(self):
+            return True
+
+    watch = kvm_gamescope.CursorWatch.__new__(kvm_gamescope.CursorWatch)
+    watch.size, watch.fixes, watch._known = Size(), object(), {}
+    assert watch.hidden() is False
+    watch.fixes = None
+    assert watch.hidden() is None  # bibliothèque absente : la page garde le curseur visible
