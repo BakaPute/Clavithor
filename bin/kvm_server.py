@@ -27,6 +27,9 @@ import kvm_control
 import kvm_gamescope
 import kvm_input
 import kvm_media
+import i18n
+import i18n_web
+import keyboard_layout
 from kvm_page import PAGE
 
 PORT = int(os.environ.get("CLAVITHOR_KVM_PORT", "8443"))
@@ -293,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         if url.path == "/":
-            self.reply(200, PAGE.encode(), "text/html; charset=utf-8", [(
+            self.reply(200, i18n_web.translate(PAGE, page_language()).encode(), "text/html; charset=utf-8", [(
                 "Content-Security-Policy",
                 "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
                 "media-src 'self' blob:; frame-ancestors 'none'")])
@@ -426,7 +429,14 @@ class Server(ThreadingHTTPServer):
         pass  # poignées de main refusées (certificat pas encore accepté) et connexions coupées
 
 
+def page_language() -> str:
+    """La langue choisie sur la console (ou celle du système)."""
+    chosen = i18n.preferences(os.path.join(os.path.dirname(STATE_DIR), "ui.json")).get("lang")
+    return i18n.choose(chosen, i18n.system_language())
+
+
 def main() -> None:
+    keyboard_layout.current = keyboard_layout.system_layout()  # pour taper le texte envoyé par le navigateur
     try:
         kvm_media.ensure_pipewiresrc(lambda m: print(json.dumps({"progress": m}), flush=True))
         state = State()

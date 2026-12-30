@@ -6,7 +6,7 @@
 
 Pour Armada OS, en mode jeu comme en mode bureau.
 
-[Installer](#installer) · [Mettre à jour](#mettre-à-jour) · [Désinstaller](#désinstaller) · [Origine du projet](#origine-du-projet)
+[English](README.en.md) · [Installer](#installer) · [Mettre à jour](#mettre-à-jour) · [Désinstaller](#désinstaller) · [Origine du projet](#origine-du-projet)
 
 <img src="docs/images/keyboard.png" width="720" alt="Clavier AZERTY sur l'écran du bas">
 
@@ -14,7 +14,8 @@ Pour Armada OS, en mode jeu comme en mode bureau.
 
 ## Ce qu'il fait
 
-- **Clavier AZERTY français** complet, avec AltGr, chiffres, accents et flèches.
+- **Clavier complet** avec AltGr, chiffres, accents et flèches : AZERTY, ou QWERTY / QWERTZ au choix.
+- **Langues** : français, anglais, espagnol, allemand, italien. La langue suit celle de Steam et le clavier suit la langue ; les deux se changent dans les réglages (redémarrer après un changement de clavier).
 - **Pavé tactile** comme sur un portable : toucher pour cliquer, deux doigts pour le clic droit et le défilement, toucher puis glisser pour déplacer une fenêtre, ou pour faire défiler les listes de Steam en mode jeu.
 - **Accès rapide** : menus Steam, capture, copier-coller, lecture, volume et luminosité des deux écrans.
 - **Page « Jeu »** :
@@ -122,7 +123,7 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/Clavithor/main/uninstall.s
 | Symptôme | À essayer |
 |---|---|
 | Écran du bas noir | redémarre ; sinon `armada-run-bottom -- gamescopectl drm_sleep_internal_screen 0` |
-| Lettres en QWERTY | redémarre après l'installation |
+| Mauvaise disposition des touches | **Réglages → Clavier**, puis redémarre |
 | Rien en mode bureau | repasse par le mode jeu, puis retourne au bureau |
 | Autre | bouton **Run Diagnostics** dans Decky ; journal dans `/tmp/thor-input-debug.log` |
 

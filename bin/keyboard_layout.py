@@ -1,6 +1,8 @@
 """Keyboard layout, geometry, and keycode mappings for Thor on-screen keyboard."""
 from __future__ import annotations
 
+import os
+
 # Linux event keycodes from <linux/input-event-codes.h>
 KEY_ESC = 1
 KEY_1 = 2
@@ -120,69 +122,91 @@ def preview_rect(key: Key, screen_w: float, screen_h: float) -> tuple[float, flo
     return x, y, w, h
 
 
-def create_qwerty_rows() -> list[list[Key]]:
-    """French AZERTY. Codes are physical positions: the system layout must be 'fr'."""
+# Ce qu'affiche chaque disposition. Chaque touche : « bas », ou (bas, haut), ou (bas, haut, AltGr).
+# Les codes sont des positions physiques : la console doit utiliser la même disposition (réglage « Clavier »).
+LAYOUTS = {"fr": "AZERTY", "us": "QWERTY US", "es": "QWERTY ES", "de": "QWERTZ DE", "it": "QWERTY IT"}
+current = "fr"
+XKB_FILE = os.path.expanduser("~/.config/environment.d/90-clavier-fr.conf")  # nom gardé de l'installateur
+
+
+def system_layout(path: str | None = None) -> str:
+    """La disposition que la session de la console charge à son démarrage."""
+    try:
+        with open(path or XKB_FILE, encoding="utf-8") as f:
+            name = f.read().partition("XKB_DEFAULT_LAYOUT=")[2].split()[0]
+    except (OSError, IndexError):
+        return "fr"
+    return name if name in LAYOUTS else "fr"
+
+
+NUMBER_CODES = (KEY_GRAVE, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL)
+TOP_CODES = (KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_Y, KEY_U, KEY_I, KEY_O, KEY_P, KEY_LEFTBRACE, KEY_RIGHTBRACE)
+HOME_CODES = (KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K, KEY_L, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_BACKSLASH)
+LOW_CODES = (KEY_102ND, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA, KEY_DOT, KEY_SLASH)
+
+
+def _letters(text: str) -> list:
+    return list(text)
+
+
+_DATA = {
+    "fr": (
+        [("²", "²"), ("&", "1"), ("é", "2", "~"), ('"', "3", "#"), ("'", "4", "{"), ("(", "5", "["), ("-", "6", "|"),
+         ("è", "7", "`"), ("_", "8", "\\"), ("ç", "9", "^"), ("à", "0", "@"), (")", "°", "]"), ("=", "+", "}")],
+        ["a", "z", ("e", None, "€"), *_letters("rtyuiop"), ("^", "¨"), ("$", "£", "¤")],
+        [*_letters("qsdfghjklm"), ("ù", "%"), ("*", "µ")],
+        [("<", ">"), *_letters("wxcvbn"), (",", "?"), (";", "."), (":", "/"), ("!", "§")],
+    ),
+    "us": (
+        [("`", "~"), ("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"),
+         ("9", "("), ("0", ")"), ("-", "_"), ("=", "+")],
+        [*_letters("qwertyuiop"), ("[", "{"), ("]", "}")],
+        [*_letters("asdfghjkl"), (";", ":"), ("'", '"'), ("\\", "|")],
+        [None, *_letters("zxcvbnm"), (",", "<"), (".", ">"), ("/", "?")],
+    ),
+    "es": (
+        [("º", "ª", "\\"), ("1", "!", "|"), ("2", '"', "@"), ("3", "·", "#"), ("4", "$", "~"), ("5", "%"), ("6", "&", "¬"),
+         ("7", "/"), ("8", "("), ("9", ")"), ("0", "="), ("'", "?"), ("¡", "¿")],
+        ["q", "w", ("e", None, "€"), *_letters("rtyuiop"), ("`", "^", "["), ("+", "*", "]")],
+        [*_letters("asdfghjklñ"), ("´", "¨", "{"), ("ç", "Ç", "}")],
+        [("<", ">"), *_letters("zxcvbnm"), (",", ";"), (".", ":"), ("-", "_")],
+    ),
+    "de": (
+        [("^", "°"), ("1", "!"), ("2", '"', "²"), ("3", "§", "³"), ("4", "$"), ("5", "%"), ("6", "&"), ("7", "/", "{"),
+         ("8", "(", "["), ("9", ")", "]"), ("0", "=", "}"), ("ß", "?", "\\"), ("´", "`")],
+        [("q", None, "@"), "w", ("e", None, "€"), *_letters("rtzuiop"), "ü", ("+", "*", "~")],
+        [*_letters("asdfghjklöä"), ("#", "'")],
+        [("<", ">", "|"), *_letters("yxcvbn"), ("m", None, "µ"), (",", ";"), (".", ":"), ("-", "_")],
+    ),
+    "it": (
+        [("\\", "|"), ("1", "!"), ("2", '"'), ("3", "£"), ("4", "$"), ("5", "%"), ("6", "&"), ("7", "/"), ("8", "("),
+         ("9", ")"), ("0", "="), ("'", "?"), ("ì", "^")],
+        ["q", "w", ("e", None, "€"), *_letters("rtyuiop"), ("è", "é", "["), ("+", "*", "]")],
+        [*_letters("asdfghjkl"), ("ò", "ç", "@"), ("à", "°", "#"), ("ù", "§")],
+        [("<", ">"), *_letters("zxcvbnm"), (",", ";"), (".", ":"), ("-", "_")],
+    ),
+}
+
+
+def _keys(specs, codes) -> list[Key]:
+    out = []
+    for spec, code in zip(specs, codes):
+        if spec is None:
+            continue  # cette disposition n'a pas cette touche
+        label, shift, alt = (spec, None, None) if isinstance(spec, str) else (*spec, None)[:3]
+        out.append(Key(label, code, 1.0, shift, alt_label=alt))
+    return out
+
+
+def create_qwerty_rows(name: str | None = None) -> list[list[Key]]:
+    numbers, top, home, low = _DATA.get(name or current, _DATA["fr"])
     return [
-        [
-            Key('²', KEY_GRAVE, 1.0, '²'),
-            Key('&', KEY_1, 1.0, '1'),
-            Key('é', KEY_2, 1.0, '2', alt_label='~'),
-            Key('"', KEY_3, 1.0, '3', alt_label='#'),
-            Key("'", KEY_4, 1.0, '4', alt_label='{'),
-            Key('(', KEY_5, 1.0, '5', alt_label='['),
-            Key('-', KEY_6, 1.0, '6', alt_label='|'),
-            Key('è', KEY_7, 1.0, '7', alt_label='`'),
-            Key('_', KEY_8, 1.0, '8', alt_label='\\'),
-            Key('ç', KEY_9, 1.0, '9', alt_label='^'),
-            Key('à', KEY_0, 1.0, '0', alt_label='@'),
-            Key(')', KEY_MINUS, 1.0, '°', alt_label=']'),
-            Key('=', KEY_EQUAL, 1.0, '+', alt_label='}'),
-            Key('Effacer', KEY_BACKSPACE, 1.5),
-        ],
-        [
-            Key('Tab', KEY_TAB, 1.3),
-            Key('a', KEY_Q, 1.0),
-            Key('z', KEY_W, 1.0),
-            Key('e', KEY_E, 1.0, alt_label='€'),
-            Key('r', KEY_R, 1.0),
-            Key('t', KEY_T, 1.0),
-            Key('y', KEY_Y, 1.0),
-            Key('u', KEY_U, 1.0),
-            Key('i', KEY_I, 1.0),
-            Key('o', KEY_O, 1.0),
-            Key('p', KEY_P, 1.0),
-            Key('^', KEY_LEFTBRACE, 1.0, '¨'),
-            Key('$', KEY_RIGHTBRACE, 1.0, '£', alt_label='¤'),
-            Key('Entrée', KEY_ENTER, 1.4),
-        ],
-        [
-            Key('Échap', KEY_ESC, 1.5),
-            Key('q', KEY_A, 1.0),
-            Key('s', KEY_S, 1.0),
-            Key('d', KEY_D, 1.0),
-            Key('f', KEY_F, 1.0),
-            Key('g', KEY_G, 1.0),
-            Key('h', KEY_H, 1.0),
-            Key('j', KEY_J, 1.0),
-            Key('k', KEY_K, 1.0),
-            Key('l', KEY_L, 1.0),
-            Key('m', KEY_SEMICOLON, 1.0),
-            Key('ù', KEY_APOSTROPHE, 1.0, '%'),
-            Key('*', KEY_BACKSLASH, 1.0, 'µ'),
-        ],
+        [*_keys(numbers, NUMBER_CODES), Key('Effacer', KEY_BACKSPACE, 1.5)],
+        [Key('Tab', KEY_TAB, 1.3), *_keys(top, TOP_CODES), Key('Entrée', KEY_ENTER, 1.4)],
+        [Key('Échap', KEY_ESC, 1.5), *_keys(home, HOME_CODES)],
         [
             Key('Maj', KEY_LEFTSHIFT, 1.3, is_modifier=True, special='shift'),
-            Key('<', KEY_102ND, 1.0, '>'),
-            Key('w', KEY_Z, 1.0),
-            Key('x', KEY_X, 1.0),
-            Key('c', KEY_C, 1.0),
-            Key('v', KEY_V, 1.0),
-            Key('b', KEY_B, 1.0),
-            Key('n', KEY_N, 1.0),
-            Key(',', KEY_M, 1.0, '?'),
-            Key(';', KEY_COMMA, 1.0, '.'),
-            Key(':', KEY_DOT, 1.0, '/'),
-            Key('!', KEY_SLASH, 1.0, '§'),
+            *_keys(low, LOW_CODES),
             Key('Maj', KEY_RIGHTSHIFT, 1.6, is_modifier=True, special='shift'),
         ],
         [
@@ -214,6 +238,12 @@ class KeyboardLayout:
         self.ctrl_active = False
         self.alt_active = False
         self.altgr_active = False
+        self.layout_keys()
+
+    def set_layout(self, name: str) -> None:
+        global current
+        current = name if name in LAYOUTS else "fr"
+        self.rows = create_qwerty_rows()
         self.layout_keys()
 
     def update_bounds(self, x: float, y: float, width: float, height: float) -> None:

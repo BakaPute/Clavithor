@@ -1,0 +1,288 @@
+"""Traductions. Le français est la langue du code ; chaque ligne donne l'anglais, l'espagnol, l'allemand, l'italien.
+
+La langue « automatique » est celle de Steam (ce que l'on voit à l'écran en mode jeu), sinon celle du système.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+
+LANGS = {"fr": "Français", "en": "English", "es": "Español", "de": "Deutsch", "it": "Italiano"}
+_COLUMN = {"en": 0, "es": 1, "de": 2, "it": 3}
+_STEAM = {"french": "fr", "english": "en", "spanish": "es", "latam": "es", "german": "de", "italian": "it"}
+
+T = {
+    # navigation
+    "Infos": ("Stats", "Datos", "Status", "Stato"),
+    "Jeu": ("Game", "Juego", "Spiel", "Gioco"),
+    "Saisie": ("Input", "Entrada", "Eingabe", "Input"),
+    "Accès": ("Quick", "Accesos", "Schnell", "Rapidi"),
+    "Réglages": ("Settings", "Ajustes", "Optionen", "Opzioni"),
+    "Pavé": ("Trackpad", "Panel", "Touchpad", "Touchpad"),
+    "Clavier": ("Keyboard", "Teclado", "Tastatur", "Tastiera"),
+    "Mixte": ("Split", "Mixto", "Geteilt", "Misto"),
+    "Raccourcis": ("Shortcuts", "Atajos", "Kurzbefehle", "Scorciatoie"),
+    "Profils": ("Profiles", "Perfiles", "Profile", "Profili"),
+    "Ventilo": ("Fan", "Ventilador", "Lüfter", "Ventola"),
+    "Batterie": ("Battery", "Batería", "Akku", "Batteria"),
+    "Afficher": ("Show", "Mostrar", "Anzeigen", "Mostra"),
+    "Quitter PS": ("Leave PS", "Salir de PS", "PS beenden", "Esci da PS"),
+    # raccourcis
+    "Menu Steam": ("Steam menu", "Menú Steam", "Steam-Menü", "Menu Steam"),
+    "Menu rapide": ("Quick menu", "Menú rápido", "Schnellmenü", "Menu rapido"),
+    "Capture": ("Screenshot", "Captura", "Aufnahme", "Cattura"),
+    "Échap": ("Esc", "Esc", "Esc", "Esc"),
+    "Plein écran": ("Fullscreen", "Pantalla completa", "Vollbild", "Schermo intero"),
+    "Fermer": ("Close", "Cerrar", "Schließen", "Chiudi"),
+    "Copier": ("Copy", "Copiar", "Kopieren", "Copia"),
+    "Coller": ("Paste", "Pegar", "Einfügen", "Incolla"),
+    "Tout choisir": ("Select all", "Seleccionar todo", "Alles wählen", "Seleziona tutto"),
+    "Annuler": ("Undo", "Deshacer", "Rückgängig", "Annulla"),
+    "Précédent": ("Previous", "Anterior", "Zurück", "Precedente"),
+    "Lecture": ("Play", "Reproducir", "Wiedergabe", "Riproduci"),
+    "Suivant": ("Next", "Siguiente", "Weiter", "Successivo"),
+    "Entrée": ("Enter", "Intro", "Enter", "Invio"),
+    "Effacer": ("Delete", "Borrar", "Löschen", "Canc"),
+    "Maj": ("Shift", "Mayús", "Shift", "Maiusc"),
+    "MAJ": ("CAPS", "BLOQ", "FEST", "BLOC"),
+    "Espace": ("Space", "Espacio", "Leer", "Spazio"),
+    "Clic gauche": ("Left click", "Clic izquierdo", "Linksklick", "Clic sinistro"),
+    "Clic droit": ("Right click", "Clic derecho", "Rechtsklick", "Clic destro"),
+    "Volume": ("Volume", "Volumen", "Lautstärke", "Volume"),
+    "Luminosité haut": ("Top brightness", "Brillo arriba", "Helligkeit oben", "Luminosità sopra"),
+    "Luminosité bas": ("Bottom brightness", "Brillo abajo", "Helligkeit unten", "Luminosità sotto"),
+    "Muet": ("Mute", "Silencio", "Stumm", "Muto"),
+    "Toucher encore « Fermer » pour confirmer": ("Tap “Close” again to confirm", "Toca «Cerrar» otra vez para confirmar", "Zum Bestätigen erneut „Schließen“ antippen", "Tocca di nuovo «Chiudi» per confermare"),
+    "Touche encore « Fermer » pour confirmer": ("Tap “Close” again to confirm", "Toca «Cerrar» otra vez para confirmar", "Zum Bestätigen erneut „Schließen“ antippen", "Tocca di nuovo «Chiudi» per confermare"),
+    "Toucher : clic  ·  Deux doigts : défiler  ·  Toucher puis glisser : déplacer": ("Tap: click  ·  Two fingers: scroll  ·  Tap then drag: move", "Tocar: clic  ·  Dos dedos: desplazar  ·  Tocar y arrastrar: mover", "Tippen: Klick  ·  Zwei Finger: scrollen  ·  Tippen und ziehen: verschieben", "Tocco: clic  ·  Due dita: scorri  ·  Tocca e trascina: sposta"),
+    # réglages
+    "POINTEUR ET GESTES": ("POINTER AND GESTURES", "PUNTERO Y GESTOS", "ZEIGER UND GESTEN", "PUNTATORE E GESTI"),
+    "ÉCRAN ET CLAVIER": ("SCREEN AND KEYBOARD", "PANTALLA Y TECLADO", "BILDSCHIRM UND TASTATUR", "SCHERMO E TASTIERA"),
+    "Vitesse du pointeur": ("Pointer speed", "Velocidad del puntero", "Zeigertempo", "Velocità puntatore"),
+    "Vitesse du défilement": ("Scroll speed", "Velocidad de desplazamiento", "Scrolltempo", "Velocità scorrimento"),
+    "Glisser = doigt (Steam)": ("Drag = finger (Steam)", "Arrastrar = dedo (Steam)", "Ziehen = Finger (Steam)", "Trascina = dito (Steam)"),
+    "Toucher = clic": ("Tap to click", "Tocar = clic", "Tippen = Klick", "Tocco = clic"),
+    "Défilement naturel": ("Natural scrolling", "Desplazamiento natural", "Natürliches Scrollen", "Scorrimento naturale"),
+    "Inertie du curseur": ("Cursor glide", "Inercia del cursor", "Zeiger-Nachlauf", "Inerzia del cursore"),
+    "Vibrations": ("Vibration", "Vibración", "Vibration", "Vibrazione"),
+    "Clic droit à 2 doigts": ("Two-finger right click", "Clic derecho con 2 dedos", "Rechtsklick mit 2 Fingern", "Clic destro a 2 dita"),
+    "Clic droit par appui long": ("Long-press right click", "Clic derecho al mantener", "Rechtsklick durch Halten", "Clic destro tenendo premuto"),
+    "Clic milieu à 3 doigts": ("Three-finger middle click", "Clic central con 3 dedos", "Mittelklick mit 3 Fingern", "Clic centrale a 3 dita"),
+    "Balayages à 3 doigts": ("Three-finger swipes", "Deslizar con 3 dedos", "Wischen mit 3 Fingern", "Scorrimenti a 3 dita"),
+    "Extinction auto": ("Auto screen off", "Apagado automático", "Automatisch aus", "Spegnimento auto"),
+    "Extinction si masqué": ("Off when hidden", "Apagado si oculto", "Aus wenn versteckt", "Spento se nascosto"),
+    "Extinction des infos": ("Stats screen off", "Apagado de datos", "Status aus nach", "Spegnimento stato"),
+    "Suivre l'atténuation du haut": ("Follow top dimming", "Seguir atenuación superior", "Oben mitdimmen", "Segui attenuazione sopra"),
+    "Couleur": ("Colour", "Color", "Farbe", "Colore"),
+    "Répétition des touches": ("Key repeat", "Repetición de teclas", "Tastenwiederholung", "Ripetizione tasti"),
+    "Mode stylet": ("Pen mode", "Modo lápiz", "Stiftmodus", "Modalità penna"),
+    "Pavé PS avec Chiaki": ("PS pad with Chiaki", "Panel PS con Chiaki", "PS-Feld mit Chiaki", "Touchpad PS con Chiaki"),
+    "Langue": ("Language", "Idioma", "Sprache", "Lingua"),
+    "Jamais": ("Never", "Nunca", "Nie", "Mai"),
+    "Oui": ("Yes", "Sí", "Ja", "Sì"),
+    "Oui +": ("Yes +", "Sí +", "Ja +", "Sì +"),
+    "Non": ("No", "No", "Nein", "No"),
+    "Perso": ("Custom", "Propio", "Eigene", "Personale"),
+    "Cyan": ("Cyan", "Cian", "Cyan", "Ciano"),
+    "Violet": ("Purple", "Violeta", "Violett", "Viola"),
+    "Vert": ("Green", "Verde", "Grün", "Verde"),
+    "Ambre": ("Amber", "Ámbar", "Bernstein", "Ambra"),
+    "Rose": ("Pink", "Rosa", "Rosa", "Rosa"),
+    "Lente": ("Slow", "Lenta", "Langsam", "Lenta"),
+    "Normale": ("Normal", "Normal", "Normal", "Normale"),
+    "Rapide": ("Fast", "Rápida", "Schnell", "Veloce"),
+    "Alertes": ("Alerts", "Alertas", "Warnungen", "Avvisi"),
+    "Activé": ("On", "Activado", "An", "Attivo"),
+    "Désactivé": ("Off", "Desactivado", "Aus", "Spento"),
+    "Désactiver": ("Turn off", "Desactivar", "Ausschalten", "Disattiva"),
+    "Réglage non enregistré": ("Setting not saved", "Ajuste no guardado", "Einstellung nicht gespeichert", "Impostazione non salvata"),
+    "Clavier : redémarre la console pour l'appliquer": ("Keyboard: restart the console to apply", "Teclado: reinicia la consola para aplicarlo", "Tastatur: Konsole neu starten", "Tastiera: riavvia la console per applicare"),
+    "Écriture refusée : {}": ("Write refused: {}", "Escritura rechazada: {}", "Schreiben verweigert: {}", "Scrittura rifiutata: {}"),
+    "luminosité": ("brightness", "brillo", "Helligkeit", "luminosità"),
+    "Luminosité bas non mémorisée : Armada va la remettre": ("Bottom brightness not saved: Armada will reset it", "Brillo inferior no guardado: Armada lo restablecerá", "Untere Helligkeit nicht gespeichert: Armada setzt sie zurück", "Luminosità sotto non salvata: Armada la ripristinerà"),
+    # tableau de bord
+    "PROCESSEUR": ("CPU", "PROCESADOR", "PROZESSOR", "PROCESSORE"),
+    "GRAPHIQUE": ("GPU", "GRÁFICA", "GRAFIK", "GRAFICA"),
+    "IMAGES PAR SECONDE": ("FRAMES PER SECOND", "FOTOGRAMAS POR SEGUNDO", "BILDER PRO SEKUNDE", "FOTOGRAMMI AL SECONDO"),
+    "MÉMOIRE": ("MEMORY", "MEMORIA", "SPEICHER", "MEMORIA"),
+    "BATTERIE": ("BATTERY", "BATERÍA", "AKKU", "BATTERIA"),
+    "STOCKAGE": ("STORAGE", "ALMACENAMIENTO", "DATENTRÄGER", "ARCHIVIO"),
+    "TEMPÉRATURES": ("TEMPERATURES", "TEMPERATURAS", "TEMPERATUREN", "TEMPERATURE"),
+    "RÉSEAU": ("NETWORK", "RED", "NETZWERK", "RETE"),
+    "processeur": ("CPU", "procesador", "Prozessor", "processore"),
+    "graphique": ("GPU", "gráfica", "Grafik", "grafica"),
+    "Fréquence": ("Frequency", "Frecuencia", "Takt", "Frequenza"),
+    "Fréquence (max {} MHz)": ("Frequency (max {} MHz)", "Frecuencia (máx. {} MHz)", "Takt (max. {} MHz)", "Frequenza (max {} MHz)"),
+    "Pendant un jeu, en mode jeu": ("During a game, in Game Mode", "Durante un juego, en modo juego", "Im Spiel, im Spielmodus", "Durante un gioco, in modalità gioco"),
+    "{} ms par image": ("{} ms per frame", "{} ms por fotograma", "{} ms pro Bild", "{} ms per fotogramma"),
+    "sur {} Go": ("of {} GB", "de {} GB", "von {} GB", "di {} GB"),
+    "Go": ("GB", "GB", "GB", "GB"),
+    "Go libres": ("GB free", "GB libres", "GB frei", "GB liberi"),
+    "Pleine dans {}": ("Full in {}", "Llena en {}", "Voll in {}", "Carica tra {}"),
+    "Encore {} environ": ("About {} left", "Quedan unas {}", "Noch etwa {}", "Circa {} rimaste"),
+    "En charge": ("Charging", "Cargando", "Lädt", "In carica"),
+    "Chargée": ("Charged", "Cargada", "Geladen", "Carica"),
+    "Sur batterie": ("On battery", "Con batería", "Im Akkubetrieb", "A batteria"),
+    "Hors ligne": ("Offline", "Sin conexión", "Offline", "Non in rete"),
+    "Allumée depuis {} h {}": ("Up for {} h {}", "Encendida desde hace {} h {}", "Läuft seit {} h {}", "Accesa da {} h {}"),
+    "Ventilateur {} tr/min": ("Fan {} rpm", "Ventilador {} rpm", "Lüfter {} U/min", "Ventola {} giri/min"),
+    "IPKVM : quelqu'un regarde": ("IPKVM: someone is watching", "IPKVM: alguien está mirando", "IPKVM: jemand schaut zu", "IPKVM: qualcuno guarda"),
+    "IPKVM activé": ("IPKVM on", "IPKVM activado", "IPKVM an", "IPKVM attivo"),
+    "IPKVM éteint": ("IPKVM off", "IPKVM apagado", "IPKVM aus", "IPKVM spento"),
+    # IPKVM
+    "Démarrage…": ("Starting…", "Iniciando…", "Startet…", "Avvio…"),
+    "Quelqu'un est connecté": ("Someone is connected", "Alguien está conectado", "Jemand ist verbunden", "Qualcuno è connesso"),
+    "En attente de connexion": ("Waiting for a connection", "Esperando conexión", "Warte auf Verbindung", "In attesa di connessione"),
+    "Contrôle à distance": ("Remote control", "Control remoto", "Fernsteuerung", "Controllo remoto"),
+    "Les deux écrans dans le navigateur de ton PC": ("Both screens in your PC's browser", "Las dos pantallas en el navegador de tu PC", "Beide Bildschirme im Browser deines PCs", "I due schermi nel browser del PC"),
+    "Clavier, souris, texte et fichiers": ("Keyboard, mouse, text and files", "Teclado, ratón, texto y archivos", "Tastatur, Maus, Text und Dateien", "Tastiera, mouse, testo e file"),
+    "Même réseau Wi-Fi uniquement, protégé par un code": ("Same Wi-Fi network only, protected by a code", "Solo la misma red Wi-Fi, protegido por un código", "Nur im selben WLAN, mit Code geschützt", "Solo stessa rete Wi-Fi, protetto da un codice"),
+    "1.  Sur ton PC, ouvre cette adresse": ("1.  On your PC, open this address", "1.  En tu PC, abre esta dirección", "1.  Öffne am PC diese Adresse", "1.  Sul PC, apri questo indirizzo"),
+    "2.  Tape ce code": ("2.  Type this code", "2.  Escribe este código", "2.  Gib diesen Code ein", "2.  Digita questo codice"),
+    "Le navigateur signale un certificat inconnu : c'est normal, continue.": ("The browser warns about an unknown certificate: that's expected.", "El navegador avisa de un certificado desconocido: es normal.", "Der Browser meldet ein unbekanntes Zertifikat: das ist normal.", "Il browser segnala un certificato sconosciuto: è normale."),
+    "Activer le contrôle à distance": ("Start remote control", "Activar control remoto", "Fernsteuerung starten", "Attiva controllo remoto"),
+    "Téléchargement du module de capture…": ("Downloading the capture module…", "Descargando el módulo de captura…", "Aufnahmemodul wird geladen…", "Scarico il modulo di cattura…"),
+    "Module de capture introuvable (pipewiresrc)": ("Capture module missing (pipewiresrc)", "Falta el módulo de captura (pipewiresrc)", "Aufnahmemodul fehlt (pipewiresrc)", "Modulo di cattura mancante (pipewiresrc)"),
+    "Arrêt : trop de codes faux": ("Stopped: too many wrong codes", "Parado: demasiados códigos erróneos", "Gestoppt: zu viele falsche Codes", "Fermato: troppi codici errati"),
+    "Arrêt automatique : personne depuis 5 min": ("Auto stop: nobody for 5 min", "Parada automática: nadie desde hace 5 min", "Automatisch gestoppt: 5 Min. niemand", "Arresto automatico: nessuno da 5 min"),
+    "Arrêté depuis la page web": ("Stopped from the web page", "Parado desde la página web", "Von der Webseite gestoppt", "Fermato dalla pagina web"),
+    "Le serveur s'est arrêté": ("The server stopped", "El servidor se ha detenido", "Der Server wurde beendet", "Il server si è fermato"),
+    # profils et ventilateur
+    "Éco": ("Eco", "Eco", "Eco", "Eco"),
+    "Équilibré": ("Balanced", "Equilibrado", "Ausgewogen", "Bilanciato"),
+    "MODE D'ARMADA": ("ARMADA MODE", "MODO DE ARMADA", "ARMADA-MODUS", "MODALITÀ ARMADA"),
+    "MES PROFILS": ("MY PROFILES", "MIS PERFILES", "MEINE PROFILE", "I MIEI PROFILI"),
+    "+ Nouveau": ("+ New", "+ Nuevo", "+ Neu", "+ Nuovo"),
+    "+ Nouvelle": ("+ New", "+ Nueva", "+ Neu", "+ Nuova"),
+    "Perso {}": ("Custom {}", "Propio {}", "Eigenes {}", "Mio {}"),
+    "Courbe {}": ("Curve {}", "Curva {}", "Kurve {}", "Curva {}"),
+    "Processeur bridé": ("CPU limit", "Límite de CPU", "CPU-Drossel", "Limite CPU"),
+    "Puce graphique": ("GPU ceiling", "Techo de GPU", "GPU-Maximum", "Tetto GPU"),
+    "Ventilateur": ("Fan", "Ventilador", "Lüfter", "Ventola"),
+    "Libre": ("None", "Libre", "Keine", "Nessuno"),
+    "Un peu": ("Light", "Poco", "Leicht", "Poco"),
+    "Moyen": ("Medium", "Medio", "Mittel", "Medio"),
+    "Fort": ("Strong", "Fuerte", "Stark", "Forte"),
+    "Du mode": ("From mode", "Del modo", "Vom Modus", "Della modalità"),
+    "Selon le mode": ("From mode", "Según el modo", "Je nach Modus", "Secondo modalità"),
+    "Supprimer ce profil": ("Delete profile", "Borrar perfil", "Profil löschen", "Elimina profilo"),
+    "Supprimer la courbe": ("Delete curve", "Borrar curva", "Kurve löschen", "Elimina curva"),
+    "Un profil perso règle le processeur, la puce graphique et le ventilateur.": ("A custom profile sets the CPU, the GPU and the fan.", "Un perfil propio ajusta CPU, GPU y ventilador.", "Ein eigenes Profil regelt CPU, GPU und Lüfter.", "Un profilo personale regola CPU, GPU e ventola."),
+    "Touche « + Nouveau » pour en créer un.": ("Tap “+ New” to create one.", "Toca «+ Nuevo» para crear uno.", "Tippe auf „+ Neu“, um eines anzulegen.", "Tocca «+ Nuovo» per crearne uno."),
+    "Le service d'énergie d'Armada ne répond pas": ("Armada's power service is not responding", "El servicio de energía de Armada no responde", "Armadas Energiedienst antwortet nicht", "Il servizio energia di Armada non risponde"),
+    "{} °C · ventilateur {} %": ("{} °C · fan {} %", "{} °C · ventilador {} %", "{} °C · Lüfter {} %", "{} °C · ventola {} %"),
+    "Maintenant : {} % à {} °C": ("Now: {} % at {} °C", "Ahora: {} % a {} °C", "Jetzt: {} % bei {} °C", "Ora: {} % a {} °C"),
+    "Fais glisser les points. Au moins 50 % à 80 °C et 80 % à 90 °C.": ("Drag the points. At least 50 % at 80 °C and 80 % at 90 °C.", "Arrastra los puntos. Al menos 50 % a 80 °C y 80 % a 90 °C.", "Punkte ziehen. Mindestens 50 % bei 80 °C und 80 % bei 90 °C.", "Trascina i punti. Almeno 50 % a 80 °C e 80 % a 90 °C."),
+    "Choisis une courbe, ou crées-en une, pour la dessiner.": ("Pick a curve, or create one, to draw it.", "Elige o crea una curva para dibujarla.", "Wähle oder erstelle eine Kurve, um sie zu zeichnen.", "Scegli o crea una curva per disegnarla."),
+    "Le profil Perso {} impose sa propre courbe.": ("Custom profile {} uses its own curve.", "El perfil Propio {} usa su propia curva.", "Eigenes Profil {} nutzt seine eigene Kurve.", "Il profilo Mio {} usa la sua curva."),
+    "Refusé : {}": ("Refused: {}", "Rechazado: {}", "Abgelehnt: {}", "Rifiutato: {}"),
+    "Le module Decky ne répond pas : redémarre la console": ("The Decky plugin is not responding: restart the console", "El módulo Decky no responde: reinicia la consola", "Das Decky-Plugin antwortet nicht: Konsole neu starten", "Il plugin Decky non risponde: riavvia la console"),
+    "Demande envoyée…": ("Request sent…", "Solicitud enviada…", "Anfrage gesendet…", "Richiesta inviata…"),
+    "Armada n'a pas accepté le profil": ("Armada refused the profile", "Armada no ha aceptado el perfil", "Armada hat das Profil abgelehnt", "Armada ha rifiutato il profilo"),
+    # bilan et alertes
+    "DERNIÈRE PARTIE": ("LAST SESSION", "ÚLTIMA PARTIDA", "LETZTE SITZUNG", "ULTIMA PARTITA"),
+    "Le bilan s'affiche après une partie d'au moins une minute.": ("A summary appears after a session of at least one minute.", "El resumen aparece tras una partida de al menos un minuto.", "Nach mindestens einer Minute Spiel erscheint die Bilanz.", "Il riepilogo appare dopo almeno un minuto di gioco."),
+    "FPS moyen": ("Average FPS", "FPS medios", "Ø FPS", "FPS medi"),
+    "FPS bas": ("Low FPS", "FPS mínimos", "Niedrige FPS", "FPS minimi"),
+    "Processeur max": ("Max CPU", "CPU máx.", "CPU max.", "CPU max"),
+    "Puce max": ("Max GPU", "GPU máx.", "GPU max.", "GPU max"),
+    "Puissance": ("Power", "Potencia", "Leistung", "Potenza"),
+    "Jeu hors Steam": ("Non-Steam game", "Juego fuera de Steam", "Steam-fremdes Spiel", "Gioco non Steam"),
+    "Batterie faible : {} %": ("Low battery: {} %", "Batería baja: {} %", "Akku schwach: {} %", "Batteria scarica: {} %"),
+    "La console chauffe : {} °C": ("The console is hot: {} °C", "La consola se calienta: {} °C", "Die Konsole wird heiß: {} °C", "La console scalda: {} °C"),
+    # LSFG
+    "JEUX": ("GAMES", "JUEGOS", "SPIELE", "GIOCHI"),
+    "Précédents": ("Previous", "Anteriores", "Zurück", "Precedenti"),
+    "Suivants": ("Next", "Siguientes", "Weiter", "Successivi"),
+    "Qualité du flux": ("Flow scale", "Calidad del flujo", "Flussqualität", "Qualità del flusso"),
+    "Mode léger": ("Performance mode", "Modo ligero", "Leichtmodus", "Modalità leggera"),
+    "Créer un profil LSFG": ("Create an LSFG profile", "Crear perfil LSFG", "LSFG-Profil anlegen", "Crea profilo LSFG"),
+    "Supprimer le profil": ("Delete profile", "Borrar perfil", "Profil löschen", "Elimina profilo"),
+    "LSFG n'est pas installé.": ("LSFG is not installed.", "LSFG no está instalado.", "LSFG ist nicht installiert.", "LSFG non è installato."),
+    "Installe-le avec le module Decky LSFG-VK.": ("Install it with the Decky LSFG-VK plugin.", "Instálalo con el módulo Decky LSFG-VK.", "Installiere es mit dem Decky-Plugin LSFG-VK.", "Installalo con il plugin Decky LSFG-VK."),
+    "Aucun jeu installé trouvé.": ("No installed game found.", "No se han encontrado juegos.", "Keine installierten Spiele.", "Nessun gioco installato."),
+    "LSFG est chargé : les changements s'appliquent en direct.": ("LSFG is loaded: changes apply live.", "LSFG está cargado: los cambios se aplican al momento.", "LSFG ist geladen: Änderungen gelten sofort.", "LSFG è caricato: le modifiche sono immediate."),
+    "LSFG n'est pas chargé dans ce jeu : relance le jeu.": ("LSFG is not loaded in this game: restart the game.", "LSFG no está cargado en este juego: reinícialo.", "LSFG ist in diesem Spiel nicht geladen: Spiel neu starten.", "LSFG non è caricato in questo gioco: riavvialo."),
+    "Les réglages seront pris au prochain lancement du jeu.": ("Settings apply the next time the game starts.", "Los ajustes se aplican al próximo inicio del juego.", "Gilt ab dem nächsten Spielstart.", "Valgono dal prossimo avvio del gioco."),
+    "Ce jeu n'a pas de profil LSFG.": ("This game has no LSFG profile.", "Este juego no tiene perfil LSFG.", "Dieses Spiel hat kein LSFG-Profil.", "Questo gioco non ha un profilo LSFG."),
+    "Réglage LSFG non enregistré": ("LSFG setting not saved", "Ajuste LSFG no guardado", "LSFG-Einstellung nicht gespeichert", "Impostazione LSFG non salvata"),
+    "Profil LSFG non créé": ("LSFG profile not created", "Perfil LSFG no creado", "LSFG-Profil nicht angelegt", "Profilo LSFG non creato"),
+    "Profil LSFG non supprimé": ("LSFG profile not deleted", "Perfil LSFG no borrado", "LSFG-Profil nicht gelöscht", "Profilo LSFG non eliminato"),
+    # limite de charge
+    "LIMITE DE CHARGE À 80 % · GLEIPNIR": ("80 % CHARGE LIMIT · GLEIPNIR", "LÍMITE DE CARGA AL 80 % · GLEIPNIR", "LADEGRENZE 80 % · GLEIPNIR", "LIMITE DI CARICA 80 % · GLEIPNIR"),
+    "Installer la limite à 80 %": ("Install the 80 % limit", "Instalar el límite del 80 %", "80-%-Grenze installieren", "Installa il limite 80 %"),
+    "Lancer le test (5 min)": ("Run the test (5 min)", "Lanzar la prueba (5 min)", "Test starten (5 Min.)", "Avvia il test (5 min)"),
+    "Activer la limite": ("Turn the limit on", "Activar el límite", "Grenze einschalten", "Attiva il limite"),
+    "Désactiver la limite": ("Turn the limit off", "Desactivar el límite", "Grenze ausschalten", "Disattiva il limite"),
+    "Pas installée": ("Not installed", "No instalado", "Nicht installiert", "Non installato"),
+    "Désactivée": ("Off", "Desactivado", "Ausgeschaltet", "Disattivato"),
+    "Test en cours…": ("Test running…", "Prueba en curso…", "Test läuft…", "Test in corso…"),
+    "À vérifier sur ta console": ("To be verified on your console", "Por verificar en tu consola", "Auf deiner Konsole zu prüfen", "Da verificare sulla tua console"),
+    "Active : la charge s'arrête à 80 %": ("Active: charging stops at 80 %", "Activo: la carga se detiene al 80 %", "Aktiv: Laden stoppt bei 80 %", "Attivo: la carica si ferma all'80 %"),
+    "La batterie s'use moins si elle ne reste pas à 100 %.": ("A battery ages slower when it is not kept at 100 %.", "La batería se desgasta menos si no está siempre al 100 %.", "Der Akku altert langsamer, wenn er nicht auf 100 % steht.", "La batteria si usura meno se non resta al 100 %."),
+    "Rien ne change avant un test réussi sur ta console.": ("Nothing changes until a test passes on your console.", "Nada cambia hasta que una prueba tenga éxito.", "Nichts ändert sich, bevor ein Test besteht.", "Nulla cambia finché un test non riesce."),
+    "La console charge normalement, jusqu'à 100 %.": ("The console charges normally, up to 100 %.", "La consola carga con normalidad, hasta el 100 %.", "Die Konsole lädt normal bis 100 %.", "La console si carica normalmente, fino al 100 %."),
+    "Garde le chargeur branché, ne touche à rien pendant 5 minutes.": ("Keep the charger plugged in and wait 5 minutes.", "Deja el cargador conectado y espera 5 minutos.", "Ladegerät angeschlossen lassen, 5 Minuten warten.", "Lascia il caricatore collegato e attendi 5 minuti."),
+    "Branche le chargeur, batterie entre 10 et 90 %, puis lance le test.": ("Plug in the charger, battery between 10 and 90 %, then run the test.", "Conecta el cargador, batería entre 10 y 90 %, y lanza la prueba.", "Ladegerät anschließen, Akku 10–90 %, dann Test starten.", "Collega il caricatore, batteria tra 10 e 90 %, poi avvia il test."),
+    "Tant qu'il n'a pas réussi, la charge n'est pas limitée.": ("Until it passes, charging is not limited.", "Mientras no tenga éxito, la carga no se limita.", "Bis dahin wird das Laden nicht begrenzt.", "Finché non riesce, la carica non è limitata."),
+    "Elle reprend à 77 %.": ("It resumes at 77 %.", "Se reanuda al 77 %.", "Bei 77 % wird wieder geladen.", "Riprende al 77 %."),
+    "Après une mise à jour d'Armada, le test est à refaire.": ("After an Armada update, run the test again.", "Tras actualizar Armada, repite la prueba.", "Nach einem Armada-Update Test wiederholen.", "Dopo un aggiornamento di Armada, ripeti il test."),
+    "Dernier test : échec, la limite ne marche pas sur ce noyau.": ("Last test failed: the limit does not work on this kernel.", "Última prueba fallida: el límite no funciona con este núcleo.", "Letzter Test fehlgeschlagen: geht mit diesem Kernel nicht.", "Ultimo test fallito: il limite non funziona con questo kernel."),
+    "Dernier test interrompu (chargeur débranché ?).": ("Last test interrupted (charger unplugged?).", "Última prueba interrumpida (¿cargador desconectado?).", "Letzter Test abgebrochen (Ladegerät getrennt?).", "Ultimo test interrotto (caricatore scollegato?)."),
+    "Test refusé : vérifie que ça charge, entre 10 et 90 %.": ("Test refused: make sure it is charging, between 10 and 90 %.", "Prueba rechazada: comprueba que carga, entre 10 y 90 %.", "Test abgelehnt: muss laden, zwischen 10 und 90 %.", "Test rifiutato: deve essere in carica, tra 10 e 90 %."),
+}
+
+
+def tr(text: str, lang: str | None = None) -> str:
+    column = _COLUMN.get(lang or current)
+    found = T.get(text) if column is not None else None
+    return found[column] if found else text
+
+
+def tf(template: str, *values) -> str:
+    """Une phrase à trous."""
+    return tr(template).format(*values)
+
+
+def steam_language(home: str) -> str | None:
+    try:
+        with open(os.path.join(home, ".steam/registry.vdf"), encoding="utf-8", errors="replace") as f:
+            found = re.search(r'"language"\s+"([a-z]+)"', f.read())
+    except OSError:
+        return None
+    return _STEAM.get(found.group(1), "en") if found else None
+
+
+def system_language(home: str | None = None, env: dict | None = None, locale_conf: str = "/etc/locale.conf") -> str:
+    home = home or os.path.expanduser("~")
+    steam = steam_language(home)
+    if steam:
+        return steam
+    env = os.environ if env is None else env
+    value = env.get("LC_ALL") or env.get("LANG") or ""
+    if not value or value.startswith(("C", "POSIX")):
+        try:
+            with open(locale_conf, encoding="utf-8") as f:
+                found = re.search(r'^LANG="?([A-Za-z_.\-0-9]+)', f.read(), re.M)
+            value = found.group(1) if found else ""
+        except OSError:
+            value = ""
+    code = value[:2].lower()
+    return code if code in LANGS else "en"
+
+
+def preferences(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def choose(pref: str | None, system: str) -> str:
+    return pref if pref in LANGS else system
+
+
+current = "fr"

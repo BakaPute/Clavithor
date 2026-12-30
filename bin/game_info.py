@@ -19,6 +19,7 @@ import tomllib
 
 import atomic_json
 import gleipnir_view
+import i18n
 
 PROFILES = ("eco", "balanced", "performance")
 PROFILE_NAMES = {"eco": "Éco", "balanced": "Équilibré", "performance": "Performance"}
@@ -382,11 +383,11 @@ class Alerts:
             for limit in (BATTERY_CRITICAL, BATTERY_LOW):
                 if level <= limit < self.battery:
                     self.battery = limit
-                    return f"Batterie faible : {level} %"
+                    return i18n.tf("Batterie faible : {} %", level)
         temp = max(sample.get("cpu_temp") or 0, sample.get("gpu_temp") or 0)
         if temp >= HOT and not self.hot:
             self.hot = True
-            return f"La console chauffe : {temp:.0f} °C"
+            return i18n.tf("La console chauffe : {} °C", f"{temp:.0f}")
         if temp < COOL:
             self.hot = False
         return None

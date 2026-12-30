@@ -19,6 +19,8 @@ import charge
 import dash_stats
 import finger
 import game_info
+import i18n
+import keyboard_layout
 import kvm_gamescope
 import kvm_control
 import pen_mode as pm
@@ -71,6 +73,7 @@ ICONS = {"Menu Steam": "steam", "Menu rapide": "dots", "Overlay": "layers", "Cap
 RED, AMBER, GREEN = (0.95, 0.42, 0.40), (0.95, 0.68, 0.30), (0.33, 0.83, 0.55)
 
 
+
 def duration(s: int) -> str:
     return "Jamais" if not s else f"{s // 60} min" if s >= 60 else f"{s} s"
 
@@ -105,6 +108,7 @@ def rrect(cr, x, y, w, h, r=18.0):
 
 
 def text(cr, s, x, y, size, color=TXT, align="c", bold=True, max_w=0.0):
+    s = i18n.tr(s)
     cr.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
     cr.set_font_size(size)
     adv = cr.text_extents(s).x_advance
@@ -321,7 +325,8 @@ AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
-                      "input_page": "trackpad", "game_page": "profiles"}
+                      "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto"}
+        self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
         self.notice, self.notice_until = "", 0.0
         self._confirm: tuple[str, float] = ("", 0.0)
@@ -332,6 +337,7 @@ class ModernApp(core.ThorApp):
                 self.prefs.update({k: v for k, v in json.load(f).items() if k in self.prefs})
         except (OSError, ValueError, AttributeError):
             pass
+        self._apply_language()
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
         self.game = game_info.GameWatch(lambda: self.stats.get_stats(), dash_stats.FrameMeter(), REPORT_PATH,
                                         self._kvm_changed, lambda message: GLib.idle_add(self._alert, message))
@@ -343,6 +349,7 @@ class ModernApp(core.ThorApp):
         self._started = False
         asleep = not os.path.exists(AWAKE_FLAG)
         super().__init__()
+        self._apply_keyboard(announce=False)
         self.gesture.natural_scroll = bool(self.prefs["natural_scroll"])
         if kvm_control.wanted():  # activé avant le changement de mode
             self.kvm.start()
@@ -380,6 +387,46 @@ class ModernApp(core.ThorApp):
             atomic_json.write_json_atomic(PREFS_PATH, self.prefs)
         except OSError:
             self.say("Réglage non enregistré")
+
+    # -- langue et clavier ------------------------------------------------------------------------------
+    def _apply_language(self) -> None:
+        i18n.current = i18n.choose(self.prefs["lang"], self.system_lang)
+
+    def _layout_wanted(self) -> str:
+        """La disposition choisie, ou celle qui va avec la langue."""
+        if self.prefs["keyboard"] in keyboard_layout.LAYOUTS:
+            return self.prefs["keyboard"]
+        return {"en": "us"}.get(i18n.current, i18n.current)
+
+    def _apply_keyboard(self, announce: bool = True) -> None:
+        name = self._layout_wanted()
+        self.kb_layout.set_layout(name)
+        line = f"XKB_DEFAULT_LAYOUT={name}\n"
+        try:
+            with open(keyboard_layout.XKB_FILE, encoding="utf-8") as f:
+                before = f.read()
+        except OSError:
+            before = "XKB_DEFAULT_LAYOUT=fr\n" if name != "fr" else ""
+        if before == line:
+            return
+        try:  # lu par la session au démarrage
+            os.makedirs(os.path.dirname(keyboard_layout.XKB_FILE), exist_ok=True)
+            with open(keyboard_layout.XKB_FILE, "w", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            self.say("Réglage non enregistré")
+            return
+        if announce:
+            self.say("Clavier : redémarre la console pour l'appliquer", 6.0)
+
+    def _next_language(self) -> None:
+        self.pref("lang", after(("auto", *i18n.LANGS), self.prefs["lang"]))
+        self._apply_language()
+        self._apply_keyboard()
+
+    def _next_keyboard(self) -> None:
+        self.pref("keyboard", after(("auto", *keyboard_layout.LAYOUTS), self.prefs["keyboard"]))
+        self._apply_keyboard()
 
     def setting(self, **kw) -> None:
         self.gesture.set_settings(**kw)
@@ -454,7 +501,7 @@ class ModernApp(core.ThorApp):
         result = self.tune.answer()
         if result:
             if not result.get("ok"):
-                self.say(f"Refusé : {result.get('error', '?')}", 6.0)
+                self.say(i18n.tf("Refusé : {}", result.get("error", "?")), 6.0)
             self.game.poke()
         elif time.monotonic() - self._tune_asked > 8:
             self.tune.sent = None
@@ -651,7 +698,7 @@ class ModernApp(core.ThorApp):
             (name, game_info.PROFILE_NAMES[name], lambda name=name: self._pick_mode(name),
              lambda name=name: not self._custom_on() and (self.game.data["power"] or {}).get("profile") == name)
             for name in game_info.PROFILES])
-        chips = [(str(i), f"Perso {i + 1}", lambda i=i: self._pick_profile(i),
+        chips = [(str(i), i18n.tf("Perso {}", i + 1), lambda i=i: self._pick_profile(i),
                   lambda i=i: self.tune.profile == i and self._custom_on()) for i in range(len(tune.profiles))]
         if len(tune.profiles) < tuning.MAX_PROFILES:
             chips.append(("new", "+ Nouveau", self._new_profile, lambda: False))
@@ -667,7 +714,7 @@ class ModernApp(core.ThorApp):
             (str(k), f"{k} %", lambda k=k: self._edit_profile("gpu", k), lambda k=k: now["gpu"] == k)
             for k in tuning.GPU_STEPS], 10)
         curves = [("auto", "Du mode", lambda: self._edit_profile("curve", None), lambda: now.get("curve") is None)]
-        curves += [(str(i), f"Courbe {i + 1}", lambda i=i: self._edit_profile("curve", i),
+        curves += [(str(i), i18n.tf("Courbe {}", i + 1), lambda i=i: self._edit_profile("curve", i),
                     lambda i=i: now.get("curve") == i) for i in range(len(tune.curves))]
         out += self._row("cv", left, 556, width, 66, curves, 10)
         out.append(Widget("drop_profile", W - M - 312, 636, 290, 54, "danger", "Supprimer ce profil", self._drop_profile))
@@ -676,7 +723,7 @@ class ModernApp(core.ThorApp):
     def _fan_widgets(self) -> list[Widget]:
         tune = self.tune
         items = [("auto", "Selon le mode", lambda: self._pick_curve(None), lambda: self.tune.fan is None)]
-        items += [(str(i), f"Courbe {i + 1}", lambda i=i: self._pick_curve(i), lambda i=i: self.tune.fan == i)
+        items += [(str(i), i18n.tf("Courbe {}", i + 1), lambda i=i: self._pick_curve(i), lambda i=i: self.tune.fan == i)
                   for i in range(len(tune.curves))]
         if len(tune.curves) < tuning.MAX_CURVES:
             items.append(("new", "+ Nouvelle", self._new_curve, lambda: False))
@@ -765,7 +812,7 @@ class ModernApp(core.ThorApp):
         else:
             temp, pwm = power.get("temperature"), power.get("fan_pwm")
             if temp and pwm is not None:
-                text(cr, f"{temp} °C · ventilateur {pwm * 100 // 255} %", W - M - 22, 122, 22, SUB, "r", False)
+                text(cr, i18n.tf("{} °C · ventilateur {} %", temp, pwm * 100 // 255), W - M - 22, 122, 22, SUB, "r", False)
         if self.tune.profile is None:
             lines = ("Un profil perso règle le processeur, la puce graphique et le ventilateur.",
                      "Touche « + Nouveau » pour en créer un.")
@@ -828,14 +875,14 @@ class ModernApp(core.ThorApp):
                 cr.fill()
                 text(cr, f"{value} %", x, y - 42, 24, TXT)
         temp, pwm = power.get("temperature"), power.get("fan_pwm")
-        now = f"Maintenant : {pwm * 100 // 255} % à {temp} °C" if temp and pwm is not None else ""
+        now = i18n.tf("Maintenant : {} % à {} °C", pwm * 100 // 255, temp) if temp and pwm is not None else ""
         text(cr, now, M + 22, 250, 23, AMBER, "l", False)
         hint = ("Fais glisser les points. Au moins 50 % à 80 °C et 80 % à 90 °C." if tune.fan is not None
                 else "Choisis une courbe, ou crées-en une, pour la dessiner.")
         text(cr, hint, M + 22, 840, 23, SUB, "l", False, max_w=W - 2 * M - 44)
         chosen = tune.profiles[tune.profile] if self._custom_on() else None
         if chosen and chosen.get("curve") is not None:
-            text(cr, f"Le profil Perso {tune.profile + 1} impose sa propre courbe.", M + 22, 918, 23, AMBER, "l", False, max_w=850)
+            text(cr, i18n.tf("Le profil Perso {} impose sa propre courbe.", tune.profile + 1), M + 22, 918, 23, AMBER, "l", False, max_w=850)
 
     def _draw_lsfg(self, cr) -> None:
         data, width = self.game.data, W - 2 * M
@@ -927,10 +974,13 @@ class ModernApp(core.ThorApp):
             ("Répétition des touches", self._repeat_name, self._next_repeat),
             ("Mode stylet", lambda: {"off": "Non", "pen": "Oui", "pen_plus": "Oui +"}[self.pen_mode], lambda: self.set_pen_mode(pm.cycle(self.pen_mode))),
             ("Pavé PS avec Chiaki", lambda: "Auto" if self.ps_cfg["ps_mode_auto"] else "Non", self._flip_ps),
+            ("Langue", lambda: "Auto" if self.prefs["lang"] == "auto" else i18n.LANGS[self.prefs["lang"]], self._next_language),
+            ("Clavier", lambda: "Auto" if self.prefs["keyboard"] == "auto" else keyboard_layout.LAYOUTS[self.prefs["keyboard"]],
+             self._next_keyboard),
         )
         x = M * 2 + lw
         for i, (label, shown, step) in enumerate(choices):
-            out.append(Widget(f"c{i}", x + 10, 138 + i * 102, W - x - M - 20, 92, "choice", label, step, shown))
+            out.append(Widget(f"c{i}", x + 10, 138 + i * 82, W - x - M - 20, 74, "choice", label, step, shown))
         return out
 
     def _flip_ps(self) -> None:
@@ -1097,7 +1147,7 @@ class ModernApp(core.ThorApp):
                 v = st.get(key) or 0
                 text(cr, f"{label} {v:.0f} °C", 480 + i * 150, 42, 23, heat(v) if v >= 70 else SUB, "l")
         if not self.stats.last_write_ok:
-            self.say("Écriture refusée : " + (self.stats.last_error or "luminosité"), 1.0)
+            self.say(i18n.tf("Écriture refusée : {}", self.stats.last_error or i18n.tr("luminosité")), 1.0)
         elif not self.stats.bottom_saved:
             self.say("Luminosité bas non mémorisée : Armada va la remettre", 1.0)
 
@@ -1143,7 +1193,7 @@ class ModernApp(core.ThorApp):
             text(cr, f"{mhz} MHz", x + cw - 22, y + 116, 22, SUB, "r", False)
             share = load / 100
         graph(cr, x + 22, y + 150, cw - 44, 140, list(past["gpu_load"]), 100, accent)
-        text(cr, "Fréquence" + (f" (max {top} MHz)" if top else ""), x + 22, y + 310, 19, SUB, "l", False)
+        text(cr, i18n.tf("Fréquence (max {} MHz)", top) if top else "Fréquence", x + 22, y + 310, 19, SUB, "l", False)
         bar(cr, x + 22, y + 326, cw - 44, 12, mhz / top if top else share, accent)
 
         # images par seconde
@@ -1154,7 +1204,7 @@ class ModernApp(core.ThorApp):
         if fps is None:
             text(cr, "Pendant un jeu, en mode jeu", x + 22, y + 160, 21, SUB, "l", False)
         else:
-            text(cr, f"{1000 / fps:.1f} ms par image", x + 22, y + 152, 21, SUB, "l", False)
+            text(cr, i18n.tf("{} ms par image", f"{1000 / fps:.1f}"), x + 22, y + 152, 21, SUB, "l", False)
         seen = [v for v in past["fps"] if v is not None]
         graph(cr, x + 22, y + 180, cw - 44, 156, list(past["fps"]), max([60] + seen) * 1.1, GREEN)
 
@@ -1164,14 +1214,14 @@ class ModernApp(core.ThorApp):
             card(cr, columns[i], y, cw, 232, title)
         x = columns[0]
         big(x, y + 100, f"{st.get('ram_used_gb', 0):.1f}", "Go")
-        text(cr, f"sur {st.get('ram_total_gb', 0):.1f} Go", x + 22, y + 164, 22, SUB, "l", False)
+        text(cr, i18n.tf("sur {} Go", f"{st.get('ram_total_gb', 0):.1f}"), x + 22, y + 164, 22, SUB, "l", False)
         bar(cr, x + 22, y + 190, cw - 44, 16, st.get("ram_pct", 0) / 100, accent)
         x, bat = columns[1], st.get("bat_cap", 0)
         big(x, y + 100, f"{bat}", "%")
         hours, charging = d.get("bat_hours"), st.get("bat_status") == "Charging"
         if hours is not None:
             left = f"{int(hours)} h {int(hours * 60) % 60:02d}"
-            text(cr, f"Pleine dans {left}" if charging else f"Encore {left} environ", x + 22, y + 164, 22, SUB, "l", False)
+            text(cr, i18n.tf("Pleine dans {}" if charging else "Encore {} environ", left), x + 22, y + 164, 22, SUB, "l", False)
         else:
             text(cr, {"Charging": "En charge", "Full": "Chargée"}.get(st.get("bat_status"), "Sur batterie"),
                  x + 22, y + 164, 22, SUB, "l", False)
@@ -1179,7 +1229,7 @@ class ModernApp(core.ThorApp):
         x, free, total = columns[2], d.get("disk_free"), d.get("disk_total")
         big(x, y + 100, "—" if free is None else f"{free / 1e9:.0f}", "Go libres")
         if total:
-            text(cr, f"sur {total / 1e9:.0f} Go", x + 22, y + 164, 22, SUB, "l", False)
+            text(cr, i18n.tf("sur {} Go", f"{total / 1e9:.0f}"), x + 22, y + 164, 22, SUB, "l", False)
             bar(cr, x + 22, y + 190, cw - 44, 16, 1 - free / total, accent)
 
         # températures, puis réseau et IPKVM
@@ -1207,9 +1257,9 @@ class ModernApp(core.ThorApp):
         rows = []
         if d.get("uptime_s") is not None:
             minutes = int(d["uptime_s"] // 60)
-            rows.append(f"Allumée depuis {minutes // 60} h {minutes % 60:02d}")
+            rows.append(i18n.tf("Allumée depuis {} h {}", minutes // 60, f"{minutes % 60:02d}"))
         if d.get("fan_rpm") is not None:
-            rows.append(f"Ventilateur {d['fan_rpm']} tr/min")
+            rows.append(i18n.tf("Ventilateur {} tr/min", d["fan_rpm"]))
         for i, row in enumerate(rows):
             text(cr, row, w.x + 22, w.y + 118 + i * 30, 21, SUB, "l", False)
         on, seen = self.kvm.running, self.kvm.info.get("connected")

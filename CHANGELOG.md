@@ -3,6 +3,7 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Added:** English, Spanish, German and Italian (bottom screen, remote-control page, Decky panel), following Steam's language by default, and AZERTY, QWERTY US/ES/IT and QWERTZ DE keyboard layouts. English README. New: `bin/i18n.py`, `bin/i18n_web.py`.
 - **Changed:** the bottom bar has five tabs; keyboard, trackpad and split are under **Saisie**, the IPKVM under **Accès**, and each tab's pages are picked at the top.
 - **Added:** your own fan curves (drawn on screen, with safety floors) and power profiles (CPU underclock, GPU ceiling, fan curve), independent from Armada's three modes. A root process started by the Decky plugin writes them to `/etc/armada`, keeping the previous values. New: `bin/tuning.py`, `bin/root_service.py`.
 - **Added:** an LSFG profile manager for every installed game, and a notice telling whether the LSFG layer is loaded in the running game.

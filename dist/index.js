@@ -21,6 +21,41 @@ const runDiagnostics = () => call("run_diagnostics");
 const checkUpdate = () => call("check_update");
 const applyUpdate = () => call("apply_update");
 
+// Le panneau suit la langue de Steam ; il est écrit en français.
+const LANG = ["en", "es", "de", "it"].indexOf((navigator.language || "fr").slice(0, 2));
+const PANEL_TEXTS = {
+    "Mise à jour": ["Update", "Actualización", "Update", "Aggiornamento"],
+    "Vérification…": ["Checking…", "Comprobando…", "Prüfen…", "Controllo…"],
+    "Installée. Decky redémarre…": ["Installed. Decky is restarting…", "Instalada. Decky se reinicia…", "Installiert. Decky startet neu…", "Installato. Decky si riavvia…"],
+    "Nouvelle version": ["New version", "Nueva versión", "Neue Version", "Nuova versione"],
+    "installée :": ["installed:", "instalada:", "installiert:", "installata:"],
+    "À jour": ["Up to date", "Al día", "Aktuell", "Aggiornato"],
+    "Installation…": ["Installing…", "Instalando…", "Installieren…", "Installazione…"],
+    "Mettre à jour": ["Update", "Actualizar", "Aktualisieren", "Aggiorna"],
+    "Rechercher une mise à jour": ["Check for updates", "Buscar actualización", "Nach Update suchen", "Cerca aggiornamenti"],
+    "Mise à jour impossible : ": ["Update failed: ", "No se pudo actualizar: ", "Update fehlgeschlagen: ", "Aggiornamento fallito: "],
+    "Impossible : ": ["Failed: ", "Imposible: ", "Fehlgeschlagen: ", "Impossibile: "],
+    "Diagnostic : tout va bien": ["Diagnostics: all good", "Diagnóstico: todo bien", "Diagnose: alles in Ordnung", "Diagnosi: tutto bene"],
+    "Saisie virtuelle, écran tactile et écran du bas fonctionnent.": ["Virtual input, touchscreen and bottom screen work.", "Entrada virtual, táctil y pantalla inferior funcionan.", "Eingabe, Touch und unterer Bildschirm funktionieren.", "Input virtuale, touch e schermo inferiore funzionano."],
+    "Diagnostic : à vérifier": ["Diagnostics: check needed", "Diagnóstico: revisar", "Diagnose: bitte prüfen", "Diagnosi: da controllare"],
+    "Erreur de diagnostic": ["Diagnostics error", "Error de diagnóstico", "Diagnosefehler", "Errore di diagnosi"],
+    "Tableau de bord": ["Dashboard", "Panel de datos", "Übersicht", "Pannello"],
+    "Jeu": ["Game", "Juego", "Spiel", "Gioco"],
+    "Pavé tactile": ["Trackpad", "Panel táctil", "Touchpad", "Touchpad"],
+    "Clavier": ["Keyboard", "Teclado", "Tastatur", "Tastiera"],
+    "Mixte (pavé + clavier)": ["Split (trackpad + keyboard)", "Mixto (panel + teclado)", "Geteilt (Touchpad + Tastatur)", "Misto (touchpad + tastiera)"],
+    "Accès rapide": ["Quick access", "Acceso rápido", "Schnellzugriff", "Accesso rapido"],
+    "Réglages": ["Settings", "Ajustes", "Einstellungen", "Impostazioni"],
+    "Écran du bas": ["Bottom screen", "Pantalla inferior", "Unterer Bildschirm", "Schermo inferiore"],
+    "Activer": ["Enable", "Activar", "Aktivieren", "Attiva"],
+    "Tous les réglages sont sur l'écran du bas, onglet Réglages": ["All settings are on the bottom screen, Settings tab", "Todos los ajustes están en la pantalla inferior, pestaña Ajustes", "Alle Einstellungen: unterer Bildschirm, Reiter Optionen", "Tutte le impostazioni sono sullo schermo inferiore, scheda Opzioni"],
+    "Page affichée": ["Page shown", "Página mostrada", "Angezeigte Seite", "Pagina mostrata"],
+    "Dépannage": ["Troubleshooting", "Solución de problemas", "Fehlerbehebung", "Risoluzione problemi"],
+    "Test en cours…": ["Testing…", "Probando…", "Test läuft…", "Test in corso…"],
+    "Lancer le diagnostic": ["Run diagnostics", "Ejecutar diagnóstico", "Diagnose starten", "Avvia diagnosi"]
+};
+const tr = (text) => (LANG >= 0 && PANEL_TEXTS[text]) ? PANEL_TEXTS[text][LANG] : text;
+
 // --- panel logic (pure functions, tested by tests/test_panel_logic.cjs) ---
 const HOLD_MS = 3000;
 const HARDWARE_KEYS = ["vol_pct", "vol_muted", "top_bright_pct", "bot_bright_pct"];
@@ -56,19 +91,19 @@ function UpdateSection() {
             setInfo(res);
             if (res && res.error) toaster.toast({ title: "Clavithor", body: res.error });
         } catch (e) {
-            toaster.toast({ title: "Clavithor", body: "Mise à jour impossible : " + String(e) });
+            toaster.toast({ title: "Clavithor", body: tr("Mise à jour impossible : ") + String(e) });
         } finally {
             setBusy("");
         }
     };
     SP_REACT.useEffect(() => { run("check", checkUpdate); }, []);
-    const text = !info ? "Vérification…"
+    const text = !info ? tr("Vérification…")
         : info.error ? info.error
-        : info.updated ? "Installée. Decky redémarre…"
-        : info.available ? `Nouvelle version ${info.latest} (installée : ${info.current})`
-        : `À jour (${info.current})`;
+        : info.updated ? tr("Installée. Decky redémarre…")
+        : info.available ? `${tr("Nouvelle version")} ${info.latest} (${tr("installée :")} ${info.current})`
+        : `${tr("À jour")} (${info.current})`;
     return SP_JSX.jsxs(DFL.PanelSection, {
-        title: "Mise à jour",
+        title: tr("Mise à jour"),
         children: [
             SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: "Clavithor", description: text }) }),
             SP_JSX.jsx(DFL.PanelSectionRow, {
@@ -76,8 +111,8 @@ function UpdateSection() {
                     layout: "below",
                     disabled: busy !== "",
                     onClick: () => (info && info.available) ? run("apply", applyUpdate) : run("check", checkUpdate),
-                    children: busy === "apply" ? "Installation…" : busy === "check" ? "Vérification…"
-                        : (info && info.available) ? "Mettre à jour" : "Rechercher une mise à jour"
+                    children: busy === "apply" ? tr("Installation…") : busy === "check" ? tr("Vérification…")
+                        : (info && info.available) ? tr("Mettre à jour") : tr("Rechercher une mise à jour")
                 })
             })
         ]
@@ -114,7 +149,7 @@ function Content() {
         try {
             await send(value);
         } catch (e) {
-            toaster.toast({ title: "Clavithor", body: "Impossible : " + String(e) });
+            toaster.toast({ title: "Clavithor", body: tr("Impossible : ") + String(e) });
             delete editedAt.current[key];
             refreshStatus();
         }
@@ -125,35 +160,35 @@ function Content() {
         try {
             const rep = await runDiagnostics();
             toaster.toast(rep && rep.all_passed
-                ? { title: "Diagnostic : tout va bien", body: "Saisie virtuelle, écran tactile et écran du bas fonctionnent." }
-                : { title: "Diagnostic : à vérifier", body: JSON.stringify(rep?.checks || {}) });
+                ? { title: tr("Diagnostic : tout va bien"), body: tr("Saisie virtuelle, écran tactile et écran du bas fonctionnent.") }
+                : { title: tr("Diagnostic : à vérifier"), body: JSON.stringify(rep?.checks || {}) });
         } catch (e) {
-            toaster.toast({ title: "Erreur de diagnostic", body: String(e) });
+            toaster.toast({ title: tr("Erreur de diagnostic"), body: String(e) });
         } finally {
             setDiagRunning(false);
         }
     };
 
     const modeOptions = [
-        { data: "dash", label: "Tableau de bord" },
-        { data: "game", label: "Jeu" },
-        { data: "trackpad", label: "Pavé tactile" },
-        { data: "keyboard", label: "Clavier" },
-        { data: "split", label: "Mixte (pavé + clavier)" },
-        { data: "quick", label: "Accès rapide" },
+        { data: "dash", label: tr("Tableau de bord") },
+        { data: "game", label: tr("Jeu") },
+        { data: "trackpad", label: tr("Pavé tactile") },
+        { data: "keyboard", label: tr("Clavier") },
+        { data: "split", label: tr("Mixte (pavé + clavier)") },
+        { data: "quick", label: tr("Accès rapide") },
         { data: "kvm", label: "IPKVM" },
-        { data: "settings", label: "Réglages" }
+        { data: "settings", label: tr("Réglages") }
     ];
 
     return SP_JSX.jsxs(SP_JSX.Fragment, {
         children: [
             SP_JSX.jsxs(DFL.PanelSection, {
-                title: "Écran du bas",
+                title: tr("Écran du bas"),
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.ToggleField, {
-                            label: "Activer",
-                            description: "Tous les réglages sont sur l'écran du bas, onglet Réglages",
+                            label: tr("Activer"),
+                            description: tr("Tous les réglages sont sur l'écran du bas, onglet Réglages"),
                             checked: status.enabled,
                             disabled: loading || busy,
                             onChange: async (val) => {
@@ -165,7 +200,7 @@ function Content() {
                     }),
                     status.enabled && SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsx(DFL.Field, {
-                            label: "Page affichée",
+                            label: tr("Page affichée"),
                             childrenLayout: "below",
                             childrenContainerWidth: "max",
                             children: SP_JSX.jsx(DFL.Dropdown, {
@@ -179,13 +214,13 @@ function Content() {
             }),
             SP_JSX.jsx(UpdateSection, {}),
             SP_JSX.jsx(DFL.PanelSection, {
-                title: "Dépannage",
+                title: tr("Dépannage"),
                 children: SP_JSX.jsx(DFL.PanelSectionRow, {
                     children: SP_JSX.jsx(DFL.ButtonItem, {
                         layout: "below",
                         disabled: diagRunning,
                         onClick: diagnose,
-                        children: diagRunning ? "Test en cours…" : "Lancer le diagnostic"
+                        children: diagRunning ? tr("Test en cours…") : tr("Lancer le diagnostic")
                     })
                 })
             })
