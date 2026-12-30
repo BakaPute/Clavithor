@@ -26,6 +26,7 @@ import kvm_gamescope
 import kvm_control
 import pen_mode as pm
 import thor_app as core
+import rgb
 import tuning
 from thor_app import GLib
 
@@ -35,9 +36,24 @@ M = 14.0
 
 core.MODES = tuple(core.MODES) + ("dash", "game", "quick", "kvm")  # before ThorApp() loads the saved mode
 
-ACCENTS = {"Cyan": (0.20, 0.80, 0.90), "Violet": (0.66, 0.52, 0.98), "Vert": (0.30, 0.85, 0.55),
-           "Ambre": (0.98, 0.70, 0.25), "Rose": (0.98, 0.45, 0.62)}
-CARD, CARD_HI, LINE = (0.075, 0.085, 0.11), (0.13, 0.15, 0.19), (0.17, 0.19, 0.25)
+ACCENTS = {"Cyan": (0.20, 0.80, 0.90), "Bleu": (0.38, 0.62, 1.00), "Violet": (0.66, 0.52, 0.98),
+           "Rose": (0.98, 0.45, 0.62), "Rouge": (1.00, 0.38, 0.36), "Orange": (1.00, 0.55, 0.20),
+           "Ambre": (0.98, 0.70, 0.25), "Jaune": (0.96, 0.90, 0.30), "Vert": (0.30, 0.85, 0.55),
+           "Blanc": (0.92, 0.93, 0.96)}
+# Couleur des menus : (cartes, touches et surbrillance, lignes de réglage, traits, pavé tactile). Le fond reste noir.
+THEMES = {
+    "Noir": ((0.075, 0.085, 0.11), (0.13, 0.15, 0.19), (0.10, 0.115, 0.15), (0.17, 0.19, 0.25), (0.035, 0.040, 0.052)),
+    "Nuit": ((0.050, 0.080, 0.155), (0.105, 0.165, 0.290), (0.075, 0.118, 0.215), (0.16, 0.24, 0.40), (0.028, 0.045, 0.095)),
+    "Graphite": ((0.115, 0.115, 0.120), (0.200, 0.200, 0.210), (0.155, 0.155, 0.163), (0.28, 0.28, 0.30), (0.060, 0.060, 0.064)),
+    "Prune": ((0.115, 0.058, 0.135), (0.215, 0.115, 0.250), (0.160, 0.085, 0.188), (0.30, 0.18, 0.35), (0.062, 0.030, 0.075)),
+    "Forêt": ((0.045, 0.105, 0.080), (0.095, 0.200, 0.150), (0.068, 0.150, 0.113), (0.14, 0.28, 0.21), (0.025, 0.060, 0.045)),
+    "Brique": ((0.135, 0.062, 0.052), (0.250, 0.120, 0.098), (0.188, 0.088, 0.073), (0.35, 0.18, 0.15), (0.075, 0.032, 0.027)),
+    "Contour": ((0.000, 0.000, 0.000), (0.160, 0.165, 0.185), (0.065, 0.068, 0.078), (0.32, 0.34, 0.40), (0.000, 0.000, 0.000)),
+}
+CARD, CARD_HI, FIELD, LINE, PAD = THEMES["Noir"]
+OUTLINE = False
+CORNERS = {"square": ("Carrés", 0.25), "normal": ("Normaux", 1.0), "round": ("Très ronds", 1.7)}
+ROUND = 1.0
 TXT, SUB = (0.90, 0.92, 0.96), (0.52, 0.56, 0.64)
 BLANK_CHOICES, HIDE_CHOICES = (0, 15, 30, 60, 120, 300), (0, 5, 10, 30)
 REPEAT = {"Lente": (500, 110), "Normale": (350, 60), "Rapide": (250, 35)}
@@ -58,7 +74,7 @@ QUICK = (
     ("Copier", (CTRL, KC)), ("Coller", (CTRL, KV)), ("Tout choisir", (CTRL, KA_FR)), ("Annuler", (CTRL, KZ_FR)),
     ("Précédent", (PREV,)), ("Lecture", (PLAY,)), ("Suivant", (NEXT,)), ("Entrée", (ENTER,)),
 )
-CHIPS = ("Menu Steam", "Menu rapide", "Échap", "Alt + Tab", "Entrée")
+CHIPS = ("Menu Steam", "Menu rapide", "Échap", "Alt + Tab", "Entrée")  # au-dessus du pavé, à défaut de choix
 TABS = (("dash", "Infos", "dash"), ("game", "Jeu", "game"), ("input", "Saisie", "keyboard"),
         ("quick", "Accès", "quick"), ("settings", "Réglages", "settings"))
 GROUPS = {"input": ("trackpad", "keyboard", "split"), "quick": ("quick", "kvm")}
@@ -66,6 +82,27 @@ INPUT_PAGES = (("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"
 QUICK_PAGES = (("quick", "Raccourcis"), ("kvm", "IPKVM"))
 GAME_PAGES = (("profiles", "Profils"), ("fan", "Ventilo"), ("lsfg", "LSFG"), ("charge", "Batterie"))
 LSFG_ROWS = 5
+# Réglages : les catégories à gauche, leurs réglages dans une colonne qui défile à droite.
+SETTINGS_PAGES = (("pointer", "Pointeur", "trackpad"), ("keyboard", "Clavier", "keyboard"), ("screen", "Écran", "bottom"),
+                  ("look", "Apparence", "layers"), ("lights", "Lumières", "light"))
+CAT_W = 300.0
+PANE_X = M * 2 + CAT_W
+PANE_W = W - PANE_X - M
+PANE_TOP, PANE_BOTTOM = 102.0, 948.0
+DRAG_PX = 16.0  # en deçà, c'est un toucher ; au-delà, un glissement
+WAKE_PAGES = (("dash", "Infos"), ("game", "Jeu"), ("trackpad", "Pavé"), ("keyboard", "Clavier"), ("quick", "Raccourcis"),
+              ("last", "La dernière utilisée"))
+SWATCHES = ("FF0000", "FF5000", "FFB000", "FFF000", "00FF30", "00FFC0", "00C8FF", "0040FF", "8000FF", "FF2D6F", "FFFFFF")
+EFFECT_NAMES = {"static": "Fixe", "breathe": "Respiration", "rotate": "Rotation", "rainbow": "Arc-en-ciel",
+                "temperature": "Selon la température", "battery": "Selon la batterie"}
+RGB_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "rgb.json")
+
+
+def apply_theme(theme: str, corners: str) -> None:
+    global CARD, CARD_HI, FIELD, LINE, PAD, OUTLINE, ROUND
+    CARD, CARD_HI, FIELD, LINE, PAD = THEMES.get(theme, THEMES["Noir"])
+    OUTLINE = theme == "Contour"
+    ROUND = CORNERS.get(corners, CORNERS["normal"])[1]
 FAN_X, FAN_Y, FAN_W, FAN_H = M + 100, 280.0, W - 2 * M - 140, 470.0
 DASH_CHOICES = (60, 300, 900, 0)
 ICONS = {"Menu Steam": "steam", "Menu rapide": "dots", "Overlay": "layers", "Capture": "camera", "Échap": "esc",
@@ -95,13 +132,17 @@ class Widget:
     action: Callable | None = None  # button/toggle/choice: (); slider: (fraction); hold: "left" | "right"
     value: object = None            # callable giving the fraction, the on/off state or the text to show
     icon: str = ""
+    shown: Callable | None = None   # slider: the text to show instead of the percentage
+    clip: bool = False              # inside the scrolling settings pane: only touchable where it is visible
 
     def has(self, px, py):
+        if self.clip and not PANE_TOP <= py <= PANE_BOTTOM:
+            return False
         return self.x <= px <= self.x + self.w and self.y <= py <= self.y + self.h
 
 
 def rrect(cr, x, y, w, h, r=18.0):
-    r = min(r, w / 2, h / 2)
+    r = min(r * ROUND, w / 2, h / 2)
     cr.new_sub_path()
     for cx, cy, a in ((x + w - r, y + r, -90), (x + w - r, y + h - r, 0), (x + r, y + h - r, 90), (x + r, y + r, 180)):
         cr.arc(cx, cy, r, math.radians(a), math.radians(a + 90))
@@ -204,6 +245,12 @@ def icon(cr, name, cx, cy, color, size=30.0):
     elif name == "dots":
         for x in (5, 12, 19):
             circle(x, 12, 1.4)
+    elif name == "light":
+        circle(12, 10, 5)
+        path((9.5, 16.5), (14.5, 16.5))
+        path((10.5, 20), (13.5, 20))
+        for a, b in (((12, 1), (12, 2.5)), ((3.5, 10), (5, 10)), ((19, 10), (20.5, 10)), ((5.5, 3.5), (6.8, 4.8)), ((18.5, 3.5), (17.2, 4.8))):
+            path(a, b)
     elif name == "layers":
         path((12, 3), (21, 8), (12, 13), (3, 8), close=True)
         path((3, 13), (12, 18), (21, 13))
@@ -273,7 +320,13 @@ def icon(cr, name, cx, cy, color, size=30.0):
 def card(cr, x, y, w, h, title="", r=22.0):
     rrect(cr, x, y, w, h, r)
     cr.set_source_rgb(*CARD)
-    cr.fill()
+    if OUTLINE:
+        cr.fill_preserve()
+        cr.set_source_rgb(*LINE)
+        cr.set_line_width(2)
+        cr.stroke()
+    else:
+        cr.fill()
     if title:
         text(cr, title, x + 22, y + 30, 21, SUB, "l")
 
@@ -326,7 +379,9 @@ AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "
 class ModernApp(core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
-                      "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80}
+                      "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
+                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer",
+                      "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
         self.notice, self.notice_until = "", 0.0
@@ -339,6 +394,13 @@ class ModernApp(core.ThorApp):
         except (OSError, ValueError, AttributeError):
             pass
         self._apply_language()
+        apply_theme(self.prefs["theme"], self.prefs["corners"])
+        self._scroll, self._content_h = 0.0, 0.0  # page Réglages
+        self._open: str | None = None             # liste déroulée
+        self._reveal = False
+        self._list_touch: dict[int, list] = {}    # doigt -> [x, y, défilement, widget, geste]
+        self.lights = rgb.load(RGB_PATH)
+        self.has_lights = rgb.Leds().available()
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
         self.game = game_info.GameWatch(lambda: self.stats.get_stats(), dash_stats.FrameMeter(), REPORT_PATH,
                                         self._kvm_changed, lambda message: GLib.idle_add(self._alert, message))
@@ -356,8 +418,9 @@ class ModernApp(core.ThorApp):
         if kvm_control.wanted():  # activé avant le changement de mode
             self.kvm.start()
         self.screen_off = asleep  # console tout juste allumée : écran noir jusqu'au premier toucher
-        if asleep and self.mode != "ps":
-            self.mode = "dash"  # et ce premier toucher ouvre le tableau de bord
+        wake = self.prefs["wake_page"]
+        if asleep and self.mode != "ps" and wake != "last" and wake in dict(WAKE_PAGES):
+            self.mode = wake  # et ce premier toucher ouvre la page choisie (le tableau de bord, à défaut)
         self.dash.source = self.stats.get_stats
         self.finger_drag = None
         if not self.desktop:  # Steam ne défile qu'au doigt : le glissement du pavé en devient un
@@ -421,14 +484,37 @@ class ModernApp(core.ThorApp):
         if announce:
             self.say("Clavier : redémarre la console pour l'appliquer", 6.0)
 
-    def _next_language(self) -> None:
-        self.pref("lang", after(("auto", *i18n.LANGS), self.prefs["lang"]))
+    def _set_language(self, value: str) -> None:
+        self.pref("lang", value)
         self._apply_language()
         self._apply_keyboard()
 
-    def _next_keyboard(self) -> None:
-        self.pref("keyboard", after(("auto", *keyboard_layout.LAYOUTS), self.prefs["keyboard"]))
+    def _set_keyboard(self, value: str) -> None:
+        self.pref("keyboard", value)
         self._apply_keyboard()
+
+    def _set_look(self, key: str, value: str) -> None:
+        self.pref(key, value)
+        apply_theme(self.prefs["theme"], self.prefs["corners"])
+
+    def _chips(self) -> list[str]:
+        """Les cinq raccourcis au-dessus du pavé."""
+        known, chosen = dict(QUICK), self.prefs["chips"]
+        chosen = chosen if isinstance(chosen, list) else []
+        return [chosen[i] if i < len(chosen) and chosen[i] in known else name for i, name in enumerate(CHIPS)]
+
+    def _set_chip(self, index: int, name: str) -> None:
+        chips = self._chips()
+        chips[index] = name
+        self.pref("chips", chips)
+
+    def _set_light(self, key: str, value) -> None:
+        self.lights = rgb.clean(dict(self.lights, **{key: value}))
+        try:
+            os.makedirs(os.path.dirname(RGB_PATH), exist_ok=True)
+            atomic_json.write_json_atomic(RGB_PATH, self.lights)  # la partie administrateur le relit aussitôt
+        except OSError:
+            self.say("Réglage non enregistré")
 
     def setting(self, **kw) -> None:
         self.gesture.set_settings(**kw)
@@ -584,8 +670,8 @@ class ModernApp(core.ThorApp):
         out += self._header_widgets()
         if self.mode == "trackpad":
             cw = (W - M * 6) / 5
-            out += [Widget("chip_" + n, M + i * (cw + M), 94, cw, 72, "button", n, lambda n=n: self.shortcut(n))
-                    for i, n in enumerate(CHIPS)]
+            out += [Widget(f"chip{i}_" + n, M + i * (cw + M), 94, cw, 72, "button", n, lambda n=n: self.shortcut(n))
+                    for i, n in enumerate(self._chips())]
             half = (W - M * 3) / 2
             out += [Widget("left", M, 858, half, 100, "hold", "Clic gauche", "left"),
                     Widget("right", M * 2 + half, 858, half, 100, "hold", "Clic droit", "right")]
@@ -1027,17 +1113,54 @@ class ModernApp(core.ThorApp):
                        "refused": "Test refusé : vérifie que ça charge, entre 10 et 90 %."}[last]
             text(cr, message, W / 2, 928, 23, AMBER, bold=False, max_w=width - 60)
 
-    def _settings_widgets(self) -> list[Widget]:
+    def _open_settings(self, page: str) -> None:
+        self.pref("settings_page", page)
+        self._scroll, self._open = 0.0, None
+
+    def _toggle_list(self, wid: str) -> None:
+        self._open = None if self._open == wid else wid
+        self._reveal = self._open is not None
+
+    def _choose(self, choose: Callable, value) -> None:
+        self._open = None
+        choose(value)
+
+    # Chaque ligne de la colonne est une liste de widgets côte à côte.
+    def _r_slider(self, wid, label, act, value, shown=None) -> list:
+        return [[Widget(wid, 0, 0, 0, 96, "slider", label, act, value, shown=shown)]]
+
+    def _r_switch(self, wid, label, state, flip) -> list:
+        return [[Widget(wid, 0, 0, 0, 72, "switch", label, flip, state)]]
+
+    def _r_note(self, wid, label, height=52) -> list:
+        return [[Widget(wid, 0, 0, 0, height, "note", label, lambda: None)]]
+
+    def _r_select(self, wid, label, options, current, choose) -> list:
+        """Une liste déroulante : options = [(valeur, texte)]."""
+        names = dict(options)
+        rows = [[Widget(wid, 0, 0, 0, 76, "select", label, lambda: self._toggle_list(wid),
+                        lambda: (str(names.get(current(), "—")), self._open == wid))]]
+        if self._open == wid:
+            rows += [[Widget(f"{wid}={value}", 0, 0, 0, 64, "option", name,
+                             lambda value=value: self._choose(choose, value), lambda value=value: current() == value)]
+                     for value, name in options]
+        return rows
+
+    def _r_swatches(self, prefix, colors, current, choose) -> list:
+        """Une rangée de pastilles : colors = [(valeur, couleur affichée)]."""
+        return [[Widget(f"{prefix}{value}", 0, 0, 0, 76, "swatch", "", lambda value=value: choose(value),
+                        lambda value=value, color=color: (color, current() == value)) for value, color in colors]]
+
+    def _page_pointer(self) -> list:
         g = self.gesture
-        lw = 606.0
-        out = [
-            Widget("sens", M + 10, 138, lw - 20, 96, "slider", "Vitesse du pointeur",
-                   lambda f: g.set_settings(sensitivity=SENS_MIN * (SENS_MAX / SENS_MIN) ** f),
-                   lambda: math.log(g.sensitivity / SENS_MIN) / math.log(SENS_MAX / SENS_MIN)),
-            Widget("scroll", M + 10, 240, lw - 20, 96, "slider", "Vitesse du défilement",
-                   lambda f: g.set_settings(scroll_speed=1 + round(f * 4)), lambda: (g.scroll_speed - 1) / 4),
-        ]
+        rows = self._r_slider("sens", "Vitesse du pointeur",
+                              lambda f: g.set_settings(sensitivity=SENS_MIN * (SENS_MAX / SENS_MIN) ** f),
+                              lambda: math.log(g.sensitivity / SENS_MIN) / math.log(SENS_MAX / SENS_MIN))
+        rows += self._r_slider("scroll", "Vitesse du défilement",
+                               lambda f: g.set_settings(scroll_speed=1 + round(f * 4)), lambda: (g.scroll_speed - 1) / 4)
         toggles = (
+            ("Glisser = doigt (Steam)", lambda: self.prefs["drag_finger"],
+             lambda: self.pref("drag_finger", not self.prefs["drag_finger"])),
             ("Toucher = clic", lambda: g.tap_to_click, lambda: self.setting(tap_to_click=not g.tap_to_click)),
             ("Défilement naturel", lambda: self.prefs["natural_scroll"], lambda: self.pref("natural_scroll", not self.prefs["natural_scroll"])),
             ("Inertie du curseur", lambda: g.glide_enabled, lambda: self.setting(glide=not g.glide_enabled)),
@@ -1047,27 +1170,112 @@ class ModernApp(core.ThorApp):
             ("Clic milieu à 3 doigts", lambda: g.three_finger_middle_click, lambda: self.setting(three_finger_middle_click=not g.three_finger_middle_click)),
             ("Balayages à 3 doigts", lambda: g.three_finger_swipe_enabled, lambda: self.setting(three_finger_swipe_enabled=not g.three_finger_swipe_enabled)),
         )
-        toggles = (("Glisser = doigt (Steam)", lambda: self.prefs["drag_finger"],
-                    lambda: self.pref("drag_finger", not self.prefs["drag_finger"])),) + toggles
         for i, (label, state, flip) in enumerate(toggles):
-            out.append(Widget(f"t{i}", M + 10, 344 + i * 68, lw - 20, 64, "switch", label, flip, state))
-        choices = (
-            ("Extinction auto", lambda: duration(self.prefs["blank_s"]), lambda: self.pref("blank_s", after(BLANK_CHOICES, self.prefs["blank_s"]))),
-            ("Extinction si masqué", lambda: duration(self.prefs["hide_s"]), lambda: self.pref("hide_s", after(HIDE_CHOICES, self.prefs["hide_s"]))),
-            ("Extinction des infos", lambda: duration(self.prefs["dash_s"]), lambda: self.pref("dash_s", after(DASH_CHOICES, self.prefs["dash_s"]))),
-            ("Suivre l'atténuation du haut", lambda: "Oui" if self.mirror_cfg["mirror_dim"] else "Non", self._flip_mirror),
-            ("Couleur", lambda: self.prefs["accent"], lambda: self.pref("accent", after(tuple(ACCENTS), self.prefs["accent"]))),
-            ("Répétition des touches", self._repeat_name, self._next_repeat),
-            ("Mode stylet", lambda: {"off": "Non", "pen": "Oui", "pen_plus": "Oui +"}[self.pen_mode], lambda: self.set_pen_mode(pm.cycle(self.pen_mode))),
-            ("Pavé PS avec Chiaki", lambda: "Auto" if self.ps_cfg["ps_mode_auto"] else "Non", self._flip_ps),
-            ("Langue", lambda: "Auto" if self.prefs["lang"] == "auto" else i18n.LANGS[self.prefs["lang"]], self._next_language),
-            ("Clavier", lambda: "Auto" if self.prefs["keyboard"] == "auto" else keyboard_layout.LAYOUTS[self.prefs["keyboard"]],
-             self._next_keyboard),
-        )
-        x = M * 2 + lw
-        for i, (label, shown, step) in enumerate(choices):
-            out.append(Widget(f"c{i}", x + 10, 138 + i * 82, W - x - M - 20, 74, "choice", label, step, shown))
+            rows += self._r_switch(f"t{i}", label, state, flip)
+        rows += self._r_select("pen", "Mode stylet", [("off", "Non"), ("pen", "Oui"), ("pen_plus", "Oui +")],
+                               lambda: self.pen_mode, self.set_pen_mode)
+        rows += self._r_switch("ps_auto", "Pavé PS avec Chiaki", lambda: self.ps_cfg["ps_mode_auto"], self._flip_ps)
+        return rows
+
+    def _page_keyboard(self) -> list:
+        rows = self._r_select("lang", "Langue", [("auto", "Auto"), *i18n.LANGS.items()],
+                              lambda: self.prefs["lang"], self._set_language)
+        rows += self._r_select("layout", "Clavier", [("auto", "Auto"), *((k, keyboard_layout.LAYOUTS[k]) for k in keyboard_layout.LAYOUTS)],
+                               lambda: self.prefs["keyboard"], self._set_keyboard)
+        rows += self._r_select("repeat", "Répétition des touches", [(n, n) for n in REPEAT], self._repeat_name, self._set_repeat)
+        return rows + self._r_note("layout_note", "Après un changement de clavier, redémarre la console.")
+
+    def _page_screen(self) -> list:
+        rows = []
+        for wid, label, key, choices in (("blank", "Extinction auto", "blank_s", BLANK_CHOICES),
+                                         ("hide", "Extinction si masqué", "hide_s", HIDE_CHOICES),
+                                         ("dashoff", "Extinction des infos", "dash_s", DASH_CHOICES)):
+            rows += self._r_select(wid, label, [(c, duration(c)) for c in choices],
+                                   lambda key=key: self.prefs[key], lambda v, key=key: self.pref(key, v))
+        rows += self._r_switch("mirror", "Suivre l'atténuation du haut", lambda: self.mirror_cfg["mirror_dim"], self._flip_mirror)
+        rows += self._r_select("wake", "Page au premier toucher", list(WAKE_PAGES),
+                               lambda: self.prefs["wake_page"], lambda v: self.pref("wake_page", v))
+        return rows
+
+    def _page_look(self) -> list:
+        rows = self._r_note("accent_title", "Couleur principale")
+        rows += self._r_swatches("accent_", list(ACCENTS.items()), lambda: self.prefs["accent"],
+                                 lambda v: self.pref("accent", v))
+        rows += self._r_select("theme", "Couleur des menus", [(n, n) for n in THEMES],
+                               lambda: self.prefs["theme"], lambda v: self._set_look("theme", v))
+        rows += self._r_select("corners", "Coins", [(k, name) for k, (name, _) in CORNERS.items()],
+                               lambda: self.prefs["corners"], lambda v: self._set_look("corners", v))
+        rows += self._r_note("chips_title", "Raccourcis au-dessus du pavé tactile")
+        for i in range(len(CHIPS)):
+            rows += self._r_select(f"chipset{i}", i18n.tf("Bouton {}", i + 1), [(n, n) for n, _ in QUICK],
+                                   lambda i=i: self._chips()[i], lambda v, i=i: self._set_chip(i, v))
+        return rows
+
+    def _page_lights(self) -> list:
+        if not self.has_lights:
+            return self._r_note("no_lights", "Les lumières des sticks sont introuvables sur cette console.")
+        now = lambda key: (lambda: self.lights[key])
+        put = lambda key: (lambda value: self._set_light(key, value))
+        rows = self._r_select("owner", "Lumières gérées par", [("armada", "Armada"), ("clavithor", "Clavithor")],
+                              now("owner"), put("owner"))
+        if self.lights["owner"] != "clavithor":
+            return rows + self._r_note("armada_note", "La couleur reste celle réglée dans Armada Control.")
+        effect = self.lights["effect"]
+        rows += self._r_select("effect", "Effet", [(e, EFFECT_NAMES[e]) for e in rgb.EFFECTS], now("effect"), put("effect"))
+        if effect in ("static", "breathe", "rotate"):
+            colors = [(c, tuple(v / 255 for v in rgb.rgb_of(c))) for c in SWATCHES]
+            for side, title in (("left", "Stick gauche"), ("right", "Stick droit")):
+                rows += self._r_note(side + "_title", title)
+                rows += self._r_swatches(side + "_", colors, now(side), put(side))
+                rows += [[Widget("hue_" + side, 0, 0, 0, 62, "hue", "", lambda f, side=side: self._set_light(side, rgb.from_hue(f * 0.999)),
+                                 lambda side=side: rgb.hue_of(self.lights[side]))]]
+        rows += self._r_slider("light", "Luminosité", lambda f: self._set_light("brightness", round(f * 20) * 5),
+                               lambda: self.lights["brightness"] / 100)
+        if effect in rgb.ANIMATED:
+            top = len(rgb.SPEEDS) - 1
+            rows += self._r_slider("speed", "Vitesse", lambda f: self._set_light("speed", 1 + round(f * top)),
+                                   lambda: (self.lights["speed"] - 1) / top, lambda: f"{self.lights['speed']} / {top + 1}")
+        if effect in ("rotate", "rainbow"):
+            rows += self._r_switch("reverse", "Inverser le sens", lambda: self.lights["reverse"],
+                                   lambda: self._set_light("reverse", not self.lights["reverse"]))
+        return rows
+
+    def _settings_widgets(self) -> list[Widget]:
+        page = self.prefs["settings_page"]
+        page = page if page in {k for k, _, _ in SETTINGS_PAGES} else "pointer"
+        out = [Widget("cat_" + key, M + 10, 102 + i * 108, CAT_W - 20, 98, "category", label,
+                      lambda key=key: self._open_settings(key), lambda key=key: page == key, pic)
+               for i, (key, label, pic) in enumerate(SETTINGS_PAGES)]
+        rows = getattr(self, "_page_" + page)()
+        x, width, gap = PANE_X + 12, PANE_W - 30, 8.0
+        tops, y = [], 0.0
+        for row in rows:
+            tops.append(y)
+            y += row[0].h + gap
+        self._content_h = max(0.0, y - gap)
+        view = PANE_BOTTOM - PANE_TOP
+        if self._reveal and self._open:  # montrer la liste qu'on vient de dérouler, sans cacher son titre
+            self._reveal = False
+            inside = [i for i, row in enumerate(rows) if row[0].wid == self._open or row[0].wid.startswith(self._open + "=")]
+            if inside:
+                bottom = tops[inside[-1]] + rows[inside[-1]][0].h
+                self._scroll = min(max(self._scroll, bottom - view), tops[inside[0]])
+        self._scroll = min(max(0.0, self._scroll), max(0.0, self._content_h - view))
+        for top, row in zip(tops, rows):
+            y = PANE_TOP + top - self._scroll
+            if y + row[0].h < PANE_TOP or y > PANE_BOTTOM:
+                continue
+            step = width / len(row)
+            for i, w in enumerate(row):
+                inset = 34 if w.kind == "option" else 0
+                w.x, w.y, w.w, w.clip = x + i * step + inset, y, step - inset - (2 if len(row) > 1 else 0), True
+                out.append(w)
         return out
+
+    def _set_repeat(self, name: str) -> None:
+        delay, every = REPEAT[name]
+        self.keyboard_cfg.update(keyboard_repeat_delay_ms=delay, keyboard_repeat_interval_ms=every)
+        self.save_config()
 
     def _flip_ps(self) -> None:
         self.ps_cfg["ps_mode_auto"] = not self.ps_cfg["ps_mode_auto"]
@@ -1085,11 +1293,6 @@ class ModernApp(core.ThorApp):
         pair = (self.keyboard_cfg["keyboard_repeat_delay_ms"], self.keyboard_cfg["keyboard_repeat_interval_ms"])
         return next((n for n, v in REPEAT.items() if v == pair), "Perso")
 
-    def _next_repeat(self) -> None:
-        delay, every = REPEAT[after(tuple(REPEAT), self._repeat_name())]
-        self.keyboard_cfg.update(keyboard_repeat_delay_ms=delay, keyboard_repeat_interval_ms=every)
-        self.save_config()
-
     # -- touch ------------------------------------------------------------------------------------------
     def _owner_at(self, x: float, y: float) -> str:
         if any(w.has(x, y) for w in self.widgets()):
@@ -1104,7 +1307,55 @@ class ModernApp(core.ThorApp):
             return "trackpad"
         return "none"
 
+    def _in_pane(self, x: float, y: float) -> bool:
+        return (self.mode == "settings" and not self.ui_hidden and x >= PANE_X and PANE_TOP <= y <= PANE_BOTTOM)
+
+    def _list_down(self, tid: int, x: float, y: float) -> None:
+        """Rien n'agit à l'appui : le doigt peut encore glisser pour faire défiler."""
+        self.last_event_time = time.time()
+        self._touch_owner[tid] = "list"
+        w = next((w for w in self.widgets() if w.clip and w.has(x, y)), None)
+        self._list_touch[tid] = [x, y, self._scroll, w, None]
+        if w and w.kind != "note":
+            self._pressed[tid] = w.wid
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _list_move(self, tid: int, x: float, y: float) -> None:
+        self.last_event_time = time.time()
+        state = self._list_touch[tid]
+        x0, y0, scroll0, w, gesture = state
+        dx, dy = x - x0, y - y0
+        if gesture is None:
+            if abs(dy) >= DRAG_PX and abs(dy) >= abs(dx):
+                gesture = state[4] = "scroll"
+                self._pressed.pop(tid, None)
+            elif abs(dx) >= DRAG_PX:
+                gesture = state[4] = "slide" if w and w.kind in ("slider", "hue") else "none"
+        if gesture == "scroll":
+            self._scroll = min(max(0.0, scroll0 - dy), max(0.0, self._content_h - (PANE_BOTTOM - PANE_TOP)))
+        elif gesture == "slide":
+            self._slide(w, x, y)
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _list_up(self, tid: int) -> None:
+        x, y, _, w, gesture = self._list_touch.pop(tid)
+        self._touch_owner.pop(tid, None)
+        self._pressed.pop(tid, None)
+        if w and gesture in (None, "slide") and w.kind != "note":
+            if gesture is None:
+                self._haptic()
+                if w.kind in ("slider", "hue"):
+                    self._slide(w, x, y)
+                else:
+                    w.action()
+            if w.wid in ("sens", "scroll"):
+                self.save_config()  # once per drag, not once per touch event
+        GLib.idle_add(self.drawing_area.queue_draw)
+
     def _handle_touch_down(self, tid: int, x: float, y: float, now: float) -> None:
+        if not self.screen_off and self._in_pane(x, y):
+            self._list_down(tid, x, y)
+            return
         if self.screen_off or self._owner_at(x, y) != "ui":
             super()._handle_touch_down(tid, x, y, now)
             return
@@ -1130,6 +1381,9 @@ class ModernApp(core.ThorApp):
             w.action(min(1.0, max(0.0, (x - w.x - 24) / (w.w - 48))))
 
     def _handle_touch_move(self, tid: int, x: float, y: float, now: float) -> None:
+        if tid in self._list_touch:
+            self._list_move(tid, x, y)
+            return
         if self._touch_owner.get(tid) == "ui":
             self.last_event_time = time.time()
             if tid in self._sliding:
@@ -1139,6 +1393,9 @@ class ModernApp(core.ThorApp):
         super()._handle_touch_move(tid, x, y, now)
 
     def _handle_touch_up(self, tid: int, now: float) -> None:
+        if tid in self._list_touch:
+            self._list_up(tid)
+            return
         self._pressed.pop(tid, None)
         slid = self._sliding.pop(tid, None)
         if slid and slid.wid == "flow" and self._flow is not None:
@@ -1149,8 +1406,6 @@ class ModernApp(core.ThorApp):
             self._commit_curve()
         if slid and slid.wid == "target":
             self._commit_target()
-        if slid and slid.wid in ("sens", "scroll"):
-            self.save_config()  # once per drag, not once per touch event
         super()._handle_touch_up(tid, now)
         GLib.idle_add(self.drawing_area.queue_draw)
 
@@ -1184,10 +1439,13 @@ class ModernApp(core.ThorApp):
             elif self.mode == "game":
                 self._draw_game(cr)
             elif self.mode == "settings":
-                card(cr, M, 92, 606, 866, "POINTEUR ET GESTES")
-                card(cr, M * 2 + 606, 92, W - 606 - M * 3, 866, "ÉCRAN ET CLAVIER")
+                card(cr, M, 92, CAT_W, 866)
+                card(cr, PANE_X, 92, PANE_W, 866)
         for w in widgets:
-            self._draw_widget(cr, w)
+            if not w.clip:
+                self._draw_widget(cr, w)
+        if not self.ui_hidden and self.mode == "settings":
+            self._draw_pane(cr, [w for w in widgets if w.clip])
         if not self.ui_hidden and now < self.notice_until:
             rrect(cr, 240, 88, 760, 56, 28)
             cr.set_source_rgb(*CARD_HI)
@@ -1196,6 +1454,93 @@ class ModernApp(core.ThorApp):
         if not self.ui_hidden:
             self._draw_key_preview(cr)
         cr.restore()
+        return True
+
+    def _draw_pane(self, cr, widgets: list) -> None:
+        cr.save()
+        cr.rectangle(PANE_X, PANE_TOP, PANE_W, PANE_BOTTOM - PANE_TOP)
+        cr.clip()
+        for w in widgets:
+            self._draw_widget(cr, w)
+        cr.restore()
+        view = PANE_BOTTOM - PANE_TOP
+        if self._content_h > view:  # où l'on est dans la liste
+            height = max(60.0, view * view / self._content_h)
+            top = PANE_TOP + (view - height) * self._scroll / (self._content_h - view)
+            rrect(cr, PANE_X + PANE_W - 12, top, 6, height, 3)
+            cr.set_source_rgb(*SUB)
+            cr.fill()
+
+    def _draw_list_widget(self, cr, w: Widget) -> bool:
+        """Les éléments propres à la page Réglages."""
+        down = w.wid in self._pressed.values()
+        cx, cy = w.x + w.w / 2, w.y + w.h / 2
+        if w.kind == "category":
+            on = w.value()
+            if on or down:
+                rrect(cr, w.x, w.y, w.w, w.h, 18)
+                cr.set_source_rgb(*CARD_HI)
+                cr.fill()
+            icon(cr, w.icon, w.x + 44, cy, self.accent if on else SUB, 38)
+            text(cr, w.label, w.x + 84, cy, 29, TXT if on else SUB, "l", max_w=w.w - 96)
+        elif w.kind == "note":
+            text(cr, w.label, w.x + 10, cy + 6, 22, SUB, "l", max_w=w.w - 20)
+        elif w.kind in ("select", "option"):
+            rrect(cr, w.x, w.y, w.w, w.h, 16)
+            cr.set_source_rgb(*(CARD_HI if down else FIELD))
+            cr.fill()
+            if w.kind == "option":
+                chosen = w.value()
+                cr.new_sub_path()
+                cr.arc(w.x + 34, cy, 13, 0, math.tau)
+                cr.set_source_rgb(*(self.accent if chosen else LINE))
+                cr.set_line_width(3)
+                cr.stroke()
+                if chosen:
+                    cr.arc(w.x + 34, cy, 7, 0, math.tau)
+                    cr.set_source_rgb(*self.accent)
+                    cr.fill()
+                text(cr, w.label, w.x + 66, cy, 25, TXT if chosen else SUB, "l", max_w=w.w - 90)
+                return True
+            shown, open_ = w.value()
+            text(cr, w.label, w.x + 22, cy, 26, TXT, "l", max_w=w.w * 0.52)
+            text(cr, shown, w.x + w.w - 62, cy, 26, self.accent, "r", max_w=w.w * 0.38)
+            tip = -1 if open_ else 1
+            cr.new_sub_path()
+            cr.move_to(w.x + w.w - 42, cy - 5 * tip)
+            cr.line_to(w.x + w.w - 30, cy + 7 * tip)
+            cr.line_to(w.x + w.w - 18, cy - 5 * tip)
+            cr.set_source_rgb(*SUB)
+            cr.set_line_width(3)
+            cr.stroke()
+        elif w.kind == "swatch":
+            color, chosen = w.value()
+            radius = min(30.0, w.w / 2 - 6)
+            cr.new_sub_path()
+            cr.arc(cx, cy, radius - (0 if chosen else 4), 0, math.tau)
+            cr.set_source_rgb(*color)
+            cr.fill()
+            if chosen:
+                cr.new_sub_path()
+                cr.arc(cx, cy, radius + 5, 0, math.tau)
+                cr.set_source_rgb(*TXT)
+                cr.set_line_width(3)
+                cr.stroke()
+        elif w.kind == "hue":
+            left, width = w.x + 24, w.w - 48
+            gradient = cairo.LinearGradient(left, 0, left + width, 0)
+            for i in range(7):
+                gradient.add_color_stop_rgb(i / 6, *(c / 255 for c in rgb.rgb_of(rgb.from_hue(i / 6 * 0.999))))
+            rrect(cr, left, cy - 12, width, 24, 12)
+            cr.set_source(gradient)
+            cr.fill()
+            cr.new_sub_path()
+            cr.arc(left + width * w.value(), cy, 17, 0, math.tau)
+            cr.set_source_rgb(*TXT)
+            cr.set_line_width(5)
+            cr.stroke()
+        else:
+            return False
         return True
 
     def _draw_top(self, cr) -> None:
@@ -1323,10 +1668,12 @@ class ModernApp(core.ThorApp):
         # températures, puis réseau et IPKVM
         y = 708
         card(cr, M, y, cw * 2 + M, 246, "TEMPÉRATURES")
+        if d.get("fan_rpm") is not None:
+            text(cr, i18n.tf("Ventilateur {} tr/min", d["fan_rpm"]), M + 212, y + 30, 22, TXT, "l", False, max_w=240)
         for label, right, color in (("processeur", M + cw * 2 + M - 190, accent), ("graphique", M + cw * 2 + M - 22, AMBER)):
             text(cr, label, right, y + 30, 20, color, "r", False)  # pastille dessinée : la Thor n'a pas le caractère
             cr.new_sub_path()
-            cr.arc(right - cr.text_extents(label).x_advance - 14, y + 30, 6, 0, math.tau)
+            cr.arc(right - cr.text_extents(i18n.tr(label)).x_advance - 14, y + 30, 6, 0, math.tau)
             cr.fill()
         width = cw * 2 + M - 100
         for degrees in (40, 60, 80):
@@ -1346,8 +1693,6 @@ class ModernApp(core.ThorApp):
         if d.get("uptime_s") is not None:
             minutes = int(d["uptime_s"] // 60)
             rows.append(i18n.tf("Allumée depuis {} h {}", minutes // 60, f"{minutes % 60:02d}"))
-        if d.get("fan_rpm") is not None:
-            rows.append(i18n.tf("Ventilateur {} tr/min", d["fan_rpm"]))
         for i, row in enumerate(rows):
             text(cr, row, w.x + 22, w.y + 118 + i * 30, 21, SUB, "l", False)
         on, seen = self.kvm.running, self.kvm.info.get("connected")
@@ -1401,7 +1746,7 @@ class ModernApp(core.ThorApp):
 
     def _draw_pad(self, cr, top, bottom) -> None:
         rrect(cr, M, top, W - 2 * M, bottom - top, 24)
-        cr.set_source_rgb(0.035, 0.040, 0.052)
+        cr.set_source_rgb(*PAD)
         cr.fill_preserve()
         cr.set_source_rgb(*LINE)
         cr.set_line_width(1.5)
@@ -1439,6 +1784,8 @@ class ModernApp(core.ThorApp):
                     text(cr, k.alt_label, k.x + k.w - 8, k.y + k.h - 18, 19, lit, "r")
 
     def _draw_widget(self, cr, w: Widget) -> None:
+        if self._draw_list_widget(cr, w):
+            return
         down = w.wid in self._pressed.values()
         on = w.kind in ("tab", "toggle", "switch", "segment", "row") and bool(w.value())
         cx, cy = w.x + w.w / 2, w.y + w.h / 2
@@ -1446,7 +1793,7 @@ class ModernApp(core.ThorApp):
             return  # dessiné avec le graphique
         if w.kind == "row":
             rrect(cr, w.x, w.y, w.w, w.h, 14)
-            cr.set_source_rgb(*(CARD_HI if on or down else (0.10, 0.115, 0.15)))
+            cr.set_source_rgb(*(CARD_HI if on or down else FIELD))
             cr.fill()
             if on:
                 rrect(cr, w.x, w.y + 10, 8, w.h - 20, 4)
@@ -1475,11 +1822,11 @@ class ModernApp(core.ThorApp):
             return
         fill = CARD_HI if down or (w.kind == "toggle" and on) else CARD
         if w.kind in ("switch", "choice") or (w.kind == "slider" and self.mode in ("settings", "game")):
-            fill = CARD_HI if down else (0.10, 0.115, 0.15)
+            fill = CARD_HI if down else FIELD
         if w.kind == "primary" or (w.kind == "segment" and on):
             fill = self.accent
         elif w.kind == "segment":
-            fill = CARD_HI if down else (0.10, 0.115, 0.15)
+            fill = CARD_HI if down else FIELD
         rrect(cr, w.x, w.y, w.w, w.h, 18)
         cr.set_source_rgb(*fill)
         cr.fill_preserve()
@@ -1497,7 +1844,9 @@ class ModernApp(core.ThorApp):
                 icon(cr, w.icon, w.x + 40, w.y + 32, SUB, 32)
                 left = w.x + 68
             text(cr, w.label, left, w.y + 32, 25, TXT, "l")
-            if w.wid == "target":  # ces deux glissières ne vont pas de 0 à 100
+            if w.shown:
+                shown = w.shown()
+            elif w.wid == "target":  # ces deux glissières ne vont pas de 0 à 100
                 value = self._charge_target()
                 shown = "Pas de limite" if value >= 100 else f"{value} %"
             elif w.wid == "flow":

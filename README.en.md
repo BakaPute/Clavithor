@@ -20,6 +20,8 @@ For Armada OS, in both Game Mode and Desktop Mode.
 - **Game pages**: Armada's power modes and your own profiles, fan curves you draw yourself (no limits, only a warning), Lossless Scaling frame generation per game, an optional charge limit from 60 to 100 %, and a report after each session.
 - **Dashboard**: CPU, GPU, frame rate, memory, battery, storage and temperatures.
 - **Remote control (IPKVM)**: both screens and the sound in your PC's browser, with keyboard, mouse, text and files.
+- **Settings** in categories, as a list you scroll with a finger: pointer, keyboard, screen, appearance (accent and menu colours, corners, your own shortcuts) and lights.
+- **Stick lights**: a colour per stick and effects (breathing, spinning, rainbow, by temperature or battery). Until you hand them to Clavithor, Armada's colour stays.
 - **Languages**: English, French, Spanish, German and Italian. The language follows Steam's, and the keyboard follows the language; both can be changed in Settings. After changing the keyboard layout, restart the console.
 
 The screenshots show the French interface with sample values.

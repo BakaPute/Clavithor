@@ -3,6 +3,10 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Added:** stick lights (`bin/rgb.py`): a colour per stick, effects, brightness and speed, applied by the root service over the four RGB zones of each stick. Armada's own setting is never changed and is re-applied when Clavithor lets go.
+- **Changed:** the Settings page has categories on the left and one scrolling column with drop-down lists on the right. New: menu themes, more accent colours, corner style, choice of the shortcuts above the trackpad and of the page shown on first touch.
+- **Changed:** the fan speed is shown with the temperatures, not with the network.
+- **Fixed:** changing the LSFG model or light mode during a game stopped frame generation; those two now apply the next time the game starts. LSFG 4 has no light mode, so it is no longer offered with it.
 - **Added:** frame generation managed by Clavithor itself, without Decky LSFG-VK: it downloads lsfg-vk 2.1.0 (ARM64, pinned hash), registers its Vulkan layer for the chosen games only, and declares a launch wrapper that Armada runs before each game. LSFG 3.1 or 4, a log line and the loaded state on screen. New: `bin/framegen.py`.
 - **Changed:** fan curves have no floors and no forced order any more; a warning shows below the recommended speeds, and Armada's 20 % minimum is lifted for your curve.
 - **Changed:** the charge limit is adjustable from 60 to 100 %, with a switch for charging during sleep. The bundled Gleipnir script is modified for this (`--set-target`).

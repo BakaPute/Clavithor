@@ -1,16 +1,19 @@
 """Partie administrateur, lancée par le module Decky avec le Python du système (celui de Decky est incomplet).
 
-Elle applique ce que l'écran du bas demande : ventilateur, profil perso, limite de charge. Rien d'autre.
+Elle applique ce que l'écran du bas demande : ventilateur, profil perso, limite de charge, lumières des sticks.
+Rien d'autre.
 """
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import charge  # noqa: E402
+import rgb  # noqa: E402
 import tuning  # noqa: E402
 
 
@@ -30,13 +33,19 @@ def main(home: str, plugin: str) -> None:
         limiter.refresh()
     except Exception as error:
         print(f"clavithor: {error}", file=sys.stderr, flush=True)
+    lights = rgb.Lights(os.path.join(home, ".config/thor-input/rgb.json"))
+    lights.start()
+    signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))  # pour rendre les lumières à Armada avant de partir
     parent = os.getppid()
-    while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
-        try:
-            step(home, limiter)
-        except Exception as error:
-            print(f"clavithor: {error}", file=sys.stderr, flush=True)
-        time.sleep(1.0)
+    try:
+        while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
+            try:
+                step(home, limiter)
+            except Exception as error:
+                print(f"clavithor: {error}", file=sys.stderr, flush=True)
+            time.sleep(1.0)
+    finally:
+        lights.stop()
 
 
 if __name__ == "__main__":

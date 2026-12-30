@@ -1,0 +1,220 @@
+"""Les lumières des sticks : quatre zones RVB par stick, donc deux couleurs et des effets.
+
+L'écran du bas écrit les réglages (rgb.json) ; la partie administrateur les applique, car les LED sont réservées
+à l'administrateur. Tant que « gérées par » vaut « armada », rien n'est touché ; en revenant à Armada, son propre
+outil (armada-rgb apply) remet sa couleur. Sa configuration n'est jamais modifiée.
+"""
+from __future__ import annotations
+
+import colorsys
+import glob
+import json
+import math
+import os
+import subprocess
+import threading
+import time
+
+LEDS = "/sys/class/leds"
+ZONES = {"left": ("rgb:l1", "rgb:l2", "rgb:l3", "rgb:l4"), "right": ("rgb:r1", "rgb:r2", "rgb:r3", "rgb:r4")}
+EFFECTS = ("static", "breathe", "rotate", "rainbow", "temperature", "battery")
+ANIMATED = ("breathe", "rotate", "rainbow")
+DEFAULTS = {"owner": "armada", "effect": "static", "left": "00C8FF", "right": "FF2D6F",
+            "brightness": 40, "speed": 3, "reverse": False}
+ASLEEP_FLAG = "/run/armada/fake-suspend.active"  # la « veille » d'Armada
+ARMADA_TOOL = "/usr/libexec/armada/armada-rgb-env"  # « apply » avec les réglages de la machine
+SPEEDS = (0.12, 0.25, 0.45, 0.8, 1.4)  # tours ou respirations par seconde, pour les vitesses 1 à 5
+
+
+def clean(raw) -> dict:
+    """Des réglages toujours valides, quoi que contienne le fichier."""
+    out = dict(DEFAULTS)
+    if not isinstance(raw, dict):
+        return out
+    if raw.get("owner") == "clavithor":
+        out["owner"] = "clavithor"
+    if raw.get("effect") in EFFECTS:
+        out["effect"] = raw["effect"]
+    for side in ("left", "right"):
+        value = raw.get(side)
+        if isinstance(value, str) and len(value) == 6 and all(c in "0123456789abcdefABCDEF" for c in value):
+            out[side] = value.upper()
+    for key, low, high in (("brightness", 0, 100), ("speed", 1, len(SPEEDS))):
+        value = raw.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            out[key] = min(high, max(low, value))
+    out["reverse"] = raw.get("reverse") is True
+    return out
+
+
+def load(path: str) -> dict:
+    """Le fichier appartient à l'utilisateur : ni lien suivi, ni lecture sans fin."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            return clean(json.loads(f.read(4096)))
+    except (OSError, ValueError):
+        return dict(DEFAULTS)
+
+
+def rgb_of(color: str) -> tuple[int, int, int]:
+    return int(color[:2], 16), int(color[2:4], 16), int(color[4:], 16)
+
+
+def hue_of(color: str) -> float:
+    return colorsys.rgb_to_hsv(*(c / 255 for c in rgb_of(color)))[0]
+
+
+def from_hue(hue: float) -> str:
+    return "".join(f"{round(c * 255):02X}" for c in colorsys.hsv_to_rgb(hue % 1.0, 1.0, 1.0))
+
+
+def _from_hsv(hue: float, sat: float = 1.0, val: float = 1.0) -> tuple[int, int, int]:
+    return tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue % 1.0, sat, val))
+
+
+def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int = 100,
+          charging: bool = False) -> dict[str, tuple[int, int, int]]:
+    """La couleur de chaque zone à cet instant, luminosité comprise."""
+    effect, turn = settings["effect"], seconds * SPEEDS[settings["speed"] - 1]
+    out: dict[str, tuple[int, int, int]] = {}
+    for side, (name, zones) in enumerate(ZONES.items()):
+        base = rgb_of(settings[name])
+        for i, zone in enumerate(zones):
+            color, level = base, 1.0
+            step = -i if settings["reverse"] else i
+            if effect == "breathe":
+                level = 0.08 + 0.92 * (0.5 - 0.5 * math.cos(math.tau * turn))
+            elif effect == "rotate":
+                head = (turn * len(zones)) % len(zones)
+                away = (head - step % len(zones)) % len(zones)  # la traîne derrière la tête
+                away = min(away, away - len(zones), key=abs)
+                level = max(0.05, 1.0 - abs(away) / 1.6)
+            elif effect == "rainbow":
+                color = _from_hsv(turn + step / len(zones) + side * 0.5)
+            elif effect == "temperature":  # bleu au frais, vert, puis rouge à 85 °C
+                color = _from_hsv(0.62 * (1.0 - min(1.0, max(0.0, (temperature - 40) / 45))))
+            elif effect == "battery":
+                color = (0, 255, 60) if battery > 50 else (255, 140, 0) if battery > 20 else (255, 0, 0)
+                if charging:
+                    level = 0.25 + 0.75 * (0.5 - 0.5 * math.cos(math.tau * seconds * 0.35))
+            level *= settings["brightness"] / 100
+            out[zone] = tuple(round(c * level) for c in color)
+    return out
+
+
+def sensors(thermal: str = "/sys/class/thermal", supply: str = "/sys/class/power_supply/battery") -> tuple:
+    """(température la plus haute du processeur ou de la puce graphique, batterie %, en charge)."""
+    def read(path: str) -> str:
+        try:
+            with open(path, encoding="ascii") as f:
+                return f.read().strip()
+        except (OSError, ValueError):
+            return ""
+
+    temps = []
+    for zone in glob.glob(f"{thermal}/thermal_zone*"):
+        kind, value = read(f"{zone}/type"), read(f"{zone}/temp")
+        if (kind.startswith("cpu") or "gpu" in kind) and value.lstrip("-").isdigit():
+            temps.append(int(value) / 1000)
+    level = read(f"{supply}/capacity")
+    return max(temps, default=0.0), int(level) if level.isdigit() else 100, read(f"{supply}/status") == "Charging"
+
+
+class Leds:
+    """Écriture des zones : couleur dans multi_intensity, à pleine « brightness »."""
+
+    def __init__(self, root: str = LEDS) -> None:
+        self.root = root
+
+    def available(self) -> bool:
+        return all(os.path.isfile(os.path.join(self.root, z, "multi_intensity")) for zones in ZONES.values() for z in zones)
+
+    def _read(self, zone: str, name: str) -> str:
+        with open(os.path.join(self.root, zone, name), encoding="ascii") as f:
+            return f.read().strip()
+
+    def _write(self, zone: str, name: str, value: str) -> None:
+        with open(os.path.join(self.root, zone, name), "w", encoding="ascii") as f:
+            f.write(value + "\n")
+
+    def show(self, colors: dict) -> None:
+        """N'écrit que ce qui diffère : ce qu'un autre programme a changé est ainsi repris."""
+        for zone, rgb in colors.items():
+            order, top = self._read(zone, "multi_index").split(), int(self._read(zone, "max_brightness"))
+            channels = dict(zip(("red", "green", "blue"), rgb))
+            wanted = " ".join(str(round(channels.get(c, 0) * top / 255)) for c in order)
+            if self._read(zone, "multi_intensity") != wanted:
+                self._write(zone, "multi_intensity", wanted)
+                self._write(zone, "brightness", str(top))  # l'écriture qui applique la couleur
+            elif self._read(zone, "brightness") != str(top):
+                self._write(zone, "brightness", str(top))
+
+
+class Lights:
+    """Tient les lumières à jour tant que Clavithor les gère."""
+
+    def __init__(self, path: str, leds: Leds | None = None, run=subprocess.run, asleep_flag: str = ASLEEP_FLAG,
+                 read_sensors=sensors, clock=time.monotonic) -> None:
+        self.path, self.leds, self.run = path, leds or Leds(), run
+        self.asleep_flag, self.read_sensors, self.clock = asleep_flag, read_sensors, clock
+        self.owning = False
+        self._seen, self._settings = None, dict(DEFAULTS)
+        self._sensed, self._sense_at = (0.0, 100, False), -10.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def settings(self) -> dict:
+        try:
+            stamp = os.lstat(self.path).st_mtime_ns
+        except OSError:
+            stamp = None
+        if stamp != self._seen:
+            self._seen, self._settings = stamp, load(self.path)
+        return self._settings
+
+    def release(self) -> None:
+        """Rend les lumières à Armada."""
+        if not self.owning:
+            return
+        self.owning = False
+        try:
+            self.run([ARMADA_TOOL, "apply"], capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def step(self) -> float:
+        """Une image ; renvoie le temps à attendre avant la suivante."""
+        settings = self.settings()
+        if settings["owner"] != "clavithor" or not self.leds.available():
+            self.release()
+            return 1.0
+        self.owning = True
+        if os.path.exists(self.asleep_flag):  # éteintes pendant la veille
+            self.leds.show({zone: (0, 0, 0) for zones in ZONES.values() for zone in zones})
+            return 1.0
+        now = self.clock()
+        if settings["effect"] in ("temperature", "battery") and now - self._sense_at >= 2.0:
+            self._sensed, self._sense_at = self.read_sensors(), now
+        self.leds.show(frame(settings, now, *self._sensed))
+        if settings["effect"] in ANIMATED or (settings["effect"] == "battery" and self._sensed[2]):
+            return 0.05
+        return 0.25
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                wait = self.step()
+            except (OSError, ValueError):
+                wait = 2.0
+            self._stop.wait(wait)
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=3)
+        self.release()
