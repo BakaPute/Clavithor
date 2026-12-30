@@ -65,6 +65,14 @@ main{flex:1;display:flex;min-height:0;min-width:0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:30;max-width:90%;padding:9px 16px;border-radius:99px;background:var(--hover);border:1px solid var(--line);box-shadow:0 8px 24px #0009;pointer-events:none}
 #cursor{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;border:2px solid #000;box-shadow:0 0 0 1px #fff;pointer-events:none;z-index:9}
 
+#play{width:320px}#play .row span:last-child{color:var(--sub)}
+#play input[type=range]{flex:1;min-width:0;padding:0;accent-color:var(--acc)}#play .primary{justify-content:center;background:var(--acc);padding:10px}
+#play .primary:hover{background:#63d8ee}#play p{margin:0;padding:4px 12px;color:var(--sub);font-size:12.5px}
+#speedResult b{display:block;color:var(--txt);font-size:14px;margin-bottom:2px}
+#app.playing header,#app.playing #panel,#app.playing #stats{display:none}#app.playing #screens{padding:0;background:#000}
+#app.playing #top{cursor:none}
+#hud{position:absolute;left:10px;top:10px;padding:5px 11px;border-radius:8px;background:#000b;color:#dfe6f3;font:12px ui-monospace,Consolas,monospace;pointer-events:none;z-index:5}
+
 #panel{width:300px;flex:none;display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--bar);border-left:1px solid var(--line);overflow:auto}
 #panel .seg button{flex:1;justify-content:center}
 .tab{display:flex;flex-direction:column;gap:8px}
@@ -83,7 +91,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
   main{flex-direction:column}#stage{height:70vh;flex:none}#panel{width:auto;border-left:0}
 }
 </style></head><body>
-<svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol></svg>
+<svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol><symbol id="i-pad" viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 0 1 4.9 6l-.8 3.6a2.6 2.6 0 0 1-4.6.9L14.6 15H9.4l-1.9 2.5a2.6 2.6 0 0 1-4.6-.9L2.1 13A5 5 0 0 1 7 7zM7 10v3M5.5 11.5h3M15.5 10.5h.01M17.5 12.5h.01"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol></svg>
 <form id="login"><div class="card">
   <svg class="i"><use href="#i-logo"/></svg>
   <h1>OmniThor KVM</h1>
@@ -98,6 +106,21 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
       <button data-view="top">Haut</button><button data-view="both">Les deux</button><button data-view="bottom">Bas</button>
     </div>
     <nav class="tools">
+      <div class="pop" id="playPop">
+        <button data-menu="play" title="Jouer au clavier et à la souris, avec le moins de retard possible"><svg class="i"><use href="#i-pad"/></svg><span class="label">Jouer</span></button>
+        <div class="menu" id="play" hidden>
+          <label class="row">Définition<select id="gHeight"><option value="720">720p</option><option value="900">900p</option><option value="1080">1080p</option></select></label>
+          <label class="row">Images par seconde<select id="gFps"><option>30</option><option>60</option><option>90</option><option>120</option></select></label>
+          <label class="row">Débit<input type="range" id="gRate" min="2" max="60" step="1"><span id="gRateText"></span></label>
+          <label class="row" title="Baisse le débit quand le réseau sature, puis le remonte">Débit automatique<input type="checkbox" id="gAuto"></label>
+          <label class="row" title="La puce graphique de la Thor prépare l'image. À couper si les couleurs sont fausses">Capture rapide<input type="checkbox" id="gFast"></label>
+          <label class="row">Afficher le retard<input type="checkbox" id="gHud"></label>
+          <button id="speed">Tester le débit<kbd>4 s</kbd></button>
+          <p id="speedResult" hidden><b></b><span></span></p>
+          <button id="launch" class="primary">Lancer le mode jeu</button>
+          <p>Sortir : Ctrl+Alt+Maj+Q, ou maintiens Échap. Souris des menus : Ctrl+Alt+Maj+M.</p>
+        </div>
+      </div>
       <button id="capture" title="Capturer la souris (maintenir Échap pour la libérer)"><svg class="i"><use href="#i-mouse"/></svg><span class="label">Souris</span></button>
       <button id="sound" title="Activer le son"><svg class="i"><use href="#i-mute"/></svg><span class="label">Son</span></button>
       <div class="pop">
@@ -143,6 +166,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
         <div id="cursor" hidden></div>
       </div>
       <div id="stats" hidden></div>
+      <div id="hud" hidden></div>
     </div>
     <aside id="panel">
       <div class="seg" id="tabs" role="tablist"><button data-tab="textTab">Texte</button><button data-tab="fileTab">Fichiers</button></div>
@@ -189,6 +213,21 @@ ArrowRight:106,End:107,ArrowDown:108,PageDown:109,Insert:110,Delete:111,Pause:11
 
 let pc = null, channel = null, desktop = false, direct = false, canFinger = false, held = new Set(), retry = null;
 const send = m => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(m)); };
+/* mode jeu : la souris a son propre canal, où un message perdu ne retarde pas les suivants */
+let playing = false, aim = true, fast = null, tuned = null;
+const sendMouse = m => { if (fast && fast.readyState === "open") fast.send(JSON.stringify(m)); else send(m); };
+const pings = new Map();
+let pingId = 0;
+const ping = () => new Promise(done => {
+  const id = ++pingId, end = setTimeout(() => { pings.delete(id); done(null); }, 1000);
+  pings.set(id, {at: performance.now(), done: ms => { clearTimeout(end); done(ms); }});
+  sendMouse({t: "ping", i: id});
+});
+function onChannelText(e) {
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  const p = m.t === "ping" && pings.get(m.i);
+  if (p) { pings.delete(m.i); p.done(performance.now() - p.at); }
+}
 
 async function connect() {
   clearTimeout(retry);
@@ -196,12 +235,15 @@ async function connect() {
   if (pc) pc.close();
   status("Connexion…");
   const peer = pc = new RTCPeerConnection();
-  const offer = await api("/api/offer", {codec: $("codec").value, view});
+  const offer = await api("/api/offer", {codec: $("codec").value, view: playing ? "top" : view, game: playing ? gameSettings() : null});
   if (peer !== pc) return;
+  tuned = offer.game || null;
+  fast = null;
   desktop = offer.desktop;
   direct = offer.direct;
   canFinger = !!offer.finger;
   $("dragRow").hidden = !canFinger;
+  $("playPop").hidden = desktop;  /* le mode jeu lit gamescope, absent du bureau */
   if (offer.best === "vp8") $("codec").value = "vp8";
   const names = offer.tracks.slice();
   const videos = names.filter(n => n !== "audio");
@@ -216,6 +258,8 @@ async function connect() {
   };
   applyView(videos);
   peer.ondatachannel = e => {
+    e.channel.onmessage = onChannelText;
+    if (e.channel.label === "mouse") { fast = e.channel; return; }
     channel = e.channel;
     channel.onopen = () => status(desktop ? "Connecté · mode bureau" : "Connecté · mode jeu", "ok");
   };
@@ -236,9 +280,11 @@ async function connect() {
   /* pas une seule image en vidéo matérielle : passer à la vidéo compatible */
   if ($("codec").value === "h264") setTimeout(() => {
     if (peer === pc && peer.connectionState === "connected" && !$("top").videoWidth && !$("bottom").videoWidth) {
-      $("codec").value = "vp8"; connect().catch(fail);
+      if (playing && $("gFast").checked) { $("gFast").checked = false; saveGame(); }  /* d'abord sans la capture rapide */
+      else $("codec").value = "vp8";
+      connect().catch(fail);
     }
-  }, 9000);
+  }, playing ? 6000 : 9000);
 }
 const fail = e => {
   if (/Code demandé/.test(e.message)) return showLogin();
@@ -264,8 +310,12 @@ setInterval(async () => {
       got.push((r.frameWidth > 1000 ? "haut " : "bas ") + (r.framesPerSecond || 0)));
     const list = prefix => ["top", "bottom"].filter(n => prefix + n in s.rates)
       .map(n => (n === "top" ? "haut " : "bas ") + s.rates[prefix + n]).join(", ") || "0";
+    lastSound = s.sound || {}; checkSound();
     $("stats").textContent = "Images/s · capture : " + list("capture_") + " · envoi : " + list("envoi_") +
-      " · reçu : " + got.join(", ") + (s.pointer ? " · pointeur : " + s.pointer : (direct ? "" : " · pointeur relatif"));
+      " · reçu : " + got.join(", ") + (s.pointer ? " · pointeur : " + s.pointer : (direct ? "" : " · pointeur relatif")) +
+      " · son : " + (lastSound.flowing ? (lastSound.level === null ? "silence" : lastSound.level + " dB") : "rien") +
+      (lastSound.way ? " (" + lastSound.way + (lastSound.error ? ", " + lastSound.error : "") + ")" : "");
+    if (playing) thorDelay = s.delay;
   } catch {}
 }, 3000);
 
@@ -276,6 +326,15 @@ function onKey(e, down) {
   const code = KEYS[e.code];
   if (!code) return;
   e.preventDefault();
+  if (playing && e.ctrlKey && e.altKey && e.shiftKey && ["KeyQ", "KeyM", "KeyS"].includes(e.code)) {
+    if (!down || e.repeat) return;
+    releaseAll();
+    if (e.code === "KeyQ") stopGame();
+    if (e.code === "KeyM") { aim = !aim; drawCursor(); toast(aim ? "Souris de visée" : "Souris des menus : le curseur est dessiné ici"); }
+    if (e.code === "KeyS") { $("gHud").checked = !$("gHud").checked; saveGame(); }
+    return;
+  }
+  if (e.repeat && playing) return;
   if (down) { held.add(code); } else { held.delete(code); }
   send({t: "k", c: code, d: down ? 1 : 0});
 }
@@ -304,7 +363,7 @@ function inside(video, e) {
    « Souris de jeu » : mouvements relatifs, pour viser dans un jeu. */
 const top_ = $("top");
 const locked = () => document.pointerLockElement === top_;
-const relative = () => !direct || (locked() && $("relative").checked);
+const relative = () => !direct || (locked() && (playing ? aim : $("relative").checked));
 const spot = {x: 0.5, y: 0.5};
 const clamp = v => Math.min(1, Math.max(0, v));
 function box(video) {  /* le rectangle réellement occupé par l'image */
@@ -322,7 +381,7 @@ function drawCursor() {
 $("capture").onclick = () => top_.requestPointerLock();
 document.addEventListener("pointerlockchange", () => {
   $("capture").classList.toggle("on", locked());
-  if (locked()) toast("Souris capturée · maintiens Échap pour la libérer");
+  if (locked() && !playing) toast("Souris capturée · maintiens Échap pour la libérer");
   if (!locked()) releaseAll();
   drawCursor();
 });
@@ -332,7 +391,26 @@ const asFinger = () => canFinger && !desktop && !relative() && $("drag").checked
 const finger = p => send({t: "f", p, ...spot});
 const liftFinger = () => { if (fingering) { fingering = false; finger("up"); } };
 top_.addEventListener("lostpointercapture", liftFinger);
+/* Mode jeu : les mouvements bruts, sans attendre l'image suivante du navigateur, regroupés toutes les 4 ms */
+const raw = "onpointerrawupdate" in window;
+let moveX = 0, moveY = 0, movedAt = 0, moveTimer = 0;
+function flushMove() {
+  clearTimeout(moveTimer); moveTimer = 0;
+  const dx = Math.trunc(moveX), dy = Math.trunc(moveY);
+  if (!dx && !dy) return;
+  moveX -= dx; moveY -= dy; movedAt = performance.now();
+  sendMouse({t: "m", dx, dy});
+}
+function rawMove(e) {
+  if (!playing || !relative()) return;
+  moveX += e.movementX; moveY += e.movementY;
+  const wait = 4 - (performance.now() - movedAt);
+  if (wait <= 0) flushMove(); else if (!moveTimer) moveTimer = setTimeout(flushMove, wait);
+}
+if (raw) top_.addEventListener("pointerrawupdate", rawMove);
+for (const type of ["mousedown", "mouseup"]) top_.addEventListener(type, e => e.button > 2 && e.preventDefault());  /* boutons latéraux */
 top_.addEventListener("pointermove", e => {
+  if (playing && relative()) { if (!raw) rawMove(e); return; }
   if (relative()) return send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
   if (locked()) {
     const b = box(top_);
@@ -344,6 +422,8 @@ top_.addEventListener("pointermove", e => {
 for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventListener(type, e => {
   e.preventDefault();
   document.activeElement.blur();
+  if (playing && d && !locked()) return grabMouse();
+  if (playing) flushMove();  /* le clic part après le mouvement qui le précède */
   if (d && !locked()) { top_.setPointerCapture(e.pointerId); Object.assign(spot, inside(top_, e)); }
   const abs = !relative();
   if (e.button === 0 && (d ? asFinger() : fingering)) {
@@ -370,12 +450,19 @@ bottom.addEventListener("pointermove", e => touching && send({t: "touch", p: "mo
 for (const type of ["pointerup", "pointercancel"]) bottom.addEventListener(type, e => { if (touching) { touching = false; send({t: "touch", p: "up", ...inside(bottom, e)}); } });
 
 /* Boutons */
-$("sound").onclick = () => {
-  const a = $("audio"); const on = !$("sound").classList.contains("on");
-  a.muted = !on; if (on) a.play();
+let lastSound = {}, soundWarned = false;
+const checkSound = () => {  /* dire où le son s'arrête, une seule fois */
+  if (soundWarned || $("audio").muted || !lastSound.way) return;
+  if (!lastSound.flowing) { soundWarned = true; toast("La Thor ne fournit aucun son : active « Infos de performance » pour voir pourquoi"); }
+};
+const setSound = on => {
+  const a = $("audio");
+  a.muted = !on; soundWarned = false;
+  if (on) a.play().catch(e => toast("Le navigateur bloque le son : " + e.message));
   $("sound").classList.toggle("on", on); $("sound").title = on ? "Couper le son" : "Activer le son";
   $("sound").querySelector("use").setAttribute("href", on ? "#i-sound" : "#i-mute");
 };
+$("sound").onclick = () => setSound(!$("sound").classList.contains("on"));
 $("audio").muted = true;
 /* Capture : tout se passe dans ce navigateur, rien n'est gardé sur la Thor */
 const stamp = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", " ").replace(/:/g, "-");
@@ -457,7 +544,8 @@ const mark = (group, key, value) => $(group).querySelectorAll("button").forEach(
 function applyView(videos) {
   shown = videos || shown;
   mark("view", "view", view);
-  for (const name of ["top", "bottom"]) $(name).hidden = !shown.includes(name) || (view !== "both" && view !== name);
+  const only = playing ? "top" : view;
+  for (const name of ["top", "bottom"]) $(name).hidden = !shown.includes(name) || (only !== "both" && only !== name);
   $("split").hidden = $("top").hidden || $("bottom").hidden;
   $("screens").classList.toggle("single", $("split").hidden);
   drawCursor();
@@ -540,6 +628,114 @@ $("full").onclick = async () => {
 };
 $("again").onclick = () => { closeMenus(); connect().catch(fail); };
 $("codec").onchange = () => { $("codec").blur(); connect().catch(fail); };
+
+/* Mode jeu */
+const GAME = {gHeight: "720", gFps: "60", gRate: "12", gAuto: true, gFast: true, gHud: true};
+const isBox = id => $(id).type === "checkbox";
+for (const id in GAME) {
+  const kept = memory.get(id);
+  if (isBox(id)) $(id).checked = kept === null ? GAME[id] : kept === "1"; else $(id).value = kept || GAME[id];
+  $(id).onchange = () => { saveGame(); $(id).blur(); };
+}
+function saveGame() {
+  for (const id in GAME) memory.set(id, isBox(id) ? ($(id).checked ? "1" : "0") : $(id).value);
+  $("gRateText").textContent = $("gRate").value + " Mb/s";
+  $("hud").hidden = !playing || !$("gHud").checked;
+}
+$("gRate").oninput = saveGame;
+saveGame();
+const gameSettings = () => ({height: +$("gHeight").value, fps: +$("gFps").value, bitrate: $("gRate").value * 1e6, fast: $("gFast").checked});
+async function grabMouse() {
+  try { await top_.requestPointerLock({unadjustedMovement: true}); }  /* sans l'accélération de Windows ou macOS */
+  catch { try { await top_.requestPointerLock(); } catch {} }
+}
+$("launch").onclick = async () => {
+  closeMenus(); releaseAll();
+  playing = true; aim = true;
+  $("app").classList.add("playing"); saveGame(); setSound(true); applyView();
+  connect().catch(fail);  /* sans attendre le plein écran ni la souris : le navigateur peut les refuser */
+  toast("Mode jeu · Ctrl+Alt+Maj+Q pour sortir");
+  try {
+    await $("app").requestFullscreen();
+    if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+  } catch {}
+  grabMouse();  /* refusée : un clic dans l'image la capture */
+};
+function stopGame() {
+  if (!playing) return;
+  playing = false; releaseAll();
+  $("app").classList.remove("playing"); saveGame();
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  applyView(["top", "bottom"]);
+  connect().catch(fail);
+}
+document.addEventListener("fullscreenchange", () => { if (playing && !document.fullscreenElement) stopGame(); });
+
+/* Chaque seconde : le retard affiché, et le débit ajusté à ce que le réseau supporte */
+let thorDelay = null, before = null, rateNow = 0, calm = 0, bestTrip = Infinity;
+setInterval(async () => {
+  if (!playing || !pc || pc.connectionState !== "connected") { before = null; rateNow = 0; bestTrip = Infinity; return; }
+  const peer = pc, trip = await ping();
+  let v = null;
+  (await peer.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video") v = r; });
+  if (!v || peer !== pc) return;
+  const now = {at: performance.now(), bytes: v.bytesReceived, got: v.packetsReceived, lost: v.packetsLost, frames: v.framesDecoded,
+               wait: v.jitterBufferDelay, out: v.jitterBufferEmittedCount, work: v.totalDecodeTime};
+  const b = before; before = now;
+  if (!b || now.frames < b.frames) return;
+  const s = (now.at - b.at) / 1000, frames = Math.max(1, now.frames - b.frames);
+  const loss = (now.lost - b.lost) / Math.max(1, now.got - b.got + now.lost - b.lost);
+  const buffer = 1000 * (now.wait - b.wait) / Math.max(1, now.out - b.out), decode = 1000 * (now.work - b.work) / frames;
+  if (trip !== null) bestTrip = Math.min(bestTrip, trip);
+  const target = $("gRate").value * 1e6;
+  if (!rateNow) rateNow = tuned ? tuned.bitrate : target;
+  let next = rateNow;
+  if ($("gAuto").checked) {
+    if (loss > 0.02 || (trip !== null && trip > bestTrip + 40)) { next = Math.max(2e6, rateNow * 0.75); calm = 0; }
+    else if (++calm >= 6 && rateNow < target) { next = Math.min(target, rateNow * 1.2); calm = 3; }
+    else if (rateNow > target) next = target;
+  } else next = target;
+  if (next !== rateNow) { rateNow = next; send({t: "rate", v: Math.round(next)}); }
+  const total = (thorDelay || 0) + (trip || 0) / 2 + buffer + decode;
+  $("hud").textContent = `${v.frameHeight || 0}p · ${Math.round(frames / s)} i/s · ${((now.bytes - b.bytes) * 8 / s / 1e6).toFixed(1)} Mb/s · ` +
+    `retard ≈ ${Math.round(total)} ms (Thor ${thorDelay === null ? "?" : Math.round(thorDelay)}, réseau ${trip === null ? "?" : (trip / 2).toFixed(1)}, ` +
+    `navigateur ${Math.round(buffer + decode)})` + (loss > 0.001 ? ` · pertes ${(100 * loss).toFixed(1)} %` : "");
+}, 1000);
+
+/* Test de débit : ce que la liaison peut porter, son temps de réponse, et les réglages qui vont avec */
+function advise(mbps, trip) {
+  const room = mbps * 0.5;  /* de la marge : le Wi-Fi varie */
+  const [height, fps, rate] = room >= 20 ? [1080, 60, Math.min(30, room)] : room >= 14 ? [900, 60, 14] :
+    room >= 8 ? [720, 60, Math.min(12, room)] : [720, 30, Math.max(2, room)];
+  const feel = trip === null ? "" : trip < 6 ? "réponse excellente" : trip < 15 ? "bonne réponse" : trip < 30 ? "réponse moyenne" :
+    "réponse trop lente pour viser";
+  return {height, fps, rate: Math.round(rate), feel};
+}
+$("speed").onclick = async () => {
+  const box = $("speedResult"), title = box.firstChild, text = box.lastChild;
+  box.hidden = false; title.textContent = "Test en cours…"; text.textContent = ""; $("speed").disabled = true;
+  try {
+    const trips = [];
+    for (let i = 0; i < 20; i++) { const t = await ping(); if (t !== null) trips.push(t); await new Promise(r => setTimeout(r, 30)); }
+    trips.sort((a, b) => a - b);
+    const trip = trips.length ? trips[trips.length >> 1] : null;
+    const answer = await fetch("/api/speed");
+    if (!answer.ok) throw new Error("Code demandé");
+    const reader = answer.body.getReader(), began = performance.now();
+    let bytes = 0, counted = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      if (performance.now() - began > 500) { if (!counted) counted = performance.now(); else bytes += value.length; }  /* démarrage ignoré */
+    }
+    const mbps = bytes * 8 / Math.max(1, performance.now() - counted) / 1000, a = advise(mbps, trip);
+    title.textContent = `${Math.round(mbps)} Mb/s · ${trip === null ? "?" : trip.toFixed(1)} ms`;
+    text.textContent = `Conseillé et appliqué : ${a.height}p, ${a.fps} i/s, ${a.rate} Mb/s` + (a.feel ? ` · ${a.feel}` : "");
+    $("gHeight").value = a.height; $("gFps").value = a.fps; $("gRate").value = a.rate; saveGame();
+  } catch (e) { title.textContent = "Test impossible"; text.textContent = e.message; }
+  $("speed").disabled = false;
+};
 
 /* Texte */
 $("type").onclick = () => { toast("Saisie en cours…"); api("/api/text", {text: $("text").value, type: true})

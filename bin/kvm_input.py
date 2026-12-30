@@ -17,7 +17,7 @@ SOCKET_PATH = "/run/user/1000/thor-input.sock"
 
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
 REL_X, REL_Y, REL_HWHEEL, REL_WHEEL = 0, 1, 6, 8
-BUTTONS = (0x110, 0x112, 0x111)  # ordre du navigateur : gauche, milieu, droit
+BUTTONS = (0x110, 0x112, 0x111, 0x113, 0x114)  # ordre du navigateur : gauche, milieu, droit, précédent, suivant
 ABS_MAX = 32767
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_RELBIT, UI_SET_ABSBIT = 0x40045564, 0x40045565, 0x40045566, 0x40045567
 UI_DEV_SETUP, UI_ABS_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x405C5503, 0x401C5504, 0x5501, 0x5502
@@ -115,7 +115,7 @@ class Input:
                     self._key(self.dev.kb, code, bool(msg["d"]))
             elif kind == "b":
                 i = int(msg["b"])
-                if 0 <= i <= 2:
+                if 0 <= i < len(BUTTONS):
                     fd = self.dev.tablet if msg.get("abs") and not self.warp else self.dev.mouse
                     self._key(fd, BUTTONS[i], bool(msg["d"]))
             elif kind == "m":

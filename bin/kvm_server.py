@@ -39,6 +39,7 @@ SESSION_IDLE_S = 60 * 60
 SILENT_OFF_S = 90             # page disparue sans prévenir : la capture s'arrête
 MAX_UPLOAD = 4 * 1024 ** 3
 MAX_JSON = 200_000
+SPEED_S = 3.0                 # durée du test de débit
 
 
 class Auth:
@@ -211,12 +212,16 @@ class State:
             if self.input:
                 self.input.nudge()
 
-    def open_session(self, codec: str, view: str = "both") -> tuple[str, list]:
+    def open_session(self, codec: str, view: str = "both", game: dict | None = None) -> tuple[str, list]:
         with self.lock:
             if self.session:
                 self.session.close()
             inp = self.input_ready()
-            found = only(kvm_media.sources(self.portal), view)
+            if self.portal:
+                game = None  # le mode jeu lit directement gamescope, absent du bureau
+            found = only(kvm_media.sources(self.portal), "top" if game else view)
+            if game:
+                game = kvm_media.fit_game(game, codec)
             self.heard = time.monotonic()
             if not self.portal and not inp.warp:
                 try:
@@ -236,7 +241,7 @@ class State:
                 except (ValueError, KeyError, TypeError, OSError):
                     pass
 
-            self.session = kvm_media.Session(found, codec, message, inp.release_all)
+            self.session = kvm_media.Session(found, codec, message, inp.release_all, game)
             try:
                 return self.session.offer(inp.nudge), self.session.tracks
             except Exception:
@@ -316,13 +321,31 @@ class Handler(BaseHTTPRequestHandler):
             self.send_file(safe_name(unquote(url.path[7:])))
         elif url.path == "/api/stats":
             session, inp = self.state.session, self.state.input
-            self.reply(200, {"rates": session.rates() if session else {},
+            self.reply(200, {"rates": session.rates() if session else {}, "sound": session.sound.describe() if session else {},
+                             "delay": session.delay_ms() if session else None,
                              "pointer": inp.warp.describe() if inp and hasattr(inp.warp, "describe") else ""})
+        elif url.path == "/api/speed":
+            self.send_speed()
         elif url.path == "/api/clipboard":
             text = kvm_input.paste_from_thor()
             self.reply(200, {"text": text or "", "ok": text is not None})
         else:
             self.reply(404, {"error": "introuvable"})
+
+    def send_speed(self) -> None:
+        """Test de débit : des octets sans intérêt pendant quelques secondes, le navigateur mesure."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        chunk, end = os.urandom(1 << 18), time.monotonic() + SPEED_S
+        try:
+            while time.monotonic() < end:
+                self.wfile.write(chunk)
+        except OSError:
+            pass  # page fermée pendant le test
 
     def send_file(self, name: str) -> None:
         path = os.path.join(self.state.folder, name)
@@ -360,11 +383,11 @@ class Handler(BaseHTTPRequestHandler):
             data = self.body()
             if url.path == "/api/offer":
                 codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
-                sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")))
+                sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")), kvm_media.clean_game(data.get("game")))
                 self.state.error = ""
                 self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
                                  "direct": bool(self.state.portal or self.state.input.warp), "finger": bool(getattr(self.state.input, "finger", None)),
-                                 "best": self.state.codec})
+                                 "best": self.state.codec, "game": self.state.session.game})
             elif url.path == "/api/bye":  # page fermée
                 if self.state.session:
                     self.state.session.close()

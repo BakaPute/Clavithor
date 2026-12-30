@@ -101,3 +101,56 @@ def test_only_the_watched_screen_is_captured():
     assert kvm_server.only({"top": 1, "audio": "a"}, "bottom") == {"top": 1, "audio": "a"}  # pas de bas : rien à retirer
     split = {**both, "workspace": (1280, 1440)}
     assert kvm_server.only(split, "bottom") == split  # l'image unique se découpe à partir du haut
+
+
+def test_game_settings_from_the_page_are_bounded():
+    clean = kvm_media.clean_game
+    assert clean(None) is None and clean("x") is None
+    assert clean({"height": 1080, "fps": 120, "bitrate": 25e6, "fast": False}) == \
+        {"height": 1080, "fps": 120, "bitrate": 25_000_000, "fast": False}
+    assert clean({"height": 9999, "fps": -1, "bitrate": 1e12}) == {"height": 720, "fps": 60, "bitrate": kvm_media.RATE_MAX, "fast": True}
+    assert clean({"height": "a ! filesink", "bitrate": float("inf")}) == {"height": 720, "fps": 60, "bitrate": 10_000_000, "fast": True}
+
+
+def test_game_mode_falls_back_to_what_the_encoder_accepts():
+    kvm_media._checked.clear()
+    wanted = kvm_media.clean_game({"height": 1080, "fps": 120})
+    assert kvm_media.fit_game(wanted, "vp8", works=None) == wanted
+    got = kvm_media.fit_game(wanted, "h264", works=lambda w, h, level: level != "5.1")
+    assert (got["height"], got["fps"]) == (1080, 60)
+    kvm_media._checked.clear()
+    got = kvm_media.fit_game(wanted, "h264", works=lambda w, h, level: h == 720)
+    assert (got["height"], got["fps"]) == (720, 60)
+    kvm_media._checked.clear()
+
+
+@pytest.mark.parametrize("fast,color", [(True, "NV12"), (False, "BGRx")])
+def test_game_mode_sends_only_the_top_screen(fast, color):
+    kvm_media.Gst.init(None)
+    game = kvm_media.clean_game({"height": 1080, "fps": 60, "bitrate": 20e6, "fast": fast})
+    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "h264", game)
+    assert tracks == ["top", "audio"] and "path=83" in text and "path=85" not in text
+    assert f"keepalive-time=100 ! video/x-raw,format={color} !" in text and "level=(string)4.2" in text
+    assert "video_bitrate=20000000" in text and "videorate" not in text  # videorate retiendrait une image
+    if "capssetter" in text:  # placé avant les conversions, sinon il leur cache le format demandé
+        assert text.index("capssetter") < text.index("videoconvert")
+
+
+def test_sound_is_never_in_the_picture_chain():
+    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "vp8")
+    assert tracks == ["top", "bottom", "audio"] and "pulsesrc" not in text and "name=in_audio" in text
+
+
+def test_side_mouse_buttons_reach_the_console():
+    sent = []
+
+    class Devices:
+        kb, mouse, tablet = 1, 2, 3
+
+        def emit(self, fd, *events):
+            sent.append((fd, events))
+
+    inp = kvm_input.Input(devices=Devices())
+    for button in (3, 4, 5, -1):
+        inp.handle({"t": "b", "b": button, "d": 1})
+    assert [events[0][1] for _, events in sent] == [0x113, 0x114]

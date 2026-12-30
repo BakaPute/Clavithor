@@ -16,6 +16,8 @@ gi.require_version("GstWebRTC", "1.0")
 gi.require_version("GstSdp", "1.0")
 from gi.repository import Gio, GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 
+import kvm_audio  # noqa: E402
+
 PLUGIN_ROOT = os.path.expanduser("~/.local/share/clavithor/gst")
 TOKEN_PATH = os.path.expanduser("~/.config/thor-input/kvm/portal-token")
 
@@ -226,40 +228,104 @@ def sources(portal: Portal | None) -> dict:
     found = portal.sources() if portal else gamescope_sources(_run(["pw-dump"]))
     if "top" not in found:
         raise RuntimeError("Aucun écran à capturer pour le moment")
-    found["audio"] = "pulsesrc device=@DEFAULT_MONITOR@ buffer-time=40000 latency-time=10000"
-    return found
+    return found  # le son est capté à part : kvm_audio
 
 
 OUTPUT = {"top": (1280, 720, 6_000_000), "bottom": (928, 808, 2_500_000)}  # largeur, hauteur, débit
 
+# Mode jeu : l'écran du haut seul, réglé pour le retard le plus court
+GAME_SIZES = {720: (1280, 720), 900: (1600, 900), 1080: (1920, 1080)}
+GAME_FPS = (30, 60, 90, 120)
+RATE_MIN, RATE_MAX = 1_000_000, 80_000_000
 
-def encoder(codec: str, bitrate: int) -> str:
+
+def clean_game(raw) -> dict | None:
+    """Les réglages du mode jeu envoyés par la page, ramenés à des valeurs prévues."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        height, fps, bitrate = int(raw.get("height", 0)), int(raw.get("fps", 0)), int(raw.get("bitrate", 0))
+    except (TypeError, ValueError, OverflowError):
+        height = fps = bitrate = 0
+    return {"height": height if height in GAME_SIZES else 720, "fps": fps if fps in GAME_FPS else 60,
+            "bitrate": min(RATE_MAX, max(RATE_MIN, bitrate or 10_000_000)), "fast": raw.get("fast") is not False}
+
+
+def h264_level(height: int, fps: int) -> str:
+    load = GAME_SIZES[height][0] * height * fps
+    return "4" if load <= 1280 * 720 * 60 else "4.2" if load <= 1920 * 1080 * 60 else "5.1"
+
+
+def encoder(codec: str, bitrate: int, name: str = "top", game: dict | None = None) -> str:
     if codec == "h264":
+        gop, more, level = 60, "", "4"
+        if game:  # débit constant et images complètes rares : pas de pointes qui font attendre
+            gop, more, level = game["fps"] * 4, ",video_bitrate_mode=1", h264_level(game["height"], game["fps"])
         return ("video/x-raw,format=NV12 ! "
-                f'v4l2h264enc extra-controls="controls,video_bitrate={bitrate},repeat_sequence_header=1,video_gop_size=60" ! '
-                "video/x-h264,level=(string)4 ! h264parse config-interval=-1 ! "
+                f'v4l2h264enc name=enc_{name} '
+                f'extra-controls="controls,video_bitrate={bitrate},repeat_sequence_header=1,video_gop_size={gop}{more}" ! '
+                f"video/x-h264,level=(string){level} ! h264parse config-interval=-1 ! "
                 "rtph264pay config-interval=-1 aggregate-mode=zero-latency pt={pt} ! "
                 "application/x-rtp,media=video,encoding-name=H264,payload={pt},clock-rate=90000")
     return ("video/x-raw,format=I420 ! "
-            f"vp8enc deadline=1 cpu-used=8 threads=4 end-usage=cbr target-bitrate={bitrate} keyframe-max-dist=60 "
+            f"vp8enc name=enc_{name} deadline=1 cpu-used={16 if game else 8} threads=4 end-usage=cbr target-bitrate={bitrate} "
+            f"keyframe-max-dist={game['fps'] * 4 if game else 60} "
             "lag-in-frames=0 error-resilient=default ! rtpvp8pay pt={pt} ! "
             "application/x-rtp,media=video,encoding-name=VP8,payload={pt},clock-rate=90000")
 
 
-def hardware_h264_works() -> bool:
+def hardware_h264_works(width: int = 1280, height: int = 720, level: str = "4") -> bool:
     Gst.init(None)
     if os.environ.get("CLAVITHOR_KVM_TEST") or not Gst.ElementFactory.find("v4l2h264enc"):
         return False
-    pipe = Gst.parse_launch("videotestsrc num-buffers=10 ! video/x-raw,format=NV12,width=1280,height=720 ! "
-                            "v4l2h264enc ! video/x-h264,level=(string)4 ! fakesink")
+    pipe = Gst.parse_launch(f"videotestsrc num-buffers=10 ! video/x-raw,format=NV12,width={width},height={height} ! "
+                            f"v4l2h264enc ! video/x-h264,level=(string){level} ! fakesink")
     pipe.set_state(Gst.State.PLAYING)
     msg = pipe.get_bus().timed_pop_filtered(5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
     pipe.set_state(Gst.State.NULL)
     return bool(msg) and msg.type == Gst.MessageType.EOS
 
 
-def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
+_checked: dict[tuple, bool] = {}
+
+
+def fit_game(game: dict, codec: str, works=hardware_h264_works) -> dict:
+    """Les réglages demandés, ou les plus proches que l'encodeur de la console accepte."""
+    if codec != "h264":
+        return game
+    for height, fps in ((game["height"], game["fps"]), (game["height"], min(60, game["fps"])), (720, min(60, game["fps"]))):
+        key = (*GAME_SIZES[height], h264_level(height, fps))
+        if key not in _checked:
+            _checked[key] = works(*key)
+        if _checked[key]:
+            return dict(game, height=height, fps=fps)
+    return dict(game, height=720, fps=min(60, game["fps"]))
+
+
+def game_video(src: dict, codec: str, game: dict) -> str:
+    """Rien d'inutile entre l'écran et l'encodeur. « fast » : gamescope convertit lui-même les couleurs, sur la puce graphique."""
+    width, height = GAME_SIZES[game["height"]]
+    read = src.get("desc") or f"pipewiresrc path={src.get('path')} do-timestamp=true keepalive-time=100"
+    if "desc" not in src:
+        read += " ! video/x-raw,format=" + ("NV12" if game["fast"] else "BGRx")
+    # gamescope n'annonce pas de cadence ; l'encodeur en a besoin pour répartir le débit. Placé avant les
+    # conversions : plus loin, cet élément cacherait à celles-ci le format que l'encodeur demande.
+    pace = f"capssetter join=true caps=video/x-raw,framerate={game['fps']}/1 ! " if Gst.ElementFactory.find("capssetter") else ""
+    return (f"{read} ! identity name=capture_top ! queue max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream ! "
+            f"{pace}videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
+            f"video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 ! videoconvert n-threads=4 ! "
+            + encoder(codec, game["bitrate"], "top", game).replace("{pt}", "96") + " ! web.")
+
+
+AUDIO = (f'appsrc name=in_audio is-live=true format=time caps="{kvm_audio.CAPS}" ! '
+         "queue max-size-time=60000000 leaky=downstream ! audioconvert ! opusenc bitrate=128000 frame-size=10 ! rtpopuspay pt=111 ! "
+         "application/x-rtp,media=audio,encoding-name=OPUS,payload=111,clock-rate=48000 ! web.")
+
+
+def pipeline_description(found: dict, codec: str, game: dict | None = None) -> tuple[str, list[str]]:
     parts, names = ["webrtcbin name=web bundle-policy=max-bundle latency=0"], []
+    if game:
+        return "  ".join([*parts, game_video(found["top"], codec, game), AUDIO]), ["top", "audio"]
     payload = 96
     workspace = found.get("workspace")
     for name in ("top", "bottom"):
@@ -285,12 +351,10 @@ def pipeline_description(found: dict, codec: str) -> tuple[str, list[str]]:
         parts.append(
             f"{read} ! videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
             f"video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 ! videoconvert ! "
-            + encoder(codec, bitrate).replace("{pt}", str(payload)) + " ! web.")
+            + encoder(codec, bitrate, name).replace("{pt}", str(payload)) + " ! web.")
         names.append(name)
         payload += 1
-    parts.append(f"{found['audio']} ! queue max-size-time=200000000 leaky=downstream ! audioconvert ! audioresample ! "
-                 "audio/x-raw,rate=48000,channels=2 ! opusenc bitrate=96000 frame-size=10 ! rtpopuspay pt=111 ! "
-                 "application/x-rtp,media=audio,encoding-name=OPUS,payload=111,clock-rate=48000 ! web.")
+    parts.append(AUDIO)
     names.append("audio")
     return "  ".join(parts), names
 
@@ -319,9 +383,10 @@ def isolate(description: str, names: list[str]) -> tuple[str, str]:
 class Session:
     """Une connexion WebRTC. La console fait l'offre, le navigateur répond ; la saisie passe par un canal de données."""
 
-    def __init__(self, found: dict, codec: str, on_message, on_closed) -> None:
+    def __init__(self, found: dict, codec: str, on_message, on_closed, game: dict | None = None) -> None:
         self.on_message, self.on_closed, self.closed = on_message, on_closed, False
-        description, self.tracks = pipeline_description(found, codec)
+        self.game = game
+        description, self.tracks = pipeline_description(found, codec, game)
         self.capture = None
         desktop = any(isinstance(s, dict) and "fd" in s for s in found.values())
         if desktop or os.environ.get("CLAVITHOR_KVM_ISOLATE"):
@@ -330,8 +395,13 @@ class Session:
         self.pipe = Gst.parse_launch(description)
         if self.capture:
             self._bridge()
+        # l'horloge du système, jamais celle d'un flux : gamescope arrête la sienne quand l'image est immobile
+        self.pipe.use_clock(Gst.SystemClock.obtain())
         self.web = self.pipe.get_by_name("web")
-        self.channel = None
+        self._audio, self._audio_at = self.pipe.get_by_name("in_audio"), None
+        self.sound = kvm_audio.Sound(self._push_audio, found.get("audio"))
+        self._due, self._entered, self._delays = 0.0, {}, []
+        self.channel = self.mouse = None
         self.error = ""
         self.counts: dict[str, int] = {}
         self.since = time.monotonic()
@@ -341,17 +411,28 @@ class Session:
             trans = self.web.emit("get-transceiver", i)
             if trans:
                 trans.set_property("direction", GstWebRTC.WebRTCRTPTransceiverDirection.SENDONLY)
+                if self.game and self.tracks[i] == "top":  # un paquet perdu est renvoyé, sans attendre une image complète
+                    trans.set_property("do-nack", True)
+        if self.game:
+            self._pace()
         self._count_frames()
         self.pipe.set_state(Gst.State.PAUSED)
         self.channel = self.web.emit("create-data-channel", "input", None)
         if not self.channel:
             raise RuntimeError("Canal de saisie impossible à créer")
-        self.channel.connect("on-message-string", lambda _c, text: self.on_message(text))
+        self.channel.connect("on-message-string", self._receive)
         self.channel.connect("on-close", lambda _c: self.close())
+        if self.game:  # la souris : un message perdu ne retient pas les suivants
+            options = Gst.Structure.new_from_string("options,ordered=(boolean)false,max-retransmits=(int)0")
+            self.mouse = self.web.emit("create-data-channel", "mouse", options)
+            if self.mouse:
+                self.mouse.connect("on-message-string", self._receive)
         self.web.connect("notify::connection-state", self._state)
         self.pipe.set_state(Gst.State.PLAYING)
         if self.capture:
             self.capture.set_state(Gst.State.PLAYING)
+        self.sound.push(bytes(48000 * 4 // 25))  # 40 ms de silence : la piste son existe même si rien ne joue
+        self.sound.start()
         # les formats doivent être connus avant l'offre, sinon une piste manque
         deadline = time.monotonic() + timeout
         pads = [p for p in self.web.sinkpads]
@@ -380,6 +461,67 @@ class Session:
                 break
             time.sleep(0.05)
         return self.web.get_property("local-description").sdp.as_text()
+
+    def _push_audio(self, data: bytes) -> None:
+        """Date le son au nombre d'échantillons : daté à l'arrivée, par à-coups, le navigateur en jetterait une partie."""
+        clock = self.pipe.get_clock()
+        now = clock.get_time() - self.pipe.get_base_time() if clock else 0
+        if self._audio_at is None or abs(now - self._audio_at) > 80 * Gst.MSECOND:  # début, coupure ou dérive
+            self._audio_at = max(0, now)
+        buffer = Gst.Buffer.new_wrapped(data)
+        buffer.pts, buffer.duration = self._audio_at, len(data) * Gst.SECOND // (48000 * 4)
+        self._audio_at += buffer.duration
+        self._audio.emit("push-buffer", buffer)
+
+    def _receive(self, channel, text: str) -> None:
+        if text.startswith('{"t":"ping"') and len(text) < 100:  # mesure du trajet : renvoyé tel quel
+            channel.emit("send-string", text)
+        elif text.startswith('{"t":"rate"') and len(text) < 100:
+            try:
+                self.set_bitrate(int(json.loads(text)["v"]))
+            except (ValueError, KeyError, TypeError, OverflowError):
+                pass
+        else:
+            self.on_message(text)
+
+    def set_bitrate(self, bitrate: int) -> None:
+        """Change le débit de l'image sans couper."""
+        enc = self.pipe.get_by_name("enc_top") if self.game else None
+        if not enc:
+            return
+        bitrate = min(RATE_MAX, max(RATE_MIN, bitrate))
+        if enc.find_property("target-bitrate"):
+            enc.set_property("target-bitrate", bitrate)
+        elif enc.find_property("extra-controls"):
+            enc.set_property("extra-controls", Gst.Structure.new_from_string(f"controls,video_bitrate=(int){bitrate}"))
+
+    def _pace(self) -> None:
+        """Limite les images par seconde sans en retenir aucune, et chronomètre leur passage dans la Thor."""
+        period = 1.0 / self.game["fps"]
+
+        def enter(_pad, info):
+            now = time.monotonic()
+            if now < self._due - 0.3 * period:
+                return Gst.PadProbeReturn.DROP
+            self._due = max(self._due + period, now)
+            if len(self._entered) > 200:
+                self._entered.clear()
+            self._entered[info.get_buffer().pts] = now
+            return Gst.PadProbeReturn.OK
+
+        def leave(_pad, info):
+            buffer = info.get_buffer()
+            if buffer.has_flags(Gst.BufferFlags.MARKER) and (began := self._entered.pop(buffer.pts, None)):
+                self._delays.append(time.monotonic() - began)
+            return Gst.PadProbeReturn.OK
+
+        self.pipe.get_by_name("capture_top").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, enter)
+        self.web.sinkpads[0].add_probe(Gst.PadProbeType.BUFFER, leave)
+
+    def delay_ms(self) -> float | None:
+        """Temps moyen entre l'arrivée d'une image et son départ, depuis le dernier appel."""
+        delays, self._delays = self._delays, []
+        return round(1000 * sum(delays) / len(delays), 1) if delays else None
 
     def _bridge(self) -> None:
         for name in self.tracks:
@@ -446,6 +588,7 @@ class Session:
         if self.closed:
             return
         self.closed = True
+        self.sound.stop()
         self.on_closed()
 
         def stop():
