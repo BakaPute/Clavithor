@@ -3,6 +3,10 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. Each version below is a git tag and a GitHub release; the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+- **Changed:** the remote picture is shown as soon as it arrives (RTP `playout-delay`, `bin/rtp_delay.py`). On the test bench the measured delay went from 38 to 15 ms in game mode and from 45 to 16 ms in normal mode.
+- **Changed:** remote control is much lighter. gamescope prepares the colours on the GPU in normal mode too, the top screen is sent at its native size, repeated pictures are not encoded (one per second on a still screen), and sound is captured only while someone listens. On a still screen the server went from 29 to 3 % of a core on the test bench.
+- **Added:** while remote control runs, the server gets a higher CPU priority, and Wi-Fi power saving is off during game mode, then restored (`bin/boost.py`, done by the root service). Video packets are marked as priority traffic.
+- **Fixed:** the "Thor" part of the delay readout stayed at `?` with hardware encoding.
 - **Fixed:** the Thor's own arrow was not where the PC's pointer is. The window size used for placing it now comes from gamescope's focused window, is measured once in the Steam interface, and black bars are taken into account.
 - **Fixed:** the remote picture froze after the first still moment, in game mode and in normal mode. `pipewiresrc` dates repeated pictures with the clock's absolute time; the pipeline now counts time from the same origin. The previous capture is also fully stopped before a new one starts, and the page reconnects by itself if the picture stops.
 - **Fixed:** game mode shortcuts follow the letters printed on the keyboard (Q and M on AZERTY), and the pointer is an arrow everywhere on the page.

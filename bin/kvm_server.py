@@ -22,6 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import boost
 import finger
 import kvm_control
 import kvm_gamescope
@@ -218,7 +219,8 @@ class State:
             if self.input:
                 self.input.nudge()
 
-    def open_session(self, codec: str, view: str = "both", game: dict | None = None) -> tuple[str, list]:
+    def open_session(self, codec: str, view: str = "both", game: dict | None = None,
+                     fast: bool = True) -> tuple[str, list]:
         with self.lock:
             if self.session:
                 self.session.close(wait=True)
@@ -248,7 +250,8 @@ class State:
                     pass
 
             self.session = kvm_media.Session(found, codec, message, inp.release_all, game,
-                                             self.cursor_hidden if game else None)
+                                             self.cursor_hidden if game else None, fast)
+            boost.tell(bool(game))
             try:
                 return self.session.offer(inp.nudge), self.session.tracks
             except Exception:
@@ -390,7 +393,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self.body()
             if url.path == "/api/offer":
                 codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
-                sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")), kvm_media.clean_game(data.get("game")))
+                sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")), kvm_media.clean_game(data.get("game")),
+                                                      data.get("fast") is not False)
                 self.state.error = ""
                 self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
                                  "direct": bool(self.state.portal or self.state.input.warp), "finger": bool(getattr(self.state.input, "finger", None)),
@@ -490,10 +494,14 @@ def main() -> None:
     threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
     state.auth.save(kvm_control.FLAG)
     state.quit = stop
+    boost.tell(False)
     while not stop.wait(1.0):
         state.emit()
         if state.session and not state.session.closed and time.monotonic() - state.heard > SILENT_OFF_S:
             state.session.close()
+        if state.session and state.session.closed and state.session.game:
+            state.session.game = None  # plus personne ne joue : le Wi-Fi peut se reposer
+            boost.tell(False)
         if state.session and state.session.connected:
             state.last_active = time.monotonic()
         if state.auth.burned or time.monotonic() - state.last_active > IDLE_OFF_S:
@@ -502,6 +510,7 @@ def main() -> None:
             print(json.dumps({"fatal": "Arrêt : trop de codes faux" if state.auth.burned
                               else "Arrêt automatique : personne depuis 5 min"}), flush=True)
             break
+    boost.quiet()
     if state.asked_to_quit:
         if os.path.exists(kvm_control.FLAG):
             os.remove(kvm_control.FLAG)

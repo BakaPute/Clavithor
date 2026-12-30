@@ -111,6 +111,7 @@ TEXTS = {
 }
 # morceaux de phrases composées (mesures et messages)
 PARTS = {
+    " · son : coupé": (" · sound: off", " · sonido: apagado", " · Ton: aus", " · audio: spento"),
     "Le navigateur bloque le son : ": ("The browser blocks the sound: ", "El navegador bloquea el sonido: ", "Der Browser blockiert den Ton: ", "Il browser blocca l'audio: "),
     "Conseillé et appliqué : ": ("Recommended and applied: ", "Recomendado y aplicado: ", "Empfohlen und übernommen: ", "Consigliato e applicato: "),
     "réponse excellente": ("excellent response", "respuesta excelente", "ausgezeichnete Reaktion", "risposta eccellente"),

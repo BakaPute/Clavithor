@@ -58,7 +58,8 @@ class Sound:
         self.output, self.way, self.error = "", "", ""
         self.peak = 0
         self.heard = self.loud = 0.0  # derniers instants avec des données, avec du son
-        self._stop = threading.Event()
+        self._stop, self._on = threading.Event(), threading.Event()
+        self._count = 0
         self._thread = threading.Thread(target=self._run, name="kvm-audio", daemon=True)
 
     def start(self) -> None:
@@ -66,22 +67,32 @@ class Sound:
 
     def stop(self) -> None:
         self._stop.set()
+        self._on.set()
+
+    def wanted(self, on: bool) -> None:
+        """Personne n'écoute : la capture s'arrête."""
+        if on:
+            self._on.set()
+        elif not self._stop.is_set():
+            self._on.clear()
 
     def describe(self) -> dict:
         now, peak = time.monotonic(), self.peak
         self.peak = 0
         return {"flowing": now - self.heard < 1.0, "level": round(20 * math.log10(peak / 32768)) if peak else None,
-                "output": self.output, "way": self.way, "error": self.error}
+                "output": self.output, "way": self.way, "error": self.error, "on": self._on.is_set()}
 
     def _data(self, sink) -> Gst.FlowReturn:
         buffer = sink.emit("pull-sample").get_buffer()
         data = buffer.extract_dup(0, buffer.get_size())
         self.heard = time.monotonic()
-        samples = array.array("h", data[:len(data) & ~1])[::8]  # un échantillon sur huit suffit pour le niveau
-        top = max(max(samples, default=0), -min(samples, default=0))
-        self.peak = max(self.peak, top)
-        if top > 30:
-            self.loud = self.heard
+        self._count += 1
+        if self._count % 4 == 0:  # le niveau n'a pas besoin de tout lire
+            samples = array.array("h", data[:len(data) & ~1])[::8]
+            top = max(max(samples, default=0), -min(samples, default=0))
+            self.peak = max(self.peak, top)
+            if top > 30:
+                self.loud = self.heard
         if not self._stop.is_set():
             self.push(data)
         return Gst.FlowReturn.OK
@@ -96,6 +107,10 @@ class Sound:
     def _run(self) -> None:
         chosen, tried = "", 0
         while not self._stop.is_set():
+            if not self._on.is_set():
+                self.way, self.error = "", ""
+                self._on.wait()
+                continue
             default, playing = ("", []) if self.fixed else self.look()
             if chosen not in (default, *playing):
                 chosen, tried = default or (playing or [""])[0], 0
@@ -120,7 +135,7 @@ class Sound:
         """Rend le nom d'une autre sortie à suivre, ou None si cette méthode ne donne rien."""
         opened = looked = time.monotonic()
         bus = pipe.get_bus()
-        while not self._stop.is_set():
+        while not self._stop.is_set() and self._on.is_set():
             message = bus.timed_pop_filtered(200 * Gst.MSECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS)
             now = time.monotonic()
             if message:

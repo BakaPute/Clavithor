@@ -17,6 +17,7 @@ gi.require_version("GstSdp", "1.0")
 from gi.repository import Gio, GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 
 import kvm_audio  # noqa: E402
+import rtp_delay  # noqa: E402
 
 PLUGIN_ROOT = os.path.expanduser("~/.local/share/clavithor/gst")
 TOKEN_PATH = os.path.expanduser("~/.config/thor-input/kvm/portal-token")
@@ -278,6 +279,8 @@ OUTPUT = {"top": (1280, 720, 6_000_000), "bottom": (928, 808, 2_500_000)}  # lar
 # Mode jeu : l'écran du haut seul, réglé pour le retard le plus court
 GAME_SIZES = {720: (1280, 720), 900: (1600, 900), 1080: (1920, 1080)}
 GAME_FPS = (30, 60, 90, 120)
+NORMAL_FPS = 30
+REPEAT_S = 1.0  # écran immobile : une image par seconde suffit
 RATE_MIN, RATE_MAX = 1_000_000, 80_000_000
 
 
@@ -344,19 +347,25 @@ def fit_game(game: dict, codec: str, works=hardware_h264_works) -> dict:
     return dict(game, height=720, fps=min(60, game["fps"]))
 
 
-def game_video(src: dict, codec: str, game: dict) -> str:
-    """Rien d'inutile entre l'écran et l'encodeur. « fast » : gamescope convertit lui-même les couleurs, sur la puce graphique."""
-    width, height = GAME_SIZES[game["height"]]
+def direct_video(name: str, src: dict, codec: str, payload: int, game: dict | None, fast: bool) -> str:
+    """Rien d'inutile entre l'écran et l'encodeur. « fast » : gamescope prépare lui-même les couleurs, sur la puce graphique."""
+    playing = game if name == "top" else None
+    width, height, bitrate = OUTPUT[name]
+    if playing:
+        (width, height), bitrate = GAME_SIZES[game["height"]], game["bitrate"]
+    elif name == "top" and codec == "h264":
+        width, height, bitrate = 1920, 1080, 8_000_000  # taille d'origine : aucune réduction à calculer
     read = src.get("desc") or f"pipewiresrc path={src.get('path')} do-timestamp=true keepalive-time=100"
     if "desc" not in src:
-        read += " ! video/x-raw,format=" + ("NV12" if game["fast"] else "BGRx")
+        read += " ! video/x-raw,format=" + ("NV12" if fast else "BGRx")
     # gamescope n'annonce pas de cadence ; l'encodeur en a besoin pour répartir le débit. Placé avant les
     # conversions : plus loin, cet élément cacherait à celles-ci le format que l'encodeur demande.
-    pace = f"capssetter join=true caps=video/x-raw,framerate={game['fps']}/1 ! " if Gst.ElementFactory.find("capssetter") else ""
-    return (f"{read} ! identity name=capture_top ! queue max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream ! "
+    fps = game["fps"] if playing else NORMAL_FPS
+    pace = f"capssetter join=true caps=video/x-raw,framerate={fps}/1 ! " if Gst.ElementFactory.find("capssetter") else ""
+    return (f"{read} ! identity name=capture_{name} ! queue max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream ! "
             f"{pace}videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
             f"video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 ! videoconvert n-threads=4 ! "
-            + encoder(codec, game["bitrate"], "top", game).replace("{pt}", "96") + " ! web.")
+            + encoder(codec, bitrate, name, playing).replace("{pt}", str(payload)) + " ! web.")
 
 
 AUDIO = (f'appsrc name=in_audio is-live=true format=time caps="{kvm_audio.CAPS}" ! '
@@ -364,7 +373,7 @@ AUDIO = (f'appsrc name=in_audio is-live=true format=time caps="{kvm_audio.CAPS}"
          "application/x-rtp,media=audio,encoding-name=OPUS,payload=111,clock-rate=48000 ! web.")
 
 
-def pipeline_description(found: dict, codec: str, game: dict | None = None) -> tuple[str, list[str]]:
+def pipeline_description(found: dict, codec: str, game: dict | None = None, fast: bool = True) -> tuple[str, list[str]]:
     parts, names = ["webrtcbin name=web bundle-policy=max-bundle latency=0"], []
     payload = 96
     workspace = found.get("workspace")
@@ -372,16 +381,14 @@ def pipeline_description(found: dict, codec: str, game: dict | None = None) -> t
         src = found.get(name)
         if not src:
             continue
-        if game and name == "top":
-            parts.append(game_video(src, codec, game))
+        if "fd" not in src and not workspace:  # gamescope ; plus bas, le bureau de KDE
+            parts.append(direct_video(name, src, codec, payload, game, game["fast"] if game else fast))
             names.append(name)
             payload += 1
             continue
         width, height, bitrate = OUTPUT[name]
-        read = src.get("desc") or ("pipewiresrc " + (f"fd={src['fd']} " if "fd" in src else "")
-                                   + f"path={src.get('path')} do-timestamp=true"
-                                   # gamescope seulement : en bureau, ce renvoi d'images ralentit la capture
-                                   + ("" if "fd" in src else " keepalive-time=100"))
+        # sans « keepalive » : ce renvoi d'images ralentit la capture de KWin
+        read = src.get("desc") or f"pipewiresrc fd={src.get('fd')} path={src.get('path')} do-timestamp=true"
         if not workspace or name == "top":
             read += f" ! identity name=capture_{name}"
         if workspace:  # lu et réduit une seule fois, puis découpé
@@ -392,9 +399,7 @@ def pipeline_description(found: dict, codec: str, game: dict | None = None) -> t
             left, top, right, bottom = src["crop"]
             read = f"whole. ! queue max-size-buffers=2 leaky=downstream ! videocrop left={left} top={top} right={right} bottom={bottom}"
         else:
-            read += " ! queue max-size-buffers=2 leaky=downstream"
-            if "fd" in src:  # bureau ; ailleurs, _limit écarte les images en trop dès la capture
-                read += " ! videorate drop-only=true max-rate=30"
+            read += " ! queue max-size-buffers=2 leaky=downstream ! videorate drop-only=true max-rate=30"
         parts.append(
             f"{read} ! videoconvert n-threads=4 ! videoscale n-threads=4 add-borders=true ! "
             f"video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 ! videoconvert ! "
@@ -431,11 +436,11 @@ class Session:
     """Une connexion WebRTC. La console fait l'offre, le navigateur répond ; la saisie passe par un canal de données."""
 
     def __init__(self, found: dict, codec: str, on_message, on_closed, game: dict | None = None,
-                 cursor_hidden=None) -> None:
+                 cursor_hidden=None, fast: bool = True) -> None:
         self.cursor_hidden = cursor_hidden  # mode jeu : fonction qui dit si le jeu cache son curseur
         self.on_message, self.on_closed, self.closed = on_message, on_closed, False
         self.game = game
-        description, self.tracks = pipeline_description(found, codec, game)
+        description, self.tracks = pipeline_description(found, codec, game, fast)
         self.capture = None
         desktop = any(isinstance(s, dict) and "fd" in s for s in found.values())
         if desktop or os.environ.get("CLAVITHOR_KVM_ISOLATE"):
@@ -457,6 +462,7 @@ class Session:
         self.sound = kvm_audio.Sound(self._push_audio, found.get("audio"))
         self._stopping: threading.Thread | None = None
         self._entered, self._delays = {}, []
+        self._picture_wanted = True  # le navigateur attend une image complète
         self.channel = self.mouse = None
         self.error = ""
         self.counts: dict[str, int] = {}
@@ -469,11 +475,14 @@ class Session:
                 trans.set_property("direction", GstWebRTC.WebRTCRTPTransceiverDirection.SENDONLY)
                 if self.game and self.tracks[i] == "top":  # un paquet perdu est renvoyé, sans attendre une image complète
                     trans.set_property("do-nack", True)
+                sender = trans.get_property("sender")  # Wi-Fi : passer devant les téléchargements
+                if sender and sender.find_property("priority"):
+                    sender.set_property("priority", GstWebRTC.WebRTCPriorityType.HIGH)
         for name in ("top", "bottom"):
-            fps = self.game["fps"] if self.game and name == "top" else 30
+            fps = self.game["fps"] if self.game and name == "top" else NORMAL_FPS
             source = None if self.capture else self.pipe.get_by_name(f"capture_{name}")
             if source:
-                self._limit(source, fps, timed=bool(self.game) and name == "top")
+                self._limit(source, name, fps)
         self._count_frames()
         self.pipe.set_state(Gst.State.PAUSED)
         self.channel = self.web.emit("create-data-channel", "input", None)
@@ -521,7 +530,7 @@ class Session:
             if time.monotonic() > deadline:
                 break
             time.sleep(0.05)
-        return self.web.get_property("local-description").sdp.as_text()
+        return rtp_delay.announce(self.web.get_property("local-description").sdp.as_text())
 
     def _watch_cursor(self) -> None:
         """Prévient la page quand le curseur du jeu apparaît ou disparaît (deux lectures d'accord : pas de clignotement)."""
@@ -550,6 +559,8 @@ class Session:
     def _receive(self, channel, text: str) -> None:
         if text.startswith('{"t":"ping"') and len(text) < 100:  # mesure du trajet : renvoyé tel quel
             channel.emit("send-string", text)
+        elif text.startswith('{"t":"sound"') and len(text) < 100:
+            self.sound.wanted('"on":true' in text)
         elif text.startswith('{"t":"rate"') and len(text) < 100:
             try:
                 self.set_bitrate(int(json.loads(text)["v"]))
@@ -569,31 +580,33 @@ class Session:
         elif enc.find_property("extra-controls"):
             enc.set_property("extra-controls", Gst.Structure.new_from_string(f"controls,video_bitrate=(int){bitrate}"))
 
-    def _limit(self, source, fps: int, timed: bool) -> None:
-        """Limite les images par seconde sans en retenir aucune ; « timed » : chronomètre leur passage dans la Thor."""
-        period, due = 1.0 / fps, 0.0
+    def _limit(self, source, name: str, fps: int) -> None:
+        """Limite les images par seconde sans en retenir aucune, et tait celles que pipewiresrc répète quand rien ne bouge."""
+        period, due, last, sent_at, missed = 1.0 / fps, 0.0, None, 0.0, False
 
         def enter(_pad, info):
-            nonlocal due
-            now = time.monotonic()
-            if now < due - 0.3 * period:
+            nonlocal due, last, sent_at, missed
+            now, buffer = time.monotonic(), info.get_buffer()
+            repeated = buffer.offset != Gst.BUFFER_OFFSET_NONE and buffer.offset == last  # gamescope numérote ses images
+            last = buffer.offset
+            if repeated:
+                if not missed and not self._picture_wanted and now - sent_at < REPEAT_S:
+                    return Gst.PadProbeReturn.DROP
+            elif now < due - 0.3 * period:
+                missed = True  # si plus rien ne vient, la répétition montrera cette image
                 return Gst.PadProbeReturn.DROP
-            due = max(due + period, now)
-            if timed:
+            due, sent_at, missed = max(due + period, now), now, False
+            self._add(f"capture_{name}")
+            if name == "top":
                 if len(self._entered) > 200:
                     self._entered.clear()
-                self._entered[info.get_buffer().pts] = now
-            return Gst.PadProbeReturn.OK
-
-        def leave(_pad, info):
-            buffer = info.get_buffer()
-            if buffer.has_flags(Gst.BufferFlags.MARKER) and (began := self._entered.pop(buffer.pts, None)):
-                self._delays.append(time.monotonic() - began)
+                self._entered[buffer.pts] = now
             return Gst.PadProbeReturn.OK
 
         source.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, enter)
-        if timed:
-            self.web.sinkpads[0].add_probe(Gst.PadProbeType.BUFFER, leave)
+
+    def _add(self, name: str) -> None:
+        self.counts[name] = self.counts.get(name, 0) + 1
 
     def delay_ms(self) -> float | None:
         """Temps moyen entre l'arrivée d'une image et son départ, depuis le dernier appel."""
@@ -620,20 +633,32 @@ class Session:
             into.get_static_pad("src").add_probe(Gst.PadProbeType.EVENT_UPSTREAM, upstream)
 
     def _count_frames(self) -> None:
-        def probe(pad, name, only_last_packet):
-            def seen(_pad, info):
-                if not only_last_packet or info.get_buffer().has_flags(Gst.BufferFlags.MARKER):
-                    self.counts[name] = self.counts.get(name, 0) + 1
-                return Gst.PadProbeReturn.OK
-            pad.add_probe(Gst.PadProbeType.BUFFER, seen)
+        """Compte les images à la sortie de l'encodeur : une fois par image, et non pour chaque paquet du réseau."""
+        pipe = self.capture or self.pipe
+
+        def encoded(_pad, info, name):
+            self._add(f"envoi_{name}")
+            if began := self._entered.pop(info.get_buffer().pts, None) if name == "top" else None:
+                self._delays.append(time.monotonic() - began)
+                self._picture_wanted = False
+            return Gst.PadProbeReturn.OK
+
+        def asked(_pad, info):  # le navigateur redemande une image complète : ne pas attendre que l'écran bouge
+            if info.get_event().type == Gst.EventType.CUSTOM_UPSTREAM:
+                self._picture_wanted = True
+            return Gst.PadProbeReturn.OK
 
         for name in ("top", "bottom"):
-            element = (self.capture or self.pipe).get_by_name(f"capture_{name}")
-            if element:
-                probe(element.get_static_pad("src"), f"capture_{name}", False)
+            enc, source = pipe.get_by_name(f"enc_{name}"), self.capture and pipe.get_by_name(f"capture_{name}")
+            if enc:
+                enc.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, encoded, name)
+                enc.get_static_pad("src").add_probe(Gst.PadProbeType.EVENT_UPSTREAM, asked)
+            if source:
+                source.get_static_pad("src").add_probe(
+                    Gst.PadProbeType.BUFFER, lambda _pad, _info, name=name: (self._add(f"capture_{name}"), Gst.PadProbeReturn.OK)[1])
         for name, pad in zip(self.tracks, self.web.sinkpads):
             if name != "audio":
-                probe(pad, f"envoi_{name}", True)  # dernier paquet de chaque image
+                rtp_delay.no_wait(pad)
 
     def rates(self) -> dict:
         """Images par seconde depuis le dernier appel : lues à la capture et envoyées."""
@@ -643,7 +668,7 @@ class Session:
         return {name: round(n / elapsed, 1) for name, n in counts.items()}
 
     def answer(self, sdp: str) -> None:
-        result, message = GstSdp.SDPMessage.new_from_text(sdp)
+        result, message = GstSdp.SDPMessage.new_from_text(rtp_delay.forget(sdp))
         if result != GstSdp.SDPResult.OK:
             raise ValueError("réponse SDP illisible")
         promise = Gst.Promise.new()

@@ -42,6 +42,7 @@ def test_a_failing_way_is_replaced(monkeypatch):
     got = []
     sound = kvm_audio.Sound(got.append, look=lambda: ("a", ["a"]))
     sound.start()
+    sound.wanted(True)
     assert wait(lambda: got and sound.way == "bonne")
     assert wait(lambda: (sound.describe()["level"] or -99) > -20)
     sound.stop()
@@ -52,6 +53,7 @@ def test_a_new_default_output_is_followed(monkeypatch):
     now = {"default": "haut-parleur"}
     sound = kvm_audio.Sound(lambda data: None, look=lambda: (now["default"], []))
     sound.start()
+    sound.wanted(True)
     assert wait(lambda: sound.output == "haut-parleur" and sound.heard)
     now["default"] = "casque"
     assert wait(lambda: sound.output == "casque")
@@ -62,7 +64,25 @@ def test_a_silent_default_gives_way_to_the_output_that_plays(monkeypatch):
     monkeypatch.setattr(kvm_audio, "ways", lambda name: [("x", TONE if name == "jeu" else SILENCE)])
     sound = kvm_audio.Sound(lambda data: None, look=lambda: ("muet", ["jeu"]))
     sound.start()
+    sound.wanted(True)
     assert wait(lambda: sound.output == "jeu" and sound.loud)
     time.sleep(0.8)
     assert sound.output == "jeu"  # et on y reste
+    sound.stop()
+
+
+def test_nothing_is_captured_until_someone_listens(monkeypatch):
+    monkeypatch.setattr(kvm_audio, "ways", lambda name: [("x", TONE)])
+    got = []
+    sound = kvm_audio.Sound(got.append, look=lambda: ("a", ["a"]))
+    sound.start()
+    time.sleep(0.5)
+    assert not got and not sound.describe()["on"]
+    sound.wanted(True)
+    assert wait(lambda: len(got) > 5)
+    sound.wanted(False)
+    time.sleep(0.5)
+    count = len(got)
+    time.sleep(0.4)
+    assert len(got) == count
     sound.stop()

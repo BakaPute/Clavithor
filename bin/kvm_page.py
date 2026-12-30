@@ -240,7 +240,7 @@ async function connect() {
   if (pc) pc.close();
   status("Connexion…");
   const peer = pc = new RTCPeerConnection();
-  const offer = await api("/api/offer", {codec: $("codec").value, view: playing ? gameView : view, game: playing ? gameSettings() : null});
+  const offer = await api("/api/offer", {codec: $("codec").value, view: playing ? gameView : view, game: playing ? gameSettings() : null, fast: $("gFast").checked});
   if (peer !== pc) return;
   tuned = offer.game || null;
   fast = null;
@@ -266,7 +266,7 @@ async function connect() {
     e.channel.onmessage = onChannelText;
     if (e.channel.label === "mouse") { fast = e.channel; return; }
     channel = e.channel;
-    channel.onopen = () => status(desktop ? "Connecté · mode bureau" : "Connecté · mode jeu", "ok");
+    channel.onopen = () => { status(desktop ? "Connecté · mode bureau" : "Connecté · mode jeu", "ok"); tellSound(); };
   };
   peer.onconnectionstatechange = () => {
     if (peer !== pc) return;
@@ -285,7 +285,7 @@ async function connect() {
   /* pas une seule image en vidéo matérielle : passer à la vidéo compatible */
   if ($("codec").value === "h264") setTimeout(() => {
     if (peer === pc && peer.connectionState === "connected" && !$("top").videoWidth && !$("bottom").videoWidth) {
-      if (playing && $("gFast").checked) { $("gFast").checked = false; saveGame(); }  /* d'abord sans la capture rapide */
+      if ($("gFast").checked) { $("gFast").checked = false; saveGame(); }  /* d'abord sans la capture rapide */
       else $("codec").value = "vp8";
       connect().catch(fail);
     }
@@ -326,9 +326,9 @@ setInterval(async () => {
     lastSound = s.sound || {}; checkSound();
     $("stats").textContent = "Images/s · capture : " + list("capture_") + " · envoi : " + list("envoi_") +
       " · reçu : " + got.join(", ") + (s.pointer ? " · pointeur : " + s.pointer : (direct ? "" : " · pointeur relatif")) +
-      " · son : " + (lastSound.flowing ? (lastSound.level === null ? "silence" : lastSound.level + " dB") : "rien") +
+      " · son : " + (!lastSound.on ? "coupé" : lastSound.flowing ? (lastSound.level === null ? "silence" : lastSound.level + " dB") : "rien") +
       (lastSound.way ? " (" + lastSound.way + (lastSound.error ? ", " + lastSound.error : "") + ")" : "");
-    if (playing) thorDelay = s.delay;
+    if (playing && s.delay !== null) thorDelay = s.delay;
   } catch {}
 }, 3000);
 
@@ -415,7 +415,7 @@ const asFinger = () => canFinger && !desktop && !relative() && $("drag").checked
 const finger = p => send({t: "f", p, ...spot});
 const liftFinger = () => { if (fingering) { fingering = false; finger("up"); } };
 top_.addEventListener("lostpointercapture", liftFinger);
-/* Mode jeu : les mouvements bruts, sans attendre l'image suivante du navigateur, regroupés toutes les 4 ms */
+/* Mode jeu : les mouvements bruts, sans attendre l'image suivante du navigateur, regroupés toutes les 2 ms */
 const raw = "onpointerrawupdate" in window;
 let moveX = 0, moveY = 0, movedAt = 0, moveTimer = 0;
 function flushMove() {
@@ -428,7 +428,7 @@ function flushMove() {
 function rawMove(e) {
   if (!playing || !relative()) return;
   moveX += e.movementX; moveY += e.movementY;
-  const wait = 4 - (performance.now() - movedAt);
+  const wait = 2 - (performance.now() - movedAt);
   if (wait <= 0) flushMove(); else if (!moveTimer) moveTimer = setTimeout(flushMove, wait);
 }
 if (raw) top_.addEventListener("pointerrawupdate", rawMove);
@@ -476,12 +476,14 @@ for (const type of ["pointerup", "pointercancel"]) bottom.addEventListener(type,
 /* Boutons */
 let lastSound = {}, soundWarned = false;
 const checkSound = () => {  /* dire où le son s'arrête, une seule fois */
-  if (soundWarned || $("audio").muted || !lastSound.way) return;
+  if (soundWarned || $("audio").muted || !lastSound.way || !lastSound.on) return;
   if (!lastSound.flowing) { soundWarned = true; toast("La Thor ne fournit aucun son : active « Infos de performance » pour voir pourquoi"); }
 };
+/* le son n'est capté sur la Thor que si quelqu'un l'écoute ou le filme */
+const tellSound = () => send({t: "sound", on: !$("audio").muted || !!recording});
 const setSound = on => {
   const a = $("audio");
-  a.muted = !on; soundWarned = false;
+  a.muted = !on; soundWarned = false; tellSound();
   if (on) a.play().catch(e => toast("Le navigateur bloque le son : " + e.message));
   $("sound").classList.toggle("on", on); $("sound").title = on ? "Couper le son" : "Activer le son";
   $("sound").querySelector("use").setAttribute("href", on ? "#i-sound" : "#i-mute");
@@ -546,13 +548,13 @@ function startRecording() {
   const timer = setInterval(clock, 1000);
   recorder.ondataavailable = e => e.data.size && parts.push(e.data);
   recorder.onstop = () => {
-    clearInterval(timer); clearInterval(painter); recording = null;
+    clearInterval(timer); clearInterval(painter); recording = null; tellSound();
     $("shotButton").classList.remove("on"); $("shotLabel").textContent = "Capture";
     $("record").firstChild.textContent = "Filmer";
     if (parts.length) download(new Blob(parts, {type}), name);
   };
   recorder.start(1000);
-  recording = recorder;
+  recording = recorder; tellSound();
   $("shotButton").classList.add("on"); $("record").firstChild.textContent = "Arrêter le film";
   clock();
   toast(painter ? "Film en cours · garde cet onglet à l'écran" : "Film en cours");
