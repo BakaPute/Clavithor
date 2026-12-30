@@ -50,7 +50,6 @@ bash -n scripts/deploy.sh
 - Never rewrite published history without a backup bundle (`git bundle create ../backup.bundle --all`).
 
 ## Releasing
-1. In a pull request, turn the changes into a `## X.Y.Z (date)` section of `CHANGELOG.md` and set `version` in `package.json`. Merge it.
-2. Tag the merge commit on `main` as `vX.Y.Z` and push the tag.
-3. Check the tag out (a detached worktree is fine) and run `python scripts/build-release.py`. It builds `release/OmniThor.zip` from `HEAD`'s committed files, with one top-level `thor-input/` folder.
-4. Create the GitHub release from the tag and attach the zip as `OmniThor.zip`: the README sends people to `https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip`, which always serves the latest full release (a pre-release is not picked). Mark it a pre-release while parts are untested on hardware, and say in the notes what was and wasn't tested.
+1. Turn the changes into a `## X.Y.Z (date)` section of `CHANGELOG.md`, set `version` in `package.json`, and push `main`. Installed consoles are offered it by the plugin's update button.
+2. Run `scripts/publish-zip.sh`. It builds `OmniThor.zip` from `HEAD`'s committed files, with one top-level `thor-input/` folder, and pushes it to the `decky` branch. New installs from Decky download `https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip`.
+3. The Armada Store only installs from GitHub releases: to be listed there, create a release `vX.Y.Z` and attach the same zip.

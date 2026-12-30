@@ -1,6 +1,6 @@
 # Changelog
 
-Dates are 2026. The project was called Touch Master until 2026-10-07. From 1.0.0 on, each version is a git tag and a GitHub release of this repository. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
+Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
 

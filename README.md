@@ -213,12 +213,12 @@ Rien n'est limité tant que le test n'a pas réussi sur ta console. Après une m
 2. Dans l'onglet **Développeur** qui vient d'apparaître, à **Installer le plugin à partir d'une URL**, mets cette adresse puis **Installer** :
 
 ```text
-https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip
+https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip
 ```
 
 3. Confirme, attends que **OmniThor** apparaisse dans Decky, puis **redémarre la Thor**.
 
-L'adresse est longue à taper ? Télécharge [OmniThor.zip](https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip) avec le navigateur du mode bureau, puis choisis **Installer le plugin à partir d'un fichier ZIP** au même endroit.
+L'adresse est longue à taper ? Télécharge [OmniThor.zip](https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip) avec le navigateur du mode bureau, puis choisis **Installer le plugin à partir d'un fichier ZIP** au même endroit.
 
 ### En une ligne, depuis un terminal
 

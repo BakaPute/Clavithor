@@ -196,12 +196,12 @@ You need an AYN Thor running Armada OS, Decky Loader and an internet connection.
 2. In the new **Developer** tab, under **Install Plugin from URL**, enter this address, then **Install**:
 
 ```text
-https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip
+https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip
 ```
 
 3. Confirm, wait for **OmniThor** to show up in Decky, then **restart the console**.
 
-Too long to type? Download [OmniThor.zip](https://github.com/BakaPute/OmniThor/releases/latest/download/OmniThor.zip) with the Desktop Mode browser and use **Install Plugin from ZIP File** in the same place.
+Too long to type? Download [OmniThor.zip](https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip) with the Desktop Mode browser and use **Install Plugin from ZIP File** in the same place.
 
 **Or in a terminal** on the Thor (Konsole in Desktop Mode, or SSH):
 
