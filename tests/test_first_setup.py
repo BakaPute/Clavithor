@@ -82,3 +82,26 @@ def test_a_removal_gives_the_bottom_screen_back_and_keeps_settings(console, tmp_
     assert "disable --now touch-master.service" in log and "enable --now armada-bottom-screen.service" in log
     left = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
     assert left == [".config/thor-input/ui.json"]
+
+
+def test_a_folder_removed_behind_deckys_back_is_noticed(console, monkeypatch):
+    import shutil
+    module, home, plugin = console
+    (plugin / "plugin.json").write_text("{}")
+    ran = []
+    monkeypatch.setattr(module, "_run", lambda cmd, timeout=0: ran.append(cmd))
+
+    async def scenario():
+        watch = asyncio.create_task(module.Plugin()._watch_removal(0.02))
+        await asyncio.sleep(0.15)
+        assert not watch.done() and not ran                 # le module est là : rien
+        (plugin / "plugin.json").unlink()                   # une mise à jour : absent un instant
+        await asyncio.sleep(0.03)
+        (plugin / "plugin.json").write_text("{}")
+        await asyncio.sleep(0.15)
+        assert not watch.done() and not ran
+        shutil.rmtree(plugin)
+        await asyncio.wait_for(watch, 2)
+
+    asyncio.run(scenario())
+    assert len(ran) == 1 and ran[0][0] == "systemd-run"

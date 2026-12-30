@@ -333,6 +333,7 @@ class Plugin:
     def __init__(self) -> None:
         self.logger = DebugLogger("plugin")
         self._service = None
+        self._watch = None
 
     async def _unload(self) -> None:
         if self._service:
@@ -346,6 +347,15 @@ class Plugin:
             _run(["systemd-run", "--on-active=30", "/bin/bash", str(script), str(HOME), str(PLUGIN_DIR.parent)], 4)
         except (OSError, subprocess.SubprocessError) as err:
             self.logger.log(DebugCode.ERR_SERVICE_STOP, f"uninstall: {err}")
+
+    async def _watch_removal(self, pause: float = 10.0) -> None:
+        """L'Armada Store efface le dossier du module sans le dire à Decky : on le remarque, et on se retire comme depuis Decky."""
+        missing = 0
+        while missing < 3:  # une mise à jour ne laisse le dossier absent qu'un instant
+            await asyncio.sleep(pause)
+            missing = 0 if (PLUGIN_DIR / "plugin.json").exists() else missing + 1
+        await self._uninstall()
+        await self._unload()
 
     async def _main(self) -> None:
         """Called automatically by Decky Loader on startup."""
@@ -364,6 +374,7 @@ class Plugin:
             self._service = _start_root_service()
         except OSError as err:
             self.logger.log(DebugCode.ERR_SERVICE_START, f"root service: {err}")
+        self._watch = asyncio.get_running_loop().create_task(self._watch_removal())
         cfg = _read_config()
         if cfg.get("enabled", True):
             if not _is_running():

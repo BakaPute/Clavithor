@@ -4,6 +4,9 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.0.1 (2026-12-30)
+- **Fixed:** when another tool deletes the plugin's folder without going through Decky, as the Armada Store does, OmniThor now gives the bottom screen back within a minute instead of staying on it.
+
 ## 1.0.0 (2026-12-30)
 - **Added:** OmniThor installs from Decky alone, with **Install Plugin from URL** or from a ZIP file. On its first load the plugin creates what only `install.sh` did before (waking the bottom screen at start-up, Desktop Mode start, right to set the bottom brightness), and the keyboard layout follows the language. Files already there are left alone.
 - **Added:** uninstalling from Decky gives the bottom screen back to Armada and removes OmniThor's files, except settings. Decky also uninstalls just before reinstalling, so the removal waits 30 seconds and does nothing if the plugin is back.
