@@ -53,6 +53,26 @@ def test_each_stick_has_its_colour_and_effects_move():
     assert rgb.from_hue(rgb.hue_of("00FF00")) == "00FF00"
 
 
+def test_temperature_and_battery_levels_can_be_chosen(tmp_path):
+    assert rgb.clean({"temp_low": 90, "temp_high": 50})["temp_high"] == 85  # bas borné à 80, haut au-dessus
+    assert rgb.clean({"batt_low": 60, "batt_high": 10, "gradient": 0})["batt_high"] == 65
+    base = dict(rgb.DEFAULTS, effect="temperature", brightness=100, temp_low=60, temp_high=75, gradient=False)
+    at = lambda t, **more: rgb.frame(dict(base, **more), 0.0, temperature=t)["rgb:l1"]
+    assert at(60) == (0, 70, 255) and at(61) == (0, 255, 60) and at(75) == (255, 0, 0)
+    assert at(60, gradient=True)[2] == 255 and at(75, gradient=True) == (255, 0, 0)
+    battery = dict(rgb.DEFAULTS, effect="battery", brightness=100, batt_low=30, batt_high=80)
+    level = lambda b: rgb.frame(battery, 0.0, battery=b)["rgb:r1"]
+    assert level(30) == (255, 0, 0) and level(31) == level(80) == (255, 140, 0) and level(81) == (0, 255, 60)
+    # la même température que le tableau de bord : la plus chaude des moyennes processeur / puce graphique
+    for i, (kind, value) in enumerate((("cpuss0-thermal", 50000), ("cpuss1-thermal", 60000), ("cpu3-top-thermal", 99000),
+                                       ("gpuss0-thermal", 52000), ("skin", 80000))):
+        zone = tmp_path / f"thermal_zone{i}"
+        zone.mkdir()
+        (zone / "type").write_text(kind + "\n")
+        (zone / "temp").write_text(f"{value}\n")
+    assert rgb.sensors(str(tmp_path), str(tmp_path / "battery")) == (55, 100, False)
+
+
 def test_armada_is_left_alone_until_asked_and_gets_the_lights_back(tmp_path):
     calls = []
     path = tmp_path / "rgb.json"

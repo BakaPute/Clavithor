@@ -25,7 +25,7 @@ Pour Armada OS, en mode jeu comme en mode bureau.
   - **Batterie** : limite de charge réglable de 60 à 100 % (Gleipnir), active seulement après un test réussi sur ta console.
 - **Tableau de bord** : processeur, puce graphique, images par seconde, mémoire, batterie, stockage et températures. C'est la première page au réveil après un démarrage.
 - **Réglages**, rangés en catégories dans une liste qui défile au doigt : pointeur et gestes, clavier et langue, écran et veille, apparence (couleurs, thème des menus, coins, raccourcis au choix) et lumières.
-- **Lumières des sticks** : une couleur par stick, et des effets (respiration, rotation, arc-en-ciel, selon la température ou la batterie). Tant que tu ne les confies pas à Clavithor, la couleur reste celle d'Armada.
+- **Lumières des sticks** : une couleur par stick, et des effets (respiration, rotation, arc-en-ciel, selon la température ou la batterie, avec tes propres paliers). Tant que tu ne les confies pas à Clavithor, la couleur reste celle d'Armada.
 - **Écran économe** : éteint au démarrage de la console, puis après 30 s sans toucher (10 s une fois masqué) et se rallume au toucher.
 - **Mode jeu et mode bureau**, avec le même fonctionnement.
 - **Contrôle à distance (IPKVM)** : les deux écrans et le son dans le navigateur de ton PC. [Mode d'emploi](#contrôle-à-distance-ipkvm).

@@ -508,8 +508,16 @@ class ModernApp(core.ThorApp):
         chips[index] = name
         self.pref("chips", chips)
 
-    def _set_light(self, key: str, value) -> None:
-        self.lights = rgb.clean(dict(self.lights, **{key: value}))
+    def _set_level(self, key: str, value: int) -> None:
+        """Déplace un palier ; l'autre est poussé pour rester à au moins GAP de lui."""
+        for low, high, *_ in rgb.LEVELS:
+            if key == low:
+                self._set_light(low, value, **{high: max(self.lights[high], value + rgb.GAP)})
+            elif key == high:
+                self._set_light(high, value, **{low: min(self.lights[low], value - rgb.GAP)})
+
+    def _set_light(self, key: str, value, **also) -> None:
+        self.lights = rgb.clean(dict(self.lights, **{key: value}, **also))
         try:
             os.makedirs(os.path.dirname(RGB_PATH), exist_ok=True)
             atomic_json.write_json_atomic(RGB_PATH, self.lights)  # la partie administrateur le relit aussitôt
@@ -1229,6 +1237,8 @@ class ModernApp(core.ThorApp):
                 rows += self._r_swatches(side + "_", colors, now(side), put(side))
                 rows += [[Widget("hue_" + side, 0, 0, 0, 62, "hue", "", lambda f, side=side: self._set_light(side, rgb.from_hue(f * 0.999)),
                                  lambda side=side: rgb.hue_of(self.lights[side]))]]
+        if effect in ("temperature", "battery"):
+            rows += self._level_rows(effect)
         rows += self._r_slider("light", "Luminosité", lambda f: self._set_light("brightness", round(f * 20) * 5),
                                lambda: self.lights["brightness"] / 100)
         if effect in rgb.ANIMATED:
@@ -1239,6 +1249,29 @@ class ModernApp(core.ThorApp):
             rows += self._r_switch("reverse", "Inverser le sens", lambda: self.lights["reverse"],
                                    lambda: self._set_light("reverse", not self.lights["reverse"]))
         return rows
+
+    def _level_rows(self, effect: str) -> list:
+        stats = self.stats.get_stats()
+        if effect == "temperature":
+            now = max(stats.get("cpu_temp") or 0, stats.get("gpu_temp") or 0)
+            rows = self._r_note("levels_title", i18n.tf("Paliers · maintenant {} °C", f"{now:.0f}"))
+            labels = (("temp_low", "Bleu jusqu'à"), ("temp_high", "Rouge à partir de"))
+            unit, step, (_, _, low_range, high_range) = "°C", 1, rgb.LEVELS[0]
+        else:
+            rows = self._r_note("levels_title", i18n.tf("Paliers · maintenant {} %", stats.get("bat_cap", 0)))
+            labels = (("batt_low", "Rouge jusqu'à"), ("batt_high", "Vert au-dessus de"))
+            unit, step, (_, _, low_range, high_range) = "%", 5, rgb.LEVELS[1]
+        for (key, label), (start, end) in zip(labels, (low_range, high_range)):
+            rows += self._r_slider(
+                key, label,
+                lambda f, key=key, start=start, end=end: self._set_level(key, start + step * round(f * (end - start) / step)),
+                lambda key=key, start=start, end=end: (self.lights[key] - start) / (end - start),
+                lambda key=key, unit=unit: f"{self.lights[key]} {unit}")
+        if effect == "temperature":
+            rows += self._r_switch("gradient", "Dégradé entre les paliers", lambda: self.lights["gradient"],
+                                   lambda: self._set_light("gradient", not self.lights["gradient"]))
+            return rows + self._r_note("levels_note", "Entre les deux : vert, ou un dégradé du bleu au rouge.")
+        return rows + self._r_note("levels_note", "Entre les deux : orange. En charge, la lumière respire.")
 
     def _settings_widgets(self) -> list[Widget]:
         page = self.prefs["settings_page"]

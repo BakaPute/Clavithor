@@ -20,7 +20,11 @@ ZONES = {"left": ("rgb:l1", "rgb:l2", "rgb:l3", "rgb:l4"), "right": ("rgb:r1", "
 EFFECTS = ("static", "breathe", "rotate", "rainbow", "temperature", "battery")
 ANIMATED = ("breathe", "rotate", "rainbow")
 DEFAULTS = {"owner": "armada", "effect": "static", "left": "00C8FF", "right": "FF2D6F",
-            "brightness": 40, "speed": 3, "reverse": False}
+            "brightness": 40, "speed": 3, "reverse": False,
+            "temp_low": 40, "temp_high": 85, "gradient": True, "batt_low": 20, "batt_high": 50}
+# Paliers réglables : (bas, haut, bornes du bas, bornes du haut). Le haut reste au moins GAP au-dessus du bas.
+LEVELS = (("temp_low", "temp_high", (30, 80), (40, 95)), ("batt_low", "batt_high", (5, 60), (10, 95)))
+GAP = 5
 ASLEEP_FLAG = "/run/armada/fake-suspend.active"  # la « veille » d'Armada
 ARMADA_TOOL = "/usr/libexec/armada/armada-rgb-env"  # « apply » avec les réglages de la machine
 SPEEDS = (0.12, 0.25, 0.45, 0.8, 1.4)  # tours ou respirations par seconde, pour les vitesses 1 à 5
@@ -44,6 +48,13 @@ def clean(raw) -> dict:
         if isinstance(value, int) and not isinstance(value, bool):
             out[key] = min(high, max(low, value))
     out["reverse"] = raw.get("reverse") is True
+    out["gradient"] = raw.get("gradient") is not False
+    for low, high, low_range, high_range in LEVELS:
+        for key, (start, end) in ((low, low_range), (high, high_range)):
+            value = raw.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                out[key] = min(end, max(start, value))
+        out[high] = max(out[high], out[low] + GAP)
     return out
 
 
@@ -92,10 +103,15 @@ def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int
                 level = max(0.05, 1.0 - abs(away) / 1.6)
             elif effect == "rainbow":
                 color = _from_hsv(turn + step / len(zones) + side * 0.5)
-            elif effect == "temperature":  # bleu au frais, vert, puis rouge à 85 °C
-                color = _from_hsv(0.62 * (1.0 - min(1.0, max(0.0, (temperature - 40) / 45))))
+            elif effect == "temperature":  # bleu jusqu'au palier bas, rouge à partir du palier haut
+                low, high = settings["temp_low"], settings["temp_high"]
+                if settings["gradient"]:
+                    color = _from_hsv(0.62 * (1.0 - min(1.0, max(0.0, (temperature - low) / (high - low)))))
+                else:
+                    color = (255, 0, 0) if temperature >= high else (0, 255, 60) if temperature > low else (0, 70, 255)
             elif effect == "battery":
-                color = (0, 255, 60) if battery > 50 else (255, 140, 0) if battery > 20 else (255, 0, 0)
+                color = ((0, 255, 60) if battery > settings["batt_high"] else
+                         (255, 140, 0) if battery > settings["batt_low"] else (255, 0, 0))
                 if charging:
                     level = 0.25 + 0.75 * (0.5 - 0.5 * math.cos(math.tau * seconds * 0.35))
             level *= settings["brightness"] / 100
@@ -104,7 +120,7 @@ def frame(settings: dict, seconds: float, temperature: float = 0.0, battery: int
 
 
 def sensors(thermal: str = "/sys/class/thermal", supply: str = "/sys/class/power_supply/battery") -> tuple:
-    """(température la plus haute du processeur ou de la puce graphique, batterie %, en charge)."""
+    """(température, batterie %, en charge) : la plus chaude des deux moyennes que montre le tableau de bord."""
     def read(path: str) -> str:
         try:
             with open(path, encoding="ascii") as f:
@@ -112,13 +128,15 @@ def sensors(thermal: str = "/sys/class/thermal", supply: str = "/sys/class/power
         except (OSError, ValueError):
             return ""
 
-    temps = []
+    processor, graphics = [], []
     for zone in glob.glob(f"{thermal}/thermal_zone*"):
         kind, value = read(f"{zone}/type"), read(f"{zone}/temp")
-        if (kind.startswith("cpu") or "gpu" in kind) and value.lstrip("-").isdigit():
-            temps.append(int(value) / 1000)
+        group = processor if kind.startswith("cpuss") else graphics if "gpu" in kind else None
+        if group is not None and value.lstrip("-").isdigit():
+            group.append(int(value) / 1000)
+    temperature = max((round(sum(g) / len(g)) for g in (processor, graphics) if g), default=0)
     level = read(f"{supply}/capacity")
-    return max(temps, default=0.0), int(level) if level.isdigit() else 100, read(f"{supply}/status") == "Charging"
+    return temperature, int(level) if level.isdigit() else 100, read(f"{supply}/status") == "Charging"
 
 
 class Leds:
