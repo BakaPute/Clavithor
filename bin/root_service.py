@@ -1,7 +1,7 @@
 """Partie administrateur, lancée par le module Decky avec le Python du système (celui de Decky est incomplet).
 
 Elle applique ce que l'écran du bas demande : ventilateur, profil perso, limite de charge, lumières des sticks,
-et donne la priorité au contrôle à distance pendant qu'il sert.
+donne la priorité au contrôle à distance pendant qu'il sert, et laisse l'écran du bas régler sa luminosité.
 Rien d'autre.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import boost  # noqa: E402
 import charge  # noqa: E402
+import device  # noqa: E402
 import rgb  # noqa: E402
 import tuning  # noqa: E402
 
@@ -27,6 +28,25 @@ def step(home: str, limiter) -> bool:
         return False
     return tuning.serve(os.path.join(folder, "tuning-request.json"), os.path.join(folder, "tuning-result.json"),
                         (st.st_uid, st.st_gid), charge=limiter.do)
+
+
+def lend_brightness(owner: int, path: str = "/etc/armada/bottom-screen-brightness", backlight: str = device.BOTTOM_BACKLIGHT) -> None:
+    """Le niveau que garde Armada pour l'écran du bas. Sur une console neuve le fichier n'existe pas encore, et Armada
+    Control le recrée à son nom : sans cela, le réglage fait en bas ne tient pas."""
+    try:
+        if os.path.islink(path):
+            return
+        if not os.path.exists(path):
+            with open(os.path.join(backlight, "brightness"), encoding="ascii") as now, \
+                    open(os.path.join(backlight, "max_brightness"), encoding="ascii") as most:
+                level = max(1, min(100, round(100 * int(now.read()) / int(most.read()))))
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(f"{level}\n")
+        if os.stat(path).st_uid != owner:
+            os.chown(path, owner, -1, follow_symlinks=False)
+    except (OSError, ValueError, ZeroDivisionError):
+        pass  # pas d'écran du bas réglable
 
 
 def main(home: str, plugin: str) -> None:
@@ -42,10 +62,13 @@ def main(home: str, plugin: str) -> None:
         remote = boost.Boost(os.stat(home).st_uid)
     except OSError:
         remote = None
-    parent = os.getppid()
+    parent, turn = os.getppid(), 0
     try:
         while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
             try:
+                if turn % 10 == 0:
+                    lend_brightness(os.stat(home).st_uid)
+                turn += 1
                 step(home, limiter)
                 if remote:
                     remote.step()

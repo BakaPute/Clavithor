@@ -67,6 +67,7 @@ import ps_pad
 import haptics
 import atomic_json
 import ipc_util
+import device
 import displays
 import session_cursor
 import tray_actions
@@ -139,9 +140,9 @@ def _eviocgmtslots(length: int) -> int:
 
 
 def bottom_monitor(monitors: list[tuple[str | None, int, int, int, int]]) -> int:
-    """Index of the bottom panel in [(name, x, y, width, height)]: DSI-1 on the Thor, else the screen shaped like it."""
+    """Index of the bottom panel in [(name, x, y, width, height)]: by its connector, else the screen shaped like it."""
     for i, m in enumerate(monitors):
-        if m[0] == "DSI-1":
+        if m[0] == device.BOTTOM_CONNECTOR:
             return i
     wanted = SCREEN_WIDTH / SCREEN_HEIGHT
     return min(range(len(monitors)), key=lambda i: (abs(monitors[i][3] / monitors[i][4] - wanted), -monitors[i][2]))
@@ -1192,6 +1193,8 @@ class ThorApp:
                             self.burn_in.record_touch()
                         elif action == "kvm_touch":
                             GLib.idle_add(self.kvm_touch, str(msg.get("phase")), float(msg.get("x", 0)), float(msg.get("y", 0)))
+                        elif action == "redraw":  # contrôle à distance : redonner une image d'un écran immobile
+                            GLib.idle_add(lambda: self.drawing_area.queue_draw())
                         elif action == "run_diagnostics":
                             res["diagnostics"] = run_self_diagnostics()
                         elif action == "quit":

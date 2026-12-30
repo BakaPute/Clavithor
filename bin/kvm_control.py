@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 
 # Présent tant que l'utilisateur n'a pas désactivé. En mémoire vive : effacé au redémarrage de la console.
 FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "clavithor-kvm.json")
@@ -15,6 +16,9 @@ def wanted() -> bool:
     return os.path.exists(FLAG)
 
 
+RESTART = 75  # le serveur s'est arrêté lui-même pour repartir de zéro (vidéo bloquée)
+CALM_S = 600.0
+
 SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kvm_server.py")
 
 
@@ -23,6 +27,7 @@ class KvmControl:
         self.changed = changed
         self.proc: subprocess.Popen | None = None
         self.info: dict = {}
+        self._restarts: list[float] = []
 
     @property
     def running(self) -> bool:
@@ -37,7 +42,10 @@ class KvmControl:
         except OSError:
             pass  # sans ce fichier, il faudra réactiver après un changement de mode
         try:
-            self.proc = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            now = time.monotonic()
+            self._restarts = [at for at in self._restarts if now - at < CALM_S]
+            self.proc = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                         env=dict(os.environ, OMNITHOR_KVM_RESTARTS=str(len(self._restarts))))
         except OSError as err:
             self.info = {"error": str(err)}
             return
@@ -59,6 +67,13 @@ class KvmControl:
                 self.info = msg
             self.changed()
         proc.wait()
+        if proc is self.proc and proc.returncode == RESTART and wanted() and len(self._restarts) < 5:
+            self._restarts.append(time.monotonic())
+            time.sleep(1.0)
+            if proc is self.proc:  # pas désactivé entre-temps
+                self.start()
+                self.changed()
+            return
         if proc is self.proc and not self.info.get("error"):
             self.info = {"error": "Le serveur s'est arrêté"} if proc.returncode else {}
         self.changed()

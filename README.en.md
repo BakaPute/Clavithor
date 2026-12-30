@@ -7,12 +7,14 @@
 Keyboard, dashboard, frame generation, fan, battery, lights, and your Thor playable from a PC.<br>
 For Armada OS, in both Game Mode and Desktop Mode. Free and open source.
 
-**[⚡ Install in one line](#install)** · [Update](#update) · [🇫🇷 Français](README.md)
+**[⚡ Install, step by step](#install)** · [Update](#update) · [🇫🇷 Français](README.md)
 
 </div>
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
+**Already know Decky?** Developer mode → **Install Plugin from URL**:
+
+```text
+https://github.com/bakapute/omnithor/raw/decky/omnithor.zip
 ```
 
 ---
@@ -188,28 +190,144 @@ Nothing is limited until the test has passed on your console. Run it again after
 
 ## Install
 
-You need an AYN Thor running Armada OS, Decky Loader and an internet connection.
+**No technical knowledge needed.** Pick **one** of the two methods, the result is the same:
 
-**From Decky, no terminal:**
+| | You need | Time |
+|---|---|---|
+| **[Method 1: directly on the Thor](#method-1-directly-on-the-thor)** | just the Thor | 5 minutes |
+| **[Method 2: from a computer](#method-2-from-a-computer)** | a PC, Mac or Linux machine on the same Wi-Fi | 5 minutes, one line to paste |
 
-1. Quick menu → **Decky** → gear icon → **General** → turn on **Developer mode**.
-2. In the new **Developer** tab, under **Install Plugin from URL**, enter this address, then **Install**:
+**Before you start**: your Thor already runs Armada OS, it is connected to Wi-Fi, and you have started it at least once in Game Mode (the Steam interface).
+
+### Method 1: directly on the Thor
+
+1. Open Steam's **Quick Access Menu**: the Thor's **Back** button.
+2. Go down the column of icons to **Decky** (a power plug).
+3. Tap the **gear icon** at the top, then **General**. Scroll to **Developer mode** and turn it on.
+4. A new **Developer** tab appears on the left: open it.
+5. Under **Install Plugin from URL**, tap the field and type this address, **all in lower case**:
 
 ```text
-https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip
+https://github.com/bakapute/omnithor/raw/decky/omnithor.zip
 ```
 
-3. Confirm, wait for **OmniThor** to show up in Decky, then **restart the console**.
+6. Tap **Install**, then confirm. Decky warns that the plugin has no hash: that is normal.
+7. When **OmniThor** shows up in Decky's list, **restart the Thor**.
 
-Too long to type? Download [OmniThor.zip](https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip) with the Desktop Mode browser and use **Install Plugin from ZIP File** in the same place.
+Done: go to **[First start](#first-start)**.
 
-**Or in a terminal** on the Thor (Konsole in Desktop Mode, or SSH):
+<details>
+<summary>Too long to type? Use a file</summary>
+
+1. Steam menu → **Power** → **Switch to Desktop**.
+2. Open **Firefox** and download [OmniThor.zip](https://github.com/BakaPute/OmniThor/raw/decky/OmniThor.zip) from this page.
+3. Go back with the **Return to Gaming Mode** icon on the desktop.
+4. In Decky's **Developer** tab, choose **Install Plugin from ZIP File** → **Browse** → **Downloads** → `OmniThor.zip`.
+5. Restart the Thor.
+</details>
+
+### Method 2: from a computer
+
+You will connect to the Thor from your computer (this is called **SSH**), then paste a single line.
+
+#### Step 1: allow the connection, on the Thor
+
+1. Open the **Quick Access Menu** (**Back** button) → **Decky** → **Armada Control**.
+2. Go to the **Settings** tab.
+3. Turn on **Enable SSH**.
+
+#### Step 2: find the Thor's IP address
+
+1. Steam menu → **Settings** → **Internet**.
+2. Tap **the Wi-Fi network you are connected to**.
+3. Scroll **to the very bottom** and note the **IP address**. It looks like `192.168.1.42`.
+
+#### Step 3: open a terminal, on the computer
+
+The computer must be on **the same network** as the Thor.
+
+<details open>
+<summary><b>Windows 10 or 11</b></summary>
+
+1. Press the **Windows** key, type `powershell`, then **Enter**. A blue or black window opens.
+2. To paste text into it: **right-click** in the window.
+
+If Windows later says that `ssh` is not recognized: **Settings → System → Optional features → Add a feature → OpenSSH Client**, then open PowerShell again. (On Windows 10 it is under **Settings → Apps**.)
+</details>
+
+<details>
+<summary><b>Mac</b></summary>
+
+1. Press **Cmd + Space**, type `Terminal`, then **Enter**.
+2. To paste: **Cmd + V**.
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+1. **Ctrl + Alt + T**, or look for “Terminal” in your applications.
+2. To paste: **Ctrl + Shift + V**.
+</details>
+
+#### Step 4: paste the line
+
+Replace `192.168.1.42` with **your Thor's address** (step 2), paste the line and press **Enter**:
+
+```bash
+ssh -t armada@192.168.1.42 "curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash"
+```
+
+#### Step 5: answer the questions
+
+| What you see | What you type, then Enter |
+|---|---|
+| `Are you sure you want to continue connecting (yes/no)?` | `yes` (only the first time) |
+| `armada@192.168.1.42's password:` | `armada` |
+| `[sudo] password for armada:` | `armada` |
+| `Restart now? [o/N]` | `y` |
+
+`armada` is the original password: if you changed it, type yours. **Nothing shows while you type a password**, not even stars: that is normal.
+
+#### Step 6: close the door again
+
+Every Armada starts with the same password: as long as SSH is on, anyone on your network can log in to your Thor. When you are done, **turn Enable SSH off** in Armada Control. To keep it on, choose your own password:
+
+```bash
+ssh -t armada@192.168.1.42 passwd
+```
+
+### First start
+
+- **Is the bottom screen black? Touch it**, and it lights up on the dashboard. It always starts dark, on purpose.
+- OmniThor is also in **Decky**, with the update button.
+- The language follows Steam's; you can change it in **Settings**.
+- The first time you turn on **remote control**, the Thor downloads a small module. This can take a few minutes, only once.
+
+### Stuck?
+
+| What you see | What to do |
+|---|---|
+| `Connection refused` | SSH is not on: do step 1 again |
+| `Connection timed out` or `No route to host` | wrong IP address, the Thor is asleep, or the computer is on another network (guest Wi-Fi, VPN, phone hotspot) |
+| `Permission denied` | wrong password: it is `armada` unless you changed it |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | the Thor was reinstalled since your last connection: type `ssh-keygen -R 192.168.1.42` (with its address), then try again |
+| `ssh` is not recognized | install Windows' **OpenSSH Client** (step 3) |
+| “Decky was not found” | start the Thor once in Game Mode, then try again |
+| Decky installs nothing | the address is mistyped: it starts with `https://` and has no space and no capital letter |
+| The bottom screen shows a desktop or a phone interface | that is Armada's own bottom screen: **Decky → Armada Control → Settings**, turn off **Bottom Screen**, then restart |
+| The bottom brightness follows the top one | in **Armada Control → Settings**, turn off **Sync Brightness** |
+| The remote-control page does not open | same Wi-Fi as the Thor, full address with `https://`, and accept the browser's warning (**Advanced → Continue**): the Thor makes its own certificate |
+| None of these | [open an issue](https://github.com/BakaPute/OmniThor/issues) with a photo of the screen |
+
+<details>
+<summary>Install from the Thor's own terminal</summary>
+
+In Desktop Mode, open **Konsole**, paste this line and follow the instructions:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
 ```
-
-Type your password when asked, then restart the console. The installer's messages are in French.
+</details>
 
 ## Update
 

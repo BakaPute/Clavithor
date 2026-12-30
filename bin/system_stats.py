@@ -13,8 +13,9 @@ import threading
 import time
 from typing import Any
 
-TOP_BACKLIGHT_PATH = "/sys/class/backlight/ae96000.dsi.0"
-BOTTOM_BACKLIGHT_PATH = "/sys/class/backlight/ae94000.dsi.0"
+import device
+
+TOP_BACKLIGHT_PATH, BOTTOM_BACKLIGHT_PATH = device.TOP_BACKLIGHT, device.BOTTOM_BACKLIGHT
 ARMADA_BOTTOM_BRIGHTNESS_FILE = "/etc/armada/bottom-screen-brightness"
 BATTERY_PATH = "/sys/class/power_supply/battery"
 GPU_PATH = "/sys/class/devfreq/3d00000.gpu"
@@ -431,7 +432,7 @@ class HardwareStats:
 
     def set_top_brightness(self, pct: int) -> int:
         target = max(1, min(100, int(pct)))
-        done = _desktop_brightness("DSI-2", target)
+        done = _desktop_brightness(device.TOP_CONNECTOR, target)
         if done is not None:
             self.last_write_ok, self.last_error = done, "" if done else "kscreen-doctor (haut)"
             self._last_sample_time = 0.0
@@ -449,7 +450,7 @@ class HardwareStats:
     def set_bottom_brightness(self, pct: int, persist: bool = True, minimum: int = 1) -> int:
         """Write the bottom backlight. persist=False leaves Armada's saved level alone (idle dimming)."""
         target = max(minimum, min(100, int(pct)))
-        done = _desktop_brightness("DSI-1", target)
+        done = _desktop_brightness(device.BOTTOM_CONNECTOR, target)
         if done is not None:
             self.last_write_ok, self.last_error = done, "" if done else "kscreen-doctor (bas)"
             self.bottom_saved = True

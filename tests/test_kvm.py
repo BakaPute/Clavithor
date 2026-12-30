@@ -93,14 +93,18 @@ def test_small_window_under_the_pointer_is_not_the_screen():
 
 
 def test_only_the_watched_screen_is_captured():
-    import kvm_server
-    both = {"top": 1, "bottom": 2, "audio": "a"}
-    assert kvm_server.only(both, "top") == {"top": 1, "audio": "a"}
-    assert kvm_server.only(both, "bottom") == {"bottom": 2, "audio": "a"}
-    assert kvm_server.only(both, "both") == both
-    assert kvm_server.only({"top": 1, "audio": "a"}, "bottom") == {"top": 1, "audio": "a"}  # pas de bas : rien à retirer
-    split = {**both, "workspace": (1280, 1440)}
-    assert kvm_server.only(split, "bottom") == split  # l'image unique se découpe à partir du haut
+    session = connection()
+    asked = {}
+    for capture in session.captures:
+        capture.want = lambda settings, linger=0.0, name=capture.names[0]: asked.__setitem__(name, (settings, linger))
+    normal, game = {"game": None, "fast": True}, kvm_media.clean_game({"height": 720, "fps": 60})
+    session.show("both", None, True)
+    assert asked == {"top": (normal, 0.0), "bottom": (normal, 0.0)}
+    session.show("bottom", None, True)  # l'écran quitté attend un peu : le retour est immédiat
+    assert asked["top"] == (None, kvm_media.LINGER_S) and asked["bottom"] == (normal, 0.0)
+    session.show("top", game, True)  # en jeu, rien d'inutile ne tourne
+    assert asked == {"top": ({"game": game, "fast": True}, 0.0), "bottom": (None, 0.0)}
+    session.close(wait=True)
 
 
 def test_game_settings_from_the_page_are_bounded():
@@ -125,20 +129,20 @@ def test_game_mode_falls_back_to_what_the_encoder_accepts():
 
 
 @pytest.mark.parametrize("fast,color", [(True, "NV12"), (False, "BGRx")])
-def test_game_mode_sends_only_the_top_screen(fast, color):
+def test_game_mode_picture_chain(fast, color):
     kvm_media.Gst.init(None)
     game = kvm_media.clean_game({"height": 1080, "fps": 60, "bitrate": 20e6, "fast": fast})
-    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}}, "h264", game)
-    assert tracks == ["top", "audio"] and "path=83" in text
-    assert f"keepalive-time=100 ! video/x-raw,format={color} !" in text and "level=(string)4.2" in text
+    text = kvm_media.direct_video("top", {"path": "83"}, "h264", 96, game, fast)
+    assert "path=83" in text and f"keepalive-time=100 ! video/x-raw,format={color} !" in text and "level=(string)4.2" in text
     assert "video_bitrate=20000000" in text and "videorate" not in text  # videorate retiendrait une image
     if "capssetter" in text:  # placé avant les conversions, sinon il leur cache le format demandé
         assert text.index("capssetter") < text.index("videoconvert")
 
 
-def test_sound_is_never_in_the_picture_chain():
-    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "vp8")
-    assert tracks == ["top", "bottom", "audio"] and "pulsesrc" not in text and "name=in_audio" in text
+def test_the_connection_carries_no_capture():
+    text = kvm_media.link_description(["top", "bottom"], "vp8", {"top": 11, "bottom": 12})
+    assert "pipewiresrc" not in text and "pulsesrc" not in text and "name=in_audio" in text
+    assert "ssrc=(uint)11" in text and "payload=(int)96" in text and "payload=(int)97" in text
 
 
 def test_side_mouse_buttons_reach_the_console():
@@ -156,13 +160,11 @@ def test_side_mouse_buttons_reach_the_console():
     assert [events[0][1] for _, events in sent] == [0x113, 0x114]
 
 
-def test_game_mode_can_keep_the_bottom_screen():
-    kvm_media.Gst.init(None)
-    game = kvm_media.clean_game({"height": 720, "fps": 60})
-    text, tracks = kvm_media.pipeline_description({"top": {"path": "83"}, "bottom": {"path": "85"}}, "vp8", game)
-    assert tracks == ["top", "bottom", "audio"]
-    assert "path=83" in text and "path=85" in text and "videorate" not in text
-    assert text.count("pt=96") == 1 and text.count("pt=97") == 1
+def test_the_desktop_closes_a_valve_for_the_hidden_screen():
+    found = {"top": {"path": "5", "fd": 9, "crop": (0, 0, 0, 720)}, "bottom": {"crop": (226, 720, 227, 0)}, "workspace": (1280, 1440)}
+    text = kvm_media.desktop_video(found, "vp8", {"top": True, "bottom": False})
+    assert "valve name=valve_top drop=false" in text and "valve name=valve_bottom drop=true" in text
+    assert text.count("pipewiresrc") == 1 and text.count("name=whole") == 1
 
 
 def test_steam_never_counts_as_a_hidden_cursor():
@@ -184,15 +186,180 @@ def test_steam_never_counts_as_a_hidden_cursor():
     assert watch.hidden() is None  # bibliothèque absente : la page garde le curseur visible
 
 
+def connection(view="none", **more):
+    kvm_media.Gst.init(None)
+    fake = {"top": {"desc": "videotestsrc is-live=true"}, "bottom": {"desc": "videotestsrc is-live=true"}, "audio": "audiotestsrc is-live=true"}
+    return kvm_media.Session(fake, "vp8", lambda text: None, lambda: None, view, **more)
+
+
+def wait_for(done, seconds=8.0):
+    import time
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        time.sleep(0.02)
+    return done()
+
+
 def test_an_idle_screen_does_not_date_the_next_pictures_in_the_past():
     """pipewiresrc date les images répétées de l'heure de l'horloge : le temps écoulé doit se compter de la même façon."""
-    kvm_media.Gst.init(None)
-    fake = {"top": {"desc": "videotestsrc is-live=true"}, "audio": "audiotestsrc is-live=true"}
-    session = kvm_media.Session(fake, "vp8", lambda text: None, lambda: None)
+    session = connection()
     assert session.pipe.get_base_time() == 0 and session.pipe.get_start_time() == kvm_media.Gst.CLOCK_TIME_NONE
-    assert "videorate" not in kvm_media.pipeline_description({"top": {"path": "83"}}, "vp8")[0]
-    session.close(wait=True)
-    assert session.pipe.get_state(0)[1] == kvm_media.Gst.State.NULL  # vraiment arrêtée avant la suivante
+    session.show("top", None, True)
+    top = session.captures[0]
+    assert wait_for(lambda: "envoi_top" in top.counts)
+    pipe = top.pipe
+    assert pipe.get_base_time() == 0 and pipe.get_start_time() == kvm_media.Gst.CLOCK_TIME_NONE
+    assert session.close(wait=True)
+    assert pipe.get_state(0)[1] == kvm_media.Gst.State.NULL  # vraiment arrêtée avant la suivante
+
+
+def test_the_offer_does_not_wait_for_a_picture_and_nothing_stays_open():
+    import os
+    import time
+
+    def files():
+        return len(os.listdir("/proc/self/fd"))
+
+    if not kvm_media.Gst.ElementFactory.find("nicesink"):
+        pytest.skip("libnice absente")
+    connection().close(wait=True)
+    before = None
+    for turn in range(6):
+        session = connection("none")  # aucun écran filmé : aucune image ne peut venir
+        began = time.monotonic()
+        sdp = session.offer()
+        assert time.monotonic() - began < 3.0
+        assert sdp.count("m=video") == 2 and sdp.count("m=audio") == 1 and "VP8/90000" in sdp
+        assert session.close(wait=True)
+        if turn == 1:
+            before = files()
+    assert files() <= before + 4  # chaque connexion laissait 28 fichiers ouverts, jusqu'à ne plus pouvoir se connecter
+
+
+def chain(name="top", source="videotestsrc is-live=true"):
+    return (f"{source} ! video/x-raw,width=64,height=64,framerate=30/1 ! identity name=capture_{name} ! videoconvert ! "
+            f"vp8enc name=enc_{name} deadline=1 ! rtpvp8pay name=pay_{name} ! {kvm_media.OUT.format(name=name)}")
+
+
+def test_a_capture_without_pictures_is_restarted_then_given_up(monkeypatch):
+    kvm_media.Gst.init(None)
+    monkeypatch.setattr(kvm_media, "FIRST_PICTURE_S", 0.2)
+    tries = []
+
+    def broken(names, settings, attempt):
+        tries.append(attempt)
+        return chain(source="filesrc location=/n/existe/pas ! decodebin")
+
+    capture = kvm_media.Capture(("top",), broken, lambda name, sample: None)
+    capture.want({"fast": True})
+    assert wait_for(lambda: capture.gave_up)
+    assert tries == [0, 1, 2, 3] and capture.error
+    capture.close()
+    assert capture.join(3)
+
+
+def test_a_capture_that_only_fails_once_comes_back():
+    kvm_media.Gst.init(None)
+    got = []
+    capture = kvm_media.Capture(("top",), lambda names, settings, attempt: chain() if attempt else "nimporte quoi",
+                                lambda name, sample: got.append(name))
+    capture.want({"fast": True})
+    assert wait_for(lambda: len(got) > 3) and not capture.gave_up
+    first = capture.pipe.get_by_name("pay_top").get_property("seqnum")
+    capture.restart()  # la même piste continue pour le navigateur : la numérotation se suit
+    assert wait_for(lambda: capture._sequence.get("top") and len(got) > 10)
+    assert 0 < (capture._sequence["top"] - first) % 65536 < 200
+    capture.close()
+    assert capture.join(3) and capture.pipe is None
+
+
+def test_a_still_screen_is_woken_up_and_never_given_up(monkeypatch):
+    kvm_media.Gst.init(None)
+    monkeypatch.setattr(kvm_media, "FIRST_PICTURE_S", 0.3)
+    woken, tries = [], []
+
+    def frozen(names, settings, attempt):  # raccordée, mais aucune image : la vanne laisse passer le format seul
+        tries.append(attempt)
+        return chain(source="videotestsrc is-live=true ! valve drop=true drop-mode=forward-sticky-events")
+
+    if not kvm_media.Gst.ElementFactory.make("valve").find_property("drop-mode"):
+        pytest.skip("GStreamer trop ancien")
+    capture = kvm_media.Capture(("top",), frozen, lambda name, sample: None, woken.append)
+    capture.want({"fast": True})
+    assert wait_for(lambda: capture.still)
+    wait_for(lambda: False, 1.0)
+    assert woken and tries == [0, 2] and not capture.gave_up  # une seule relance, avec l'autre format
+    capture.close()
+    capture.join(3)
+
+
+def test_a_second_window_takes_over_only_when_asked():
+    import kvm_server
+
+    class Open:
+        connected, told = True, []
+
+        def tell(self, message):
+            self.told.append(message)
+
+        def close(self, wait=False):
+            raise InterruptedError  # la suite de l'ouverture ne concerne pas ce test
+
+    state = kvm_server.State.__new__(kvm_server.State)
+    state.session, state.page = Open(), "a"
+    with pytest.raises(kvm_server.Taken):
+        state._open("vp8", "both", None, True, "b", asked=False)  # reconnexion automatique d'un vieil onglet
+    assert state.page == "a" and not Open.told
+    with pytest.raises(InterruptedError):
+        state._open("vp8", "both", None, True, "b", asked=True)
+    assert state.page == "b" and Open.told == [{"t": "taken"}]
+
+
+def test_a_blocked_video_restarts_the_server_once(monkeypatch):
+    import kvm_server
+
+    class Stuck:
+        closed, connected, still, stuck_for, told = False, True, False, 0.0, []
+
+        def problem(self):
+            return self.why
+
+        def tell(self, message):
+            self.told.append(message)
+
+    state = kvm_server.State.__new__(kvm_server.State)
+    state.busy_since, state.error, state._told_still, state.session = None, "", False, Stuck()
+    reasons = []
+    state.restart = reasons.append
+    Stuck.why = ""
+    state.watch_video()
+    assert not reasons
+    Stuck.stuck_for = kvm_server.STUCK_S + 1
+    state.watch_video()
+    Stuck.stuck_for, Stuck.why = 0.0, "aucune image"
+    monkeypatch.setenv("OMNITHOR_KVM_RESTARTS", "0")
+    state.watch_video()
+    assert reasons == ["capture bloquée", "aucune image"]
+    monkeypatch.setenv("OMNITHOR_KVM_RESTARTS", "1")  # déjà relancé : le dire une fois, sans tourner en rond
+    state.watch_video()
+    state.watch_video()
+    assert len(reasons) == 2 and Stuck.told == [{"t": "trouble", "text": "aucune image"}]
+
+
+def test_the_console_side_restarts_a_blocked_server(monkeypatch, tmp_path):
+    import kvm_control
+    server = tmp_path / "server.py"
+    server.write_text("import json, os, sys, time\nn = int(os.environ['OMNITHOR_KVM_RESTARTS'])\n"
+                      "print(json.dumps({'code': '123456', 'n': n}), flush=True)\n"
+                      "if n < 2: os._exit(75)\nsys.stdin.read()\n")
+    monkeypatch.setattr(kvm_control, "SERVER", str(server))
+    monkeypatch.setattr(kvm_control, "FLAG", str(tmp_path / "flag"))
+    monkeypatch.setattr(kvm_control.time, "sleep", lambda s: None)
+    control = kvm_control.KvmControl()
+    control.start()
+    assert wait_for(lambda: control.info.get("n") == 2) and control.running
+    control.stop()
+    assert not control.running and not kvm_control.wanted()
 
 
 def test_the_object_list_can_come_in_several_parts():

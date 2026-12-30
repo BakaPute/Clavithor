@@ -1,24 +1,42 @@
 #!/usr/bin/env bash
-# OmniThor : installation ET mise a jour. A lancer SUR la Thor (Terminal ou SSH), avec l'utilisateur armada.
-#   curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
+# OmniThor : installation ET mise à jour. / Install AND update.
+#   Sur la Thor (Terminal) / On the Thor:
+#     curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash
+#   Depuis un ordinateur / From a computer (192.168.1.XX : l'adresse IP de la Thor / the Thor's IP address):
+#     ssh -t armada@192.168.1.XX "curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh | bash"
 set -euo pipefail
+
+say() { printf '\n==> %s\n    %s\n' "$1" "$2"; }
+stop() { printf '\n!! %s\n!! %s\n' "$1" "$2" >&2; exit 1; }
 
 main() {
     local repo="${CLAVITHOR_REPO:-BakaPute/OmniThor}" branch="${CLAVITHOR_BRANCH:-main}"
-    local plugins="${CLAVITHOR_PLUGINS:-$HOME/homebrew/plugins}"
-    local brightness="${CLAVITHOR_BRIGHTNESS:-/etc/armada/bottom-screen-brightness}"
+    local plugins="${CLAVITHOR_PLUGINS:-$HOME/homebrew/plugins}" model="${CLAVITHOR_MODEL:-/sys/firmware/devicetree/base/model}"
+    local name sha answer n
 
-    [ "$(id -u)" -ne 0 ] || { echo "Lance ce script sans sudo (utilisateur armada)." >&2; exit 1; }
-    [ -d "$plugins" ] || { echo "Dossier Decky introuvable : $plugins. Decky Loader est-il installe ?" >&2; exit 1; }
+    [ "$(id -u)" -ne 0 ] || stop "Lance cette ligne sans sudo, avec l'utilisateur armada." "Run this line without sudo, as the user armada."
+    name="$(tr -d '\0' < "$model" 2>/dev/null || true)"
+    case "$name" in
+        "AYN Thor"*) ;;
+        *) stop "Cette machine n'est pas une AYN Thor (${name:-modèle inconnu}). Es-tu bien connecté à la Thor ?" \
+                "This machine is not an AYN Thor (${name:-unknown model}). Are you really connected to the Thor?" ;;
+    esac
+    [ -d "$plugins" ] || stop "Decky est introuvable. Démarre une fois la Thor en mode jeu, puis recommence." \
+                              "Decky was not found. Start the Thor once in Game Mode, then try again."
 
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-    echo "==> Telechargement de $repo ($branch)"
+    say "1/4  Téléchargement d'OmniThor" "Downloading OmniThor"
     if [ -n "${CLAVITHOR_ARCHIVE:-}" ]; then cp "$CLAVITHOR_ARCHIVE" "$tmp/src.tar.gz"
-    else curl -fsSL "https://codeload.github.com/$repo/tar.gz/refs/heads/$branch" -o "$tmp/src.tar.gz"; fi
+    else
+        curl -fsSL --retry 3 "https://codeload.github.com/$repo/tar.gz/refs/heads/$branch" -o "$tmp/src.tar.gz" ||
+            stop "Téléchargement impossible : la Thor est-elle connectée à Internet ?" "Download failed: is the Thor connected to the internet?"
+    fi
     mkdir "$tmp/src"; tar -xzf "$tmp/src.tar.gz" -C "$tmp/src" --strip-components=1
-    python3 -B "$tmp/src/scripts/build-release.py" "$tmp/OmniThor.zip"
+    python3 -B "$tmp/src/scripts/build-release.py" "$tmp/OmniThor.zip" > /dev/null
 
-    echo "==> Installation du module (ton mot de passe peut etre demande)"
+    say "2/4  Installation. Tape le mot de passe de la Thor s'il est demandé (à l'origine : armada). Rien ne s'affiche pendant que tu tapes, c'est normal." \
+        "Installing. Type the Thor's password if asked (originally: armada). Nothing shows while you type, that is normal."
+    sudo -v || stop "Mot de passe refusé : relance la même ligne." "Wrong password: run the same line again."
     sudo rm -rf "$plugins/thor-input/driver"
     sudo python3 -I -m zipfile -e "$tmp/OmniThor.zip" "$plugins/"
     # version installée, pour le bouton de mise à jour du module
@@ -26,37 +44,26 @@ main() {
         echo "$sha" | sudo tee "$plugins/thor-input/VERSION" >/dev/null
     fi
 
-    echo "==> Clavier francais"
-    mkdir -p "$HOME/.config/environment.d"
-    echo "XKB_DEFAULT_LAYOUT=fr" > "$HOME/.config/environment.d/90-clavier-fr.conf"
-
-    echo "==> Reveil de l'ecran du bas au demarrage"
-    mkdir -p "$HOME/.config/systemd/user/touch-master.service.d"
-    cat > "$HOME/.config/systemd/user/touch-master.service.d/reveil.conf" <<'UNIT'
-[Service]
-ExecStartPost=-/bin/sh -c 'sleep 5; armada-run-bottom -- gamescopectl drm_sleep_internal_screen 0'
-UNIT
-
-    echo "==> Demarrage automatique en mode bureau"
-    mkdir -p "$HOME/.config/autostart"
-    cat > "$HOME/.config/autostart/ratatoskr-bureau.desktop" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=OmniThor (bureau)
-Exec=/usr/bin/python3 $HOME/.local/share/thor-input/bin/desktop_start.py
-OnlyShowIn=KDE;
-DESKTOP
-
-    if [ -e "$brightness" ]; then
-        echo "==> Droit de regler la luminosite du bas"
-        sudo chown "$(id -un)" "$brightness"
-    fi
-
-    echo "==> Redemarrage de Decky"
-    systemctl --user daemon-reload || true
+    say "3/4  Démarrage (Decky redémarre, le module prépare le reste)" "Starting (Decky restarts, the plugin sets up the rest)"
     sudo systemctl restart plugin_loader.service
+
+    say "4/4  Vérification, une demi-minute au plus" "Checking, half a minute at most"
+    for n in $(seq 1 30); do
+        if systemctl --user is-active --quiet touch-master.service 2>/dev/null; then n=ok; break; fi
+        sleep 1
+    done
+    if [ "$n" = ok ]; then
+        say "OmniThor est installé et tourne. Redémarre la Thor pour tout appliquer." "OmniThor is installed and running. Restart the Thor to apply everything."
+    else
+        say "OmniThor est installé. Il démarrera avec la Thor, en mode jeu : redémarre-la." "OmniThor is installed. It will start with the Thor, in Game Mode: restart it."
+    fi
+    echo "    Écran du bas noir au démarrage ? Touche-le, il s'allume. / Bottom screen black at start-up? Touch it."
+    if { : < /dev/tty; } 2>/dev/null; then
+        printf '\n    Redémarrer maintenant ? Restart now? [o/N] '
+        read -r -t 120 answer < /dev/tty || answer=""
+        case "$answer" in [oOyY]*) sudo systemctl reboot ;; esac
+    fi
     echo
-    echo "OmniThor est installe. Redemarre la Thor pour tout appliquer."
 }
 
 main "$@"

@@ -4,6 +4,16 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.1.0 (2026-12-30)
+- **Fixed:** remote control could stay on "connecting" until the console was restarted. Every connection, and so every change of screen, left 28 files open in the server, up to the limit of 1024. Sessions are now fully released.
+- **Fixed:** no picture came when the Thor's screen was still, because gamescope only sends a picture when the content changes. The window is now asked to redraw itself, without any visible change.
+- **Changed:** switching between one and two screens, and entering or leaving game mode, no longer reconnects. The connection carries both screens and each capture starts and stops on its own (about 0.1 s instead of 0.45 s on the test bench). A hidden screen keeps running for 20 s, so going back is immediate.
+- **Added:** if the video gets stuck, the server restarts by itself and the page reconnects without asking for the code again. Two open pages no longer cut each other off: the older one says it is open elsewhere.
+- **Fixed:** new consoles: the bottom brightness could not be saved because Armada's file did not exist yet; settings could end up owned by root; the address shown for remote control was wrong when Wi-Fi came up late; the first download of the capture module could time out on slow Wi-Fi.
+- **Fixed:** AYN Thor Lite: its two panels are wired the other way round, so brightness controlled the wrong screen. Not tried on a real Lite.
+- **Changed:** `install.sh` checks that it runs on a Thor, explains each step in French and English, verifies the result and offers to restart. It no longer forces a French keyboard.
+- **Changed:** the installation guide is written for beginners: without a computer, or over SSH from Windows, Mac or Linux. A lower-case address is easier to type: `https://github.com/bakapute/omnithor/raw/decky/omnithor.zip`.
+
 ## 1.0.4 (2026-12-30)
 - **Fixed:** remote control failed with `No such file or directory: 'pw-dump'` on Armada versions that do not ship `pipewire-utils`. The screens are then listed with the capture module, which OmniThor already uses.
 - **Added:** if the WebRTC module `libnice-gstreamer1` is missing, it is downloaded from Fedora into the home folder, like the capture module.

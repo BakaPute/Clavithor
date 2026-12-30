@@ -127,6 +127,17 @@ def _first_setup() -> dict:
         owner = HOME.stat()
     except OSError:
         return done
+    settings = CONFIG_PATH.parent
+    try:  # créé ici par l'administrateur, ce dossier empêcherait l'écran du bas d'enregistrer ses réglages
+        for folder in (settings.parent, settings):
+            if not folder.exists():
+                folder.mkdir()
+                os.chown(folder, owner.st_uid, owner.st_gid)
+        for item in (settings, *settings.iterdir()):
+            if not item.is_symlink() and item.stat().st_uid == 0 != owner.st_uid:
+                os.chown(item, owner.st_uid, owner.st_gid)
+    except OSError as err:
+        done["errors"].append(f"{settings}: {err}")
     for path, text, unit in (
             (HOME / ".config/systemd/user/touch-master.service.d/reveil.conf", WAKE_UNIT, True),
             (HOME / ".config/autostart/ratatoskr-bureau.desktop", DESKTOP_START.format(home=HOME), False)):
@@ -390,7 +401,9 @@ class Plugin:
         env["XDG_RUNTIME_DIR"] = "/run/user/1000"
         env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/user/1000/bus"
 
-        tail = [action] + ([unit] if unit else [])
+        # un démarrage dure 5 s (réveil de l'écran) : ne pas retenir Decky pendant ce temps
+        wait = ["--no-block"] if action in ("start", "restart") else []
+        tail = [action, *wait] + ([unit] if unit else [])
         cmds = [
             ["systemctl", "--machine=armada@.host", "--user", *tail],
             ["systemctl", "--user", *tail],
@@ -482,7 +495,6 @@ class Plugin:
             cfg["enabled"] = enabled
             _save_config(cfg)
 
-            running = _is_running()
             if enabled:
                 self.logger.log(DebugCode.DAEMON_STARTING, "Starting touch-master.service via systemd")
                 self._start_service()

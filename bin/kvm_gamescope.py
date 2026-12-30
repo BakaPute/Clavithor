@@ -221,6 +221,50 @@ class CursorWatch:
         return seen < 4  # un point isolé ne se voit pas
 
 
+class _ExposeEvent(C.Structure):
+    _fields_ = [("type", C.c_int), ("serial", C.c_ulong), ("send_event", C.c_int), ("display", C.c_void_p), ("window", C.c_ulong),
+                ("x", C.c_int), ("y", C.c_int), ("width", C.c_int), ("height", C.c_int), ("count", C.c_int), ("pad", C.c_long * 24)]
+
+
+class Waker:
+    """gamescope n'envoie d'image que si la fenêtre a été redessinée. Écran immobile : on le provoque, sans rien changer à
+    l'écran, en recopiant un point de la fenêtre sur lui-même et en demandant au programme de se redessiner."""
+
+    EXPOSE, EXPOSURE_MASK, INCLUDE_INFERIORS = 12, 1 << 15, 1
+
+    def __init__(self) -> None:
+        self.size = SurfaceSize()  # ses propres connexions
+        x = self.size.x
+        if x:
+            x.XCreateGC.restype, x.XCreateGC.argtypes = C.c_void_p, [C.c_void_p, C.c_ulong, C.c_ulong, C.c_void_p]
+            x.XSetSubwindowMode.argtypes = [C.c_void_p, C.c_void_p, C.c_int]
+            x.XCopyArea.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong, C.c_void_p] + [C.c_int] * 2 + [C.c_uint] * 2 + [C.c_int] * 2
+            x.XFreeGC.argtypes = [C.c_void_p, C.c_void_p]
+            x.XSendEvent.argtypes = [C.c_void_p, C.c_ulong, C.c_int, C.c_long, C.c_void_p]
+            x.XSync.argtypes = [C.c_void_p, C.c_int]
+
+    def poke(self) -> bool:
+        size, first = self.size, self.size._first()
+        if not first:
+            return False
+        display = size._focused(first, b"GAMESCOPE_FOCUS_DISPLAY")
+        return self.redraw(display, size._number(first, b"GAMESCOPE_FOCUSED_WINDOW"))
+
+    def redraw(self, display: int, window: int) -> bool:
+        x, box = self.size.x, self.size._box(display, window)
+        if not box:
+            return False
+        gc = x.XCreateGC(display, window, 0, None)
+        if gc:
+            x.XSetSubwindowMode(display, gc, self.INCLUDE_INFERIORS)
+            x.XCopyArea(display, window, window, gc, 0, 0, 1, 1, 0, 0)
+            x.XFreeGC(display, gc)
+        event = _ExposeEvent(type=self.EXPOSE, display=display, window=window, width=box[2], height=box[3])
+        x.XSendEvent(display, window, 0, self.EXPOSURE_MASK, C.byref(event))
+        x.XSync(display, 0)
+        return True
+
+
 class Warp:
     """Client libei minimal : un seul geste, « curseur en (x, y) »."""
 

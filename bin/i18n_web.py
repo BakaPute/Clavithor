@@ -5,7 +5,11 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
-    "Image arrêtée : reconnexion": ("Picture stopped: reconnecting", "Imagen detenida: reconectando", "Bild steht: neu verbinden", "Immagine ferma: riconnessione"),
+    "Image arrêtée : je la relance": ("Picture stopped: restarting it", "Imagen detenida: la reinicio", "Bild steht: wird neu gestartet", "Immagine ferma: la riavvio"),
+    "L'écran de la Thor est immobile : clique dessus pour réveiller l'image": ("The Thor's screen is still: click on it to wake the picture", "La pantalla de la Thor está inmóvil: haz clic en ella para despertar la imagen", "Der Bildschirm der Thor steht still: anklicken, um das Bild zu wecken", "Lo schermo della Thor è fermo: fai clic per risvegliare l'immagine"),
+    "Ouvert ailleurs": ("Open elsewhere", "Abierto en otra parte", "Woanders geöffnet", "Aperto altrove"),
+    "OmniThor est ouvert dans une autre fenêtre : clique sur Reconnecter pour revenir ici": ("OmniThor is open in another window: click Reconnect to come back here", "OmniThor está abierto en otra ventana: pulsa Reconectar para volver aquí", "OmniThor ist in einem anderen Fenster offen: Neu verbinden, um hierher zurückzukehren", "OmniThor è aperto in un'altra finestra: premi Riconnetti per tornare qui"),
+    "Pas d'image de la Thor": ("No picture from the Thor", "Sin imagen de la Thor", "Kein Bild von der Thor", "Nessuna immagine dalla Thor"),
     "Quitter : Ctrl+Alt+Maj+Q. Curseur ou visée : Ctrl+Alt+Maj+M.": ("Leave: Ctrl+Alt+Shift+Q. Cursor or aiming: Ctrl+Alt+Shift+M.", "Salir: Ctrl+Alt+Mayús+Q. Cursor o puntería: Ctrl+Alt+Mayús+M.", "Beenden: Strg+Alt+Umschalt+Q. Zeiger oder Zielen: Strg+Alt+Umschalt+M.", "Esci: Ctrl+Alt+Maiusc+Q. Cursore o mira: Ctrl+Alt+Maiusc+M."),
     "Quitter le mode jeu": ("Leave game mode", "Salir del modo juego", "Spielmodus beenden", "Esci dalla modalità gioco"),
     "Automatique": ("Automatic", "Automático", "Automatisch", "Automatico"),

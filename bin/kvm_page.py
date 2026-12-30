@@ -195,7 +195,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
 const $ = id => document.getElementById(id);
 const api = (path, body) => fetch(path, body === undefined ? {} :
   {method: "POST", headers: {"X-KVM": "1", "Content-Type": "application/json"}, body: JSON.stringify(body)})
-  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; });
+  .then(async r => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error || r.status), {code: r.status}); return j; });
 /* état de la liaison (pastille du haut) et messages passagers */
 const status = (t, state = "wait") => { $("status").textContent = t; $("status").dataset.state = state; };
 let toastTimer = 0;
@@ -230,17 +230,33 @@ const ping = () => new Promise(done => {
 function onChannelText(e) {
   let m; try { m = JSON.parse(e.data); } catch { return; }
   if (m.t === "cursor") { hides = m.hidden; return followAim(); }
+  if (m.t === "shown") { tuned = m.game || null; return; }
+  if (m.t === "taken") { given = true; clearTimeout(retry); if (pc) { pc.close(); pc = null; } return showGiven(); }
+  if (m.t === "still") return toast("L'écran de la Thor est immobile : clique dessus pour réveiller l'image");
+  if (m.t === "trouble") { status("Pas d'image de la Thor", "off"); return toast(m.text); }
   const p = m.t === "ping" && pings.get(m.i);
   if (p) { pings.delete(m.i); p.done(performance.now() - p.at); }
 }
 
-async function connect() {
+/* chaque onglet a son nom : la Thor n'en sert qu'un à la fois, et deux onglets ne doivent pas se couper sans fin */
+const page = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let given = false;
+const showGiven = () => { status("Ouvert ailleurs", "off"); toast("OmniThor est ouvert dans une autre fenêtre : clique sur Reconnecter pour revenir ici"); };
+const asking = () => ({view: playing ? gameView : view, game: playing ? gameSettings() : null, fast: $("gFast").checked});
+/* changer d'écran ou de mode sans refaire la connexion */
+function show() {
+  if (!channel || channel.readyState !== "open" || !pc || pc.connectionState !== "connected") return connect().catch(fail);
+  stopRecording(); stuck = 0; shownBefore = -1;
+  send({t: "show", ...asking()});
+}
+async function connect(auto) {
   clearTimeout(retry);
   stopRecording();  /* avant de couper : le film déjà pris est gardé */
   if (pc) pc.close();
+  given = false;
   status("Connexion…");
   const peer = pc = new RTCPeerConnection();
-  const offer = await api("/api/offer", {codec: $("codec").value, view: playing ? gameView : view, game: playing ? gameSettings() : null, fast: $("gFast").checked});
+  const offer = await api("/api/offer", {codec: $("codec").value, page, auto: auto === true, ...asking()});
   if (peer !== pc) return;
   tuned = offer.game || null;
   fast = null;
@@ -271,7 +287,8 @@ async function connect() {
   peer.onconnectionstatechange = () => {
     if (peer !== pc) return;
     if (["failed", "disconnected", "closed"].includes(peer.connectionState)) {
-      status("Reconnexion…"); retry = setTimeout(() => connect().catch(fail), 2500);
+      if (given) return;
+      status("Reconnexion…"); retry = setTimeout(() => connect(true).catch(fail), 1500);
     }
   };
   await peer.setRemoteDescription({type: "offer", sdp: offer.sdp});
@@ -279,23 +296,30 @@ async function connect() {
   await new Promise(done => {
     if (peer.iceGatheringState === "complete") return done();
     peer.onicegatheringstatechange = () => peer.iceGatheringState === "complete" && done();
-    setTimeout(done, 2000);
+    setTimeout(done, 500);  /* la Thor découvre de toute façon l'adresse du navigateur au premier échange */
   });
   await api("/api/answer", {sdp: peer.localDescription.sdp});
-  /* pas une seule image en vidéo matérielle : passer à la vidéo compatible */
-  if ($("codec").value === "h264") setTimeout(() => {
-    if (peer === pc && peer.connectionState === "connected" && !$("top").videoWidth && !$("bottom").videoWidth) {
-      if ($("gFast").checked) { $("gFast").checked = false; saveGame(); }  /* d'abord sans la capture rapide */
-      else $("codec").value = "vp8";
-      connect().catch(fail);
-    }
-  }, playing ? 6000 : 9000);
+  /* la liaison ne se fait pas (15 s) : recommencer, plutôt que d'attendre sans fin */
+  setTimeout(() => {
+    if (peer === pc && peer.connectionState !== "connected") { status("Reconnexion…"); connect(true).catch(fail); }
+  }, 15000);
+  /* les images arrivent mais ce navigateur ne sait pas les lire : passer à la vidéo compatible */
+  if ($("codec").value === "h264") setTimeout(async () => {
+    if (peer !== pc || peer.connectionState !== "connected") return;
+    let bytes = 0, frames = 0;
+    (await peer.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video") { bytes += r.bytesReceived; frames += r.framesDecoded || 0; } });
+    if (peer === pc && bytes > 50000 && !frames) { $("codec").value = "vp8"; connect().catch(fail); }
+  }, 8000);
 }
 const fail = e => {
   if (/Code demandé/.test(e.message)) return showLogin();
+  if (e.code === 409) { given = true; return showGiven(); }
   if (e instanceof TypeError) {  /* la Thor ne répond pas : changement de mode, on patiente */
-    status("La Thor ne répond pas…", "off"); clearTimeout(retry); retry = setTimeout(() => connect().catch(fail), 2500);
-  } else { status("Déconnecté", "off"); toast(e.message); }
+    status("La Thor ne répond pas…", "off"); clearTimeout(retry); retry = setTimeout(() => connect(true).catch(fail), 2000);
+  } else {  /* la Thor explique pourquoi : on le dit, et on réessaie sans bruit */
+    status("Déconnecté", "off"); toast(e.message);
+    clearTimeout(retry); retry = setTimeout(() => connect(true).catch(fail), 8000);
+  }
 };
 
 function showLogin() { $("app").hidden = true; $("login").hidden = false; }
@@ -306,20 +330,24 @@ $("login").onsubmit = e => {
 };
 api("/api/files").then(start, showLogin);
 
-let stuck = 0, shownBefore = -1, healedAt = 0;
+let stuck = 0, shownBefore = -1, healedAt = 0, healed = 0;
 /* Mesures : images par seconde lues sur la Thor, envoyées, puis affichées ici */
 setInterval(async () => {
   if ($("app").hidden || !pc || pc.connectionState !== "connected") return;
   try {
     const peer = pc, s = await api("/api/stats"), got = [];
+    if (!s.live && peer === pc && !given) return connect(true).catch(fail);  /* la Thor a relancé sa vidéo */
     let shownNow = 0;
-    (await peer.getStats()).forEach(r => r.type === "inbound-rtp" && r.kind === "video" && (shownNow += r.framesDecoded || 0,
+    const hiddenIds = ["top", "bottom"].filter(n => $(n).hidden && $(n).srcObject).map(n => $(n).srcObject.getVideoTracks()[0].id);
+    (await peer.getStats()).forEach(r => r.type === "inbound-rtp" && r.kind === "video" && !hiddenIds.includes(r.trackIdentifier) && (shownNow += r.framesDecoded || 0,
       got.push((r.frameWidth > 1000 ? "haut " : "bas ") + (r.framesPerSecond || 0))));
     /* la Thor filme mais plus rien ne s'affiche : reconnecter, au plus toutes les 15 s */
-    stuck = shownNow === shownBefore && (s.rates.capture_top || s.rates.capture_bottom || 0) > 3 ? stuck + 1 : 0;
+    if (shownNow !== shownBefore && shownBefore > 0) healed = 0;
+    stuck = shownNow === shownBefore && (!shownNow || (s.rates.capture_top || 0) + (s.rates.capture_bottom || 0) > 3) ? stuck + 1 : 0;
     shownBefore = shownNow;
-    if (stuck >= 2 && peer === pc && Date.now() - healedAt > 15000) {
-      stuck = 0; healedAt = Date.now(); toast("Image arrêtée : reconnexion"); return connect().catch(fail);
+    if (stuck >= 2 && peer === pc && Date.now() - healedAt > 12000) {
+      stuck = 0; healedAt = Date.now(); toast("Image arrêtée : je la relance");
+      if (healed++ % 2 === 0) send({t: "refresh"}); else return connect(true).catch(fail);  /* d'abord la capture seule */
     }
     const list = prefix => ["top", "bottom"].filter(n => prefix + n in s.rates)
       .map(n => (n === "top" ? "haut " : "bas ") + s.rates[prefix + n]).join(", ") || "0";
@@ -588,7 +616,7 @@ function setSide(on) {
 $("view").querySelectorAll("button").forEach(b => b.onclick = () => {
   if ((playing ? gameView : view) === b.dataset.view) return;
   if (playing) gameView = b.dataset.view; else { view = b.dataset.view; memory.set("view", view); }
-  applyView(["top", "bottom"]); connect().catch(fail);
+  applyView(["top", "bottom"]); show();
 });
 $("layout").querySelectorAll("button").forEach(b => b.onclick = () => setSide(b.dataset.side === "1"));
 applyView();
@@ -634,7 +662,7 @@ $("quit").onclick = async () => {
   closeMenus(); status("IPKVM arrêté", "off");
 };
 const bye = () => pc && pc.connectionState === "connected" &&  /* pas une page remplacée par une autre */
-  fetch("/api/bye", {method: "POST", keepalive: true, headers: {"X-KVM": "1"}, body: "{}"});
+  fetch("/api/bye", {method: "POST", keepalive: true, headers: {"X-KVM": "1"}, body: JSON.stringify({page})});
 addEventListener("pagehide", bye);
 /* onglet caché depuis une minute, son coupé : la Thor arrête de filmer */
 let away = 0, paused = false;
@@ -644,9 +672,9 @@ document.addEventListener("visibilitychange", () => {
     if (!pc || !document.querySelector("audio").muted) return;
     stopRecording(); bye(); pc.close(); pc = null; paused = true; clearTimeout(retry); status("En pause");
   }, 60000);
-  else if (paused) { paused = false; connect().catch(fail); }
+  else if (paused) { paused = false; connect(true).catch(fail); }
 });
-addEventListener("pageshow", e => e.persisted && connect().catch(fail));
+addEventListener("pageshow", e => e.persisted && connect(true).catch(fail));
 addEventListener("resize", drawCursor);
 $("full").onclick = async () => {
   if (document.fullscreenElement) return document.exitFullscreen();
@@ -665,7 +693,7 @@ for (const id in GAME) {
   $(id).onchange = () => {
     saveGame(); $(id).blur();
     if (id === "gMouse") followAim();
-    if (playing && ["gHeight", "gFps", "gFast"].includes(id)) connect().catch(fail);  /* pris tout de suite */
+    if (playing && ["gHeight", "gFps", "gFast"].includes(id)) show();  /* pris tout de suite */
   };
 }
 function saveGame() {
@@ -702,7 +730,7 @@ $("launch").onclick = () => {
   if (playing) return stopGame();
   playing = true; hides = null;
   showPlaying(); setSound(true);
-  connect().catch(fail);  /* sans attendre le plein écran : le navigateur peut le refuser */
+  show();  /* sans attendre le plein écran : le navigateur peut le refuser */
   if ($("gFull").checked && !document.fullscreenElement) $("full").onclick().catch(() => {});
   followAim();
 };
@@ -711,7 +739,7 @@ function stopGame() {
   playing = grabbed = false; releaseAll(); showPlaying();
   if (document.pointerLockElement) document.exitPointerLock();
   if (document.fullscreenElement && $("gFull").checked) document.exitFullscreen().catch(() => {});
-  connect().catch(fail);
+  show();
 }
 document.addEventListener("fullscreenchange", drawCursor);
 
@@ -721,7 +749,8 @@ setInterval(async () => {
   if (!playing || !pc || pc.connectionState !== "connected") { before = null; rateNow = 0; bestTrip = Infinity; return; }
   const peer = pc, trip = await ping();
   let v = null;
-  (await peer.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video") v = r; });
+  const seen = $(gameView === "bottom" ? "bottom" : "top").srcObject, id = seen && seen.getVideoTracks()[0].id;
+  (await peer.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video" && r.trackIdentifier === id) v = r; });
   if (!v || peer !== pc) return;
   const now = {at: performance.now(), bytes: v.bytesReceived, got: v.packetsReceived, lost: v.packetsLost, frames: v.framesDecoded,
                wait: v.jitterBufferDelay, out: v.jitterBufferEmittedCount, work: v.totalDecodeTime};

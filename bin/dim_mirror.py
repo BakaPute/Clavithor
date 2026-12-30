@@ -28,9 +28,9 @@ import time
 from typing import Callable
 
 from debug_codes import DebugCode
+from device import TOP_BACKLIGHT
 from top_follower import TopFollower
 
-TOP_BACKLIGHT = "/sys/class/backlight/ae96000.dsi.0"
 # A fall of the top backlight only counts as Steam's idle dim after this long without input (a slider drag has input).
 INPUT_QUIET_S = 5.0
 

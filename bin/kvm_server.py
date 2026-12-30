@@ -9,9 +9,9 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
-import math
 import os
 import re
+import resource
 import secrets
 import socket
 import ssl
@@ -41,6 +41,8 @@ SILENT_OFF_S = 90             # page disparue sans prévenir : la capture s'arr�
 MAX_UPLOAD = 4 * 1024 ** 3
 MAX_JSON = 200_000
 SPEED_S = 3.0                 # durée du test de débit
+STUCK_S = 10.0                # une opération vidéo qui ne finit pas : ce programme se relance tout seul
+RESTART = 75                  # le code de sortie que kvm_control comprend comme « relance-moi »
 
 
 class Auth:
@@ -169,12 +171,11 @@ def free_path(folder: str, name: str) -> str:
     return path
 
 
-def only(found: dict, view: str) -> dict:
-    """Ne capturer que l'écran regardé. L'image unique de KDE se découpe à partir de celle du haut : on garde tout."""
-    other = {"top": "bottom", "bottom": "top"}.get(view)
-    if other and "workspace" not in found and view in found:
-        return {k: v for k, v in found.items() if k != other}
-    return found
+class Taken(Exception):
+    """Une autre page est déjà connectée : celle-ci ne doit pas lui reprendre la main sans qu'on le demande."""
+
+
+VIEWS = ("top", "bottom", "both")
 
 
 class State:
@@ -193,9 +194,16 @@ class State:
         self.heard = time.monotonic()  # dernier signe de la page
         self.quit = threading.Event()
         self.asked_to_quit = False
+        self.page = ""  # la page connectée : une seule à la fois
+        self.busy_since: float | None = None
+        self._cursor_lock, self._waker = threading.Lock(), None
+        self._shown, self._told_still = 0, False
         self._last_line = ""
 
     def emit(self) -> None:
+        address = lan_address()  # le Wi-Fi a pu arriver ou changer depuis le démarrage
+        if address != "127.0.0.1":
+            self.url = f"https://{address}:{PORT}"
         line = json.dumps({"url": self.url, "code": self.auth.code, "error": self.error,
                            "connected": bool(self.session and self.session.connected)})
         if line != self._last_line:
@@ -209,56 +217,122 @@ class State:
         return self.input
 
     def cursor_hidden(self) -> bool | None:
-        if self.cursor is None:
-            self.cursor = kvm_gamescope.CursorWatch()
-        return self.cursor.hidden()
+        with self._cursor_lock:  # deux sessions peuvent se croiser un instant
+            if self.cursor is None:
+                self.cursor = kvm_gamescope.CursorWatch()
+            return self.cursor.hidden()
 
-    def wake_screen(self) -> None:
-        for _ in range(12):
-            time.sleep(0.25)
-            if self.input:
-                self.input.nudge()
+    def wake(self, name: str) -> None:
+        """L'écran est immobile et gamescope n'a donc rien à envoyer : lui faire redessiner la même image."""
+        if name == "bottom" and not self.portal:
+            return kvm_input.redraw_bottom()
+        if self.input:
+            self.input.nudge()
+        if not self.portal:
+            with self._cursor_lock:
+                self._waker = self._waker or kvm_gamescope.Waker()
+                self._waker.poke()
+
+    def show(self, session, view: str, game: dict | None, fast: bool) -> None:
+        """Change d'écran ou de mode, sans couper. Le dernier choix l'emporte."""
+        self._shown += 1
+        turn = self._shown
+        if self.portal:
+            game = None
+        if game:
+            game = kvm_media.fit_game(game, session.codec)
+        if turn != self._shown or session.closed:
+            return
+        session.show(view if view in VIEWS else "both", game, fast)
+        boost.tell(bool(game))
+        session.tell({"t": "shown", "view": session.view, "game": session.game})
 
     def open_session(self, codec: str, view: str = "both", game: dict | None = None,
-                     fast: bool = True) -> tuple[str, list]:
+                     fast: bool = True, page: str = "", asked: bool = True) -> tuple[str, list]:
         with self.lock:
-            if self.session:
-                self.session.close(wait=True)
-            inp = self.input_ready()
-            if self.portal:
-                game = None  # le mode jeu lit directement gamescope, absent du bureau
-            found = only(kvm_media.sources(self.portal), "top" if game and view != "both" else view)
-            if game:
-                game = kvm_media.fit_game(game, codec)
-            self.heard = time.monotonic()
-            if not self.portal and not inp.warp:
-                try:
-                    inp.warp = kvm_gamescope.Warp()
-                    try:
-                        inp.finger = inp.finger or finger.Finger()
-                        inp.finger_wanted = kvm_gamescope.SurfaceSize().steam_focused
-                    except OSError:
-                        pass  # sans lui, la souris reste une souris
-                except (OSError, RuntimeError, AttributeError) as err:
-                    print(json.dumps({"progress": f"Pointeur direct indisponible : {err}"}), file=sys.stderr, flush=True)
-
-            def message(text: str) -> None:
-                try:
-                    if len(text) < 2000:
-                        inp.handle(json.loads(text))
-                except (ValueError, KeyError, TypeError, OSError):
-                    pass
-
-            self.session = kvm_media.Session(found, codec, message, inp.release_all, game,
-                                             self.cursor_hidden if game else None, fast)
-            boost.tell(bool(game))
+            self.busy_since = time.monotonic()
             try:
-                return self.session.offer(inp.nudge), self.session.tracks
-            except Exception:
-                self.session.close(wait=True)
-                if self.portal:
-                    self.portal.session = None  # le partage a pu être arrêté côté KDE : redemander
-                raise
+                return self._open(codec, view if view in VIEWS else "both", game, fast, page, asked)
+            finally:
+                self.busy_since = None
+
+    def _open(self, codec: str, view: str, game: dict | None, fast: bool, page: str, asked: bool) -> tuple[str, list]:
+        if self.session and self.session.connected and page != self.page:
+            if not asked:
+                raise Taken("OmniThor est ouvert dans une autre fenêtre")
+            self.session.tell({"t": "taken"})  # l'autre page s'arrête, au lieu de se reconnecter à son tour
+            time.sleep(0.1)
+        self.page = page
+        if self.session and not self.session.close(wait=True):
+            self.restart("la capture précédente ne s'arrête pas")
+        inp = self.input_ready()
+        if self.portal:
+            game = None  # le mode jeu lit directement gamescope, absent du bureau
+        locate = lambda: kvm_media.sources(self.portal)  # noqa: E731
+        found = locate()
+        if game:
+            game = kvm_media.fit_game(game, codec)
+        self.heard = time.monotonic()
+        if not self.portal and not inp.warp:
+            try:
+                inp.warp = kvm_gamescope.Warp()
+                try:
+                    inp.finger = inp.finger or finger.Finger()
+                    inp.finger_wanted = kvm_gamescope.SurfaceSize().steam_focused
+                except OSError:
+                    pass  # sans lui, la souris reste une souris
+            except (OSError, RuntimeError, AttributeError) as err:
+                print(json.dumps({"progress": f"Pointeur direct indisponible : {err}"}), file=sys.stderr, flush=True)
+
+        def message(text: str) -> None:
+            try:
+                if len(text) < 2000:
+                    asked = json.loads(text)
+                    if asked.get("t") == "show":  # vérifier un réglage de l'encodeur peut prendre du temps
+                        threading.Thread(target=self.show, daemon=True, args=(
+                            session, str(asked.get("view")), kvm_media.clean_game(asked.get("game")),
+                            asked.get("fast") is not False)).start()
+                    else:
+                        inp.handle(asked)
+            except (ValueError, KeyError, TypeError, OSError):
+                pass
+
+        session = self.session = kvm_media.Session(
+            found, codec, message, inp.release_all, view, game, None if self.portal else self.cursor_hidden, fast,
+            self.wake, None if self.portal else locate)
+        boost.tell(bool(game))
+        try:
+            return session.offer(), session.tracks
+        except Exception:
+            self.session.close(wait=True)
+            if self.portal:
+                self.portal.session = None  # le partage a pu être arrêté côté KDE : redemander
+            raise
+
+    def restart(self, reason: str) -> None:
+        """Repartir de zéro : le code et la connexion de la page sont gardés, elle se reconnecte toute seule."""
+        print(json.dumps({"progress": "Redémarrage du contrôle à distance…", "reason": reason}), flush=True)
+        os._exit(RESTART)
+
+    def watch_video(self) -> None:
+        """Chaque seconde : une vidéo bloquée ne doit jamais demander de redémarrer la console."""
+        now, session = time.monotonic(), self.session
+        if self.busy_since and now - self.busy_since > 2 * STUCK_S:
+            self.restart("connexion bloquée")
+        if session and session.stuck_for > STUCK_S:
+            self.restart("capture bloquée")
+        problem = session.problem() if session and not session.closed else ""
+        still = bool(session and session.connected and session.still)
+        if still and not self._told_still:
+            session.tell({"t": "still"})
+        self._told_still = still
+        if not problem:
+            return
+        if os.environ.get("OMNITHOR_KVM_RESTARTS", "0") == "0":
+            self.restart(problem)
+        if self.error != problem:  # déjà relancé une fois : le dire, la souris et le clavier marchent encore
+            self.error = problem
+            session.tell({"t": "trouble", "text": problem})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -332,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/stats":
             session, inp = self.state.session, self.state.input
             self.reply(200, {"rates": session.rates() if session else {}, "sound": session.sound.describe() if session else {},
-                             "delay": session.delay_ms() if session else None,
+                             "delay": session.delay_ms() if session else None, "live": bool(session and not session.closed),
                              "pointer": inp.warp.describe() if inp and hasattr(inp.warp, "describe") else ""})
         elif url.path == "/api/speed":
             self.send_speed()
@@ -393,14 +467,18 @@ class Handler(BaseHTTPRequestHandler):
             data = self.body()
             if url.path == "/api/offer":
                 codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
-                sdp, tracks = self.state.open_session(codec, str(data.get("view", "both")), kvm_media.clean_game(data.get("game")),
-                                                      data.get("fast") is not False)
+                try:
+                    sdp, tracks = self.state.open_session(
+                        codec, str(data.get("view", "both")), kvm_media.clean_game(data.get("game")),
+                        data.get("fast") is not False, str(data.get("page", ""))[:40], data.get("auto") is not True)
+                except Taken as err:
+                    return self.reply(409, {"error": str(err)})
                 self.state.error = ""
                 self.reply(200, {"sdp": sdp, "tracks": tracks, "desktop": kvm_input.desktop_mode(),
                                  "direct": bool(self.state.portal or self.state.input.warp), "finger": bool(getattr(self.state.input, "finger", None)),
                                  "best": self.state.codec, "game": self.state.session.game})
             elif url.path == "/api/bye":  # page fermée
-                if self.state.session:
+                if self.state.session and data.get("page", self.state.page) == self.state.page:
                     self.state.session.close()
                 self.reply(200, {"ok": True})
             elif url.path == "/api/quit":
@@ -409,7 +487,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.state.quit.set()
             elif url.path == "/api/answer" and self.state.session:
                 self.state.session.answer(str(data.get("sdp", "")))
-                threading.Thread(target=self.state.wake_screen, daemon=True).start()
                 self.reply(200, {"ok": True})
             elif url.path == "/api/text":
                 text = str(data.get("text", ""))[:100_000]
@@ -475,7 +552,16 @@ def page_language() -> str:
     return i18n.choose(chosen, i18n.system_language())
 
 
+def more_files() -> None:
+    """La limite habituelle (1024) est vite atteinte par une connexion vidéo et ses mémoires partagées."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    wanted = 65536 if hard == resource.RLIM_INFINITY else min(65536, hard)
+    if soft != resource.RLIM_INFINITY and soft < wanted:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+
+
 def main() -> None:
+    more_files()
     keyboard_layout.current = keyboard_layout.system_layout()  # pour taper le texte envoyé par le navigateur
     try:
         tell = lambda m: print(json.dumps({"progress": m}), flush=True)  # noqa: E731
@@ -499,6 +585,7 @@ def main() -> None:
     boost.tell(False)
     while not stop.wait(1.0):
         state.emit()
+        state.watch_video()
         if state.session and not state.session.closed and time.monotonic() - state.heard > SILENT_OFF_S:
             state.session.close()
         if state.session and state.session.closed and state.session.game:

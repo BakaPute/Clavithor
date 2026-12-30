@@ -216,6 +216,14 @@ class Input:
         return missed
 
 
+def redraw_bottom() -> None:
+    """Demande au clavier de redessiner l'écran du bas."""
+    try:
+        ipc_util.request(SOCKET_PATH, {"action": "redraw"}, timeout=1.0)
+    except (OSError, ValueError):
+        pass
+
+
 def desktop_mode() -> bool:
     return os.environ.get("RATATOSKR_DESKTOP") == "1"
 
