@@ -748,9 +748,10 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def cleanup(self) -> None:
         self.receiver.stop()
         self._pads_release()
-        for live in self._tile_mirrors.values():
-            live.stop()
-        self.mirror.stop()
+        with self._captures:
+            for live in self._tile_mirrors.values():
+                live.stop()
+            self.mirror.stop()
         self.dash.set_active(False)
         self.game.stop()
         if self.finger_drag:

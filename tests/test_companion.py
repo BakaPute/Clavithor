@@ -1,6 +1,7 @@
 """Mini-carte, touches perso, réglages par jeu et historique."""
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -91,3 +92,75 @@ def test_history_adds_up(tmp_path):
     assert history.length(5400) == "1 h 30" and history.length(90) == "1 min"
     Path(path).write_text('[{"x": 1}, 3, {"appid": "1", "seconds": "a", "ended": 1}]')
     assert history.load(path) == [] and history.by_game([]) == {}
+
+
+def test_two_threads_never_start_the_same_capture_twice(tmp_path, monkeypatch):
+    """The forgotten program would keep gamescope's buffers forever: no more picture for anyone."""
+    script = tmp_path / "fake.py"
+    script.write_text("import sys\nsys.stdin.read()\n")
+    started, real = [], mirror.subprocess.Popen
+
+    def slow(*args, **more):
+        time.sleep(0.2)
+        started.append(real(*args, **more))
+        return started[-1]
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(mirror.subprocess, "Popen", slow)
+    seen = mirror.Mirror(command=[sys.executable, str(script)])
+    threads = [threading.Thread(target=seen.want, args=([0, 0, 1, 1], (16, 8))) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    seen.stop()
+    try:
+        assert len(started) == 1
+    finally:
+        for proc in started:
+            proc.kill()
+
+
+def test_a_capture_that_is_no_longer_followed_is_stopped(tmp_path, monkeypatch):
+    script = tmp_path / "fake.py"
+    script.write_text("import json, sys, threading, time\n"
+                      "threading.Thread(target=lambda: [(print(json.dumps({'tick': True}), flush=True), time.sleep(0.05)) for _ in range(400)],"
+                      " daemon=True).start()\nsys.stdin.read()\n")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    seen = mirror.Mirror(command=[sys.executable, str(script)])
+    seen.want([0, 0, 1, 1], (16, 8))
+    first, seen.proc = seen.proc, None
+    try:
+        first.wait(timeout=3)
+    finally:
+        first.kill()
+
+
+def test_the_tiles_can_be_watched_from_two_threads(tmp_path, monkeypatch):
+    import modern_app
+    app = modern_app.make(tmp_path)
+    del app._watch_tiles
+
+    class Slow:
+        def __init__(self, *_):
+            pass
+
+        def want(self, *_):
+            time.sleep(0.02)
+    monkeypatch.setattr(modern_app.ui.page_pads.mirror, "Mirror", Slow)
+    for x in (0, 4, 8):
+        modern_app.tile(app, kind="map", x=x, own=True, box=[0, 0, 1, 1])
+    app._watch_tiles()
+    assert len(app._tile_mirrors) == 3
+    app.mode, errors = "dash", []
+
+    def watch():
+        try:
+            app._watch_tiles()
+        except KeyError as err:
+            errors.append(err)
+    threads = [threading.Thread(target=watch) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors and not app._tile_mirrors

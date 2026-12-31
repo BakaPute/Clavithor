@@ -193,6 +193,10 @@ class PadsPage:
 
     def _watch_tiles(self) -> None:
         """Une capture par case « Carte », seulement quand la page est à l'écran."""
+        with self._captures:
+            self._start_tiles()
+
+    def _start_tiles(self) -> None:
         shown = {}
         if self._pads_on() and not self._sheet and not self.desktop:
             maps = [t for t in self._layout()["tiles"] if t["kind"] == "map"][:pads.MAX_MAPS]

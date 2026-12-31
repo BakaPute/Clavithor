@@ -1,6 +1,7 @@
 """Accès → Carte : un morceau de l'écran du haut recopié en bas. Partie de l'écran du bas (voir ui.ModernApp)."""
 from __future__ import annotations
 
+import threading
 import json
 import math
 import os
@@ -24,6 +25,7 @@ class MapPage:
             pass
         mirror.Mirror.log = staticmethod(lambda text: self.logger.log(core.DebugCode.DISPLAY_OK, text))
         self.mirror = mirror.Mirror(lambda: U.GLib.idle_add(self._map_redraw))
+        self._captures = threading.RLock()  # l'affichage et le toucher démarrent et arrêtent les captures
         self._map_pick: zonepick.ZonePicker | None = None  # la zone en cours de choix
         self._map_full = False
 
@@ -39,13 +41,14 @@ class MapPage:
 
     def _watch_map(self) -> None:
         """La capture ne tourne que lorsque la page est à l'écran."""
-        pick, zone = self._map_pick, self._map_zone()
-        if self._map_on() and pick:
-            self.mirror.want(pick.view, pick.size)
-        elif self._map_on() and zone:
-            self.mirror.want(zone["box"], mirror.fit(zone["box"], *self._map_area()[2:]))
-        elif not self._pads_borrow():  # la page Touches s'en sert pour choisir une zone
-            self.mirror.want(None)
+        with self._captures:
+            pick, zone = self._map_pick, self._map_zone()
+            if self._map_on() and pick:
+                self.mirror.want(pick.view, pick.size)
+            elif self._map_on() and zone:
+                self.mirror.want(zone["box"], mirror.fit(zone["box"], *self._map_area()[2:]))
+            elif not self._pads_borrow():  # la page Touches s'en sert pour choisir une zone
+                self.mirror.want(None)
 
     def _map_awake(self) -> bool:
         """Pendant une partie, la carte reste allumée tant que des images arrivent."""

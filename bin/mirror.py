@@ -273,12 +273,16 @@ class Mirror:
         self.wanted: tuple | None = None
         self.proc: subprocess.Popen | None = None
         self.message, self.frame_at, self._retry_at, self.heard_at = "", 0.0, 0.0, 0.0
+        self._lock = threading.RLock()  # demandée par le fil de l'affichage et par celui du toucher
         self._surfaces: list = []
         self._slot = -1
         self.box: list[float] | None = None  # la zone que montre la dernière image
 
     def want(self, box, size: tuple[int, int] | None = None) -> None:
-        wanted = None if box is None else (tuple(clean_box(box)), tuple(size))
+        with self._lock:
+            self._want(None if box is None else (tuple(clean_box(box)), tuple(size)))
+
+    def _want(self, wanted: tuple | None) -> None:
         if wanted and self.wanted and self.proc and wanted[1] == self.wanted[1] and wanted != self.wanted:
             try:  # même taille : la capture en cours change de zone sans s'arrêter
                 self.proc.stdin.write(json.dumps(wanted[0]) + "\n")
@@ -341,13 +345,20 @@ class Mirror:
             else:
                 self.message = str(said.get("error") or said.get("progress") or "")[:160]
             self.on_frame()
+        if proc is not self.proc:  # plus personne ne la suit : elle doit rendre gamescope
+            self._close(proc)
+            self._end(proc)
+            return
         proc.wait()
-        if proc is self.proc:  # arrêtée toute seule : un nouvel essai un peu plus tard
-            self.proc, self._retry_at = None, time.monotonic() + 3
-            self.on_frame()
+        with self._lock:
+            if proc is not self.proc:
+                return
+            self.proc, self._retry_at = None, time.monotonic() + 3  # arrêtée toute seule : un nouvel essai un peu plus tard
+        self.on_frame()
 
     def picture(self):
-        surface = self._surfaces[self._slot] if self._slot >= 0 and self._surfaces else None
+        with self._lock:
+            surface = self._surfaces[self._slot] if self._slot >= 0 and self._surfaces else None
         if surface:
             surface.mark_dirty()
         return surface
@@ -357,16 +368,21 @@ class Mirror:
         return time.monotonic() - self.frame_at < SILENT_S
 
     def stop(self) -> None:
-        proc, self.proc, self.wanted, self._slot = self.proc, None, None, -1
-        if proc:
+        with self._lock:
+            proc, self.proc, self.wanted, self._slot = self.proc, None, None, -1
+            if proc:
+                self._close(proc)
+                threading.Thread(target=self._end, args=(proc,), daemon=True).start()
+            self._surfaces = []
             try:
-                proc.stdin.close()
+                os.unlink(self.path)
             except OSError:
                 pass
-            threading.Thread(target=self._end, args=(proc,), daemon=True).start()
-        self._surfaces = []
+
+    @staticmethod
+    def _close(proc) -> None:
         try:
-            os.unlink(self.path)
+            proc.stdin.close()
         except OSError:
             pass
 
