@@ -83,3 +83,19 @@ def test_the_sharing_page_never_reads_the_disk_while_drawing(tmp_path, monkeypat
     app._page_share()
     assert [p[0] for p in app._parcels()] == ["settings", "text", str(shots / "bon.jpg"), "/x/a.zip"]
     assert seen and not any(seen)
+
+
+def test_a_lost_touch_screen_is_looked_for_again(tmp_path, monkeypatch):
+    """On the desktop nothing restarts the bottom screen: leaving would lose it until the next session."""
+    app, quits, timers = modern_app.make(tmp_path), [], []
+    monkeypatch.setattr(core.Gtk, "main_quit", lambda: quits.append(True))
+    monkeypatch.setattr(core.GLib, "timeout_add_seconds", lambda s, action: timers.append(action))
+    app.exit_code, app.desktop = 0, True
+    app.touch_fd = os.open("/dev/null", os.O_RDONLY)
+    dropped = []
+    app._drop_touches = lambda: dropped.append(True)
+    app._device_lost()
+    assert not quits and app.exit_code == 0 and app.touch_fd == -1 and dropped and timers == [app._retry_touch_reader]
+    app.desktop = False                                                        # en mode jeu, le système relance tout
+    app._device_lost()
+    assert quits and app.exit_code == 1

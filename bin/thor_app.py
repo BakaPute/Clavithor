@@ -798,6 +798,12 @@ class ThorApp:
         return True
 
     def _device_lost(self) -> bool:
+        if self.desktop:  # no service restarts us there: let go of everything and look for the touchscreen again
+            with self.input_lock:
+                self._drop_touches()
+            self._release_touch_device()
+            GLib.timeout_add_seconds(1, self._retry_touch_reader)
+            return False
         self.exit_code = 1
         Gtk.main_quit()
         return False
