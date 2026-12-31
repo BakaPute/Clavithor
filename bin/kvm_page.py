@@ -564,10 +564,14 @@ addEventListener("wheel", e => {
 
 /* Écran du bas : un clic est un toucher */
 const bottom = $("bottom");
-let touching = false;
-bottom.addEventListener("pointerdown", e => { e.preventDefault(); document.activeElement.blur(); touching = true; bottom.setPointerCapture(e.pointerId); send({t: "touch", p: "down", ...inside(bottom, e)}); });
-bottom.addEventListener("pointermove", e => touching && send({t: "touch", p: "move", ...inside(bottom, e)}));
-for (const type of ["pointerup", "pointercancel"]) bottom.addEventListener(type, e => { if (touching) { touching = false; send({t: "touch", p: "up", ...inside(bottom, e)}); } });
+let touching = null;  /* le pointeur qui touche : un seul doigt à la fois */
+bottom.addEventListener("pointerdown", e => {
+  e.preventDefault(); document.activeElement.blur();
+  if (touching !== null) return;
+  touching = e.pointerId; bottom.setPointerCapture(e.pointerId); send({t: "touch", p: "down", ...inside(bottom, e)});
+});
+bottom.addEventListener("pointermove", e => touching === e.pointerId && send({t: "touch", p: "move", ...inside(bottom, e)}));
+for (const type of ["pointerup", "pointercancel"]) bottom.addEventListener(type, e => { if (touching === e.pointerId) { touching = null; send({t: "touch", p: "up", ...inside(bottom, e)}); } });
 
 /* Boutons */
 let lastSound = {}, soundWarned = false;

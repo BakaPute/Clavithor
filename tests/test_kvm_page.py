@@ -60,3 +60,10 @@ def test_a_mac_never_tells_the_end_of_a_key_pressed_with_command(platform, keys)
     said = run("""fire(win, "keydown", {code: "MetaLeft", key: "Meta"}); fire(win, "keydown", {code: "KeyC", key: "c"});
       fire(win, "keyup", {code: "MetaLeft", key: "Meta"});""", platform)
     assert [(m["c"], m["d"]) for m in said] == keys
+
+
+def test_only_one_pointer_touches_the_bottom_screen():
+    said = run("""const b = $("bottom").on;
+      fire(b, "pointerdown", {pointerId: 1}); fire(b, "pointerdown", {pointerId: 2, clientX: 10}); fire(b, "pointermove", {pointerId: 2, clientX: 20});
+      fire(b, "pointerup", {pointerId: 2}); fire(b, "pointermove", {pointerId: 1, clientX: 60}); fire(b, "pointerup", {pointerId: 1, clientX: 60});""")
+    assert [(m["p"], m["x"]) for m in said if m["t"] == "touch"] == [("down", 0.5), ("move", 0.6), ("up", 0.6)]
