@@ -397,6 +397,34 @@ def test_the_controller_is_looked_for_again_when_its_number_changed(tmp_path, mo
         assert pad.find() and pad.path.endswith("event7")
 
 
+def test_a_value_the_real_stick_slips_in_is_corrected(tmp_path, monkeypatch):
+    """Between the press and the lock, the driver may still report the real stick: the game would keep that value."""
+    _pad_kernel(monkeypatch)
+    wrote, unread, slips = [], [], [3]
+
+    def write(_fd, data):
+        events = [e[2:] for e in gamepad.EVENT.iter_unpack(data) if e[2]]
+        wrote.extend(events)
+        unread.extend(events)
+        if slips:
+            unread.append((3, 0, slips.pop()))
+        return len(data)
+
+    def read(_fd, _size):
+        if not unread:
+            raise BlockingIOError
+        data = b"".join(gamepad.EVENT.pack(0, 0, *e) for e in unread)
+        unread.clear()
+        return data
+    monkeypatch.setattr(gamepad.os, "write", write)
+    monkeypatch.setattr(gamepad.os, "read", read)
+    (tmp_path / "event4").touch()
+    pad = gamepad.RealPad(lambda: (str(tmp_path / "event4"), "x"))
+    pad.send("Gamepad:Axis:LeftStick", [-1, 0])
+    assert [e for e in wrote if e[1] == 0] == [(3, 0, -1408), (3, 0, -1408)]
+    pad.send("Gamepad:Axis:LeftStick", [0, 0])
+
+
 def test_the_real_buttons_become_the_actions_of_a_macro():
     say = gamepad.Translator({0: (-1408, 1400), 1: (-1408, 1408), 3: (-1408, 1408), 4: (-1408, 1408), 2: (0, 1552), 5: (0, 1552)})
     assert say(1, 0x130, 1) == [("g:South", True)] and say(1, 0x130, 1) == [] and say(1, 0x130, 2) == [] and say(1, 0x130, 0) == [("g:South", False)]

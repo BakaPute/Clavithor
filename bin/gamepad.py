@@ -131,7 +131,7 @@ class RealPad:
                 self.error = f"manette introuvable parmi : {seen_devices()}"
                 return False
             try:
-                self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+                self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
                 for code in (c for codes in AXES.values() for c in codes):
                     value, low, high, fuzz, flat, res = struct.unpack("6i", fcntl.ioctl(self.fd, 0x80184540 + code, bytes(24)))  # EVIOCGABS
                     broken = fuzz >= high - low   # laissé par un arrêt brutal de ce programme
@@ -148,6 +148,16 @@ class RealPad:
         """on : le noyau garde cette valeur, quoi que dise le vrai stick."""
         low, high, fuzz, flat, res = self.range[code]
         fcntl.ioctl(self.fd, 0x401845C0 + code, struct.pack("6i", value, low, high, 8 * (high - low) if on else fuzz, flat, res))  # EVIOCSABS
+
+    def _heard(self) -> dict[int, int]:
+        """La dernière valeur de chaque axe reçue par ceux qui lisent la manette, depuis le dernier appel."""
+        last: dict[int, int] = {}
+        try:
+            while data := os.read(self.fd, EVENT.size * 256):
+                last.update((code, value) for *_, kind, code, value in EVENT.iter_unpack(data) if kind == EV_ABS)
+        except BlockingIOError:
+            pass
+        return last
 
     def _lost(self, err) -> None:
         self.error = str(err)
@@ -167,11 +177,22 @@ class RealPad:
                 for code, value in axes:
                     if code in self.held:
                         self._ignore(code, self.held_value.get(code, 0), False)
-                os.write(self.fd, b"".join(EVENT.pack(0, 0, *e) for e in events) + EVENT.pack(0, 0, EV_SYN, 0, 0))
-                for code, value in axes:
-                    if code in self.held:
+                held = {code: value for code, value in axes if code in self.held}
+                if held:
+                    self._heard()  # vider ce qui attendait
+                for _ in range(5):
+                    os.write(self.fd, b"".join(EVENT.pack(0, 0, *e) for e in events) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+                    for code, value in held.items():
                         self._ignore(code, value, True)
                         self.held_value[code] = value
+                    # le vrai stick a pu parler entre l'appui et le verrou : le jeu en resterait là, on recommence
+                    said = self._heard() if held else {}
+                    slipped = {code: said[code] for code, value in held.items() if said.get(code, value) != value}
+                    if not slipped:
+                        break
+                    for code, value in slipped.items():
+                        self._ignore(code, value, False)
+                    events = [(EV_ABS, code, held[code]) for code in slipped]
                 self.error = ""
                 return True
             except OSError as err:
