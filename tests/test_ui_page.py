@@ -41,3 +41,15 @@ def test_sliding_a_light_does_not_write_the_file_at_every_move(tmp_path, monkeyp
     app._set_light("brightness", 77)
     app._save_lights_now()                                                     # l'écran du bas s'arrête
     assert ui.rgb.clean(wrote[-1]) == app.lights
+
+
+def test_a_damaged_settings_file_never_stops_the_screen_from_starting(tmp_path):
+    usual = {"accent": "Cyan", "blank_s": 30, "alerts": True, "chips": ["a"]}
+    path = tmp_path / "ui.json"
+    path.write_text(json.dumps({"accent": ["x"], "blank_s": "30", "alerts": False, "chips": None, "autre": 1}))
+    assert ui.read_prefs(str(path), usual) == {"accent": "Cyan", "blank_s": 30, "alerts": False, "chips": ["a"]}
+    path.write_text(json.dumps({"blank_s": True, "accent": "Vert"}))
+    assert ui.read_prefs(str(path), usual) == {**usual, "accent": "Vert"}
+    path.write_text("[1]")
+    assert ui.read_prefs(str(path), usual) == usual
+    assert ui.read_prefs(str(tmp_path / "absent"), usual) == usual

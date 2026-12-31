@@ -117,6 +117,12 @@ MENU_SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), 
 RGB_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "rgb.json")
 
 
+def read_prefs(path: str, usual: dict) -> dict:
+    """Les choix enregistrés. Une valeur d'un autre genre que celle d'origine (fichier abîmé) est ignorée."""
+    saved = i18n.preferences(path)
+    return {key: saved[key] if type(saved.get(key)) is type(value) else value for key, value in usual.items()}
+
+
 def apply_theme(theme: str, corners: str) -> None:
     global CARD, CARD_HI, FIELD, LINE, PAD, OUTLINE, ROUND
     CARD, CARD_HI, FIELD, LINE, PAD = THEMES.get(theme, THEMES["Noir"])
@@ -410,11 +416,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._confirm: tuple[str, float] = ("", 0.0)
         self._pressed: dict[int, str] = {}
         self._sliding: dict[int, Widget] = {}
-        try:
-            with open(PREFS_PATH, encoding="utf-8") as f:
-                self.prefs.update({k: v for k, v in json.load(f).items() if k in self.prefs})
-        except (OSError, ValueError, AttributeError):
-            pass
+        self.prefs = read_prefs(PREFS_PATH, self.prefs)
         self._apply_language()
         apply_theme(self.prefs["theme"], self.prefs["corners"])
         self._scroll, self._content_h = 0.0, 0.0  # page Réglages
