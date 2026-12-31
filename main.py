@@ -462,6 +462,7 @@ class Plugin:
     async def _unload(self) -> None:
         if self._service:
             self._service.terminate()
+            self._service = None
         if self._menus:
             self._menus.close()
             self._menus = None
@@ -487,6 +488,12 @@ class Plugin:
         while missing < 3:  # une mise à jour ne laisse le dossier absent qu'un instant
             await asyncio.sleep(pause)
             missing = 0 if (PLUGIN_DIR / "plugin.json").exists() else missing + 1
+            if not missing and self._service and self._service.poll() is not None:
+                self.logger.log(DebugCode.ERR_SERVICE_START, f"root service ended ({self._service.poll()}), started again")
+                try:
+                    self._service = _start_root_service()
+                except OSError as err:
+                    self.logger.log(DebugCode.ERR_SERVICE_START, f"root service: {err}")
         await self._uninstall()
         await self._unload()
 

@@ -194,3 +194,29 @@ def test_the_administrator_part_leaves_when_decky_died_during_its_start(tmp_path
         assert len(turns) < 3, "still running without Decky"
     monkeypatch.setattr(root_service.time, "sleep", sleep)
     root_service.main(str(tmp_path), str(tmp_path))
+
+
+def test_the_administrator_part_is_started_again_when_it_dies(tmp_path, module, monkeypatch):
+    import asyncio
+    (module.PLUGIN_DIR / "plugin.json").write_text("{}")
+
+    class Dead:
+        def poll(self): return 1
+        def terminate(self): pass
+
+    class Alive(Dead):
+        def poll(self): return None
+    started = []
+    monkeypatch.setattr(module, "_start_root_service", lambda: started.append(1) or Alive())
+    one = module.Plugin()
+    one._service = Dead()
+
+    async def scenario():
+        watch = asyncio.create_task(one._watch_removal(0.01))
+        await asyncio.sleep(0.2)
+        assert started == [1]                                                  # une fois, puis il vit
+        await one._unload()
+        await asyncio.sleep(0.1)
+        assert started == [1] and one._service is None                         # arrêté exprès : on ne le relance pas
+        watch.cancel()
+    asyncio.run(scenario())
