@@ -3,6 +3,17 @@
 Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
 
 ## Unreleased
+Reliability only: nothing looks or behaves differently on purpose. Each fix has a test that failed before it. Checked on a computer; not yet on a Thor.
+- **Fixed, captures:** a tile could be started twice, and the forgotten program kept filming without being seen, which could leave every tile without a picture. Remote control no longer leaves before its capture has stopped, tiles no longer stay frozen after remote control went back to the top screen, a slow first download of the video part is not killed any more, and the bottom screen is not filmed while the top one restarts.
+- **Fixed, touch and buttons:** mouse buttons, keys, modifiers, locked tiles, macros and the virtual finger could stay held: after a second finger, a touch overflow, a game closing, the bottom screen turning off, or a page being left.
+- **Fixed, controller:** a held stick sometimes slipped back to the real one's position, macro recording stayed deaf after the screen was off or after sleep, and it could take the controller in the middle of a press.
+- **Fixed, remote control:** keys stayed down for half a minute when the network was cut, or after a text field opened; the second mouse button was ignored or stuck; clicks sent to the bottom screen could be lost; a long text was cut without a word; an upload refused by the console did not say why; the server restarted while the desktop was still asking for permission, and stopped the video when its keyboard failed.
+- **Fixed, saves and settings:** a full disk or a damaged copy could mix two saves, the oldest copy was deleted when going back to it, and a save could be copied while the game was writing it. A damaged settings file is put aside (`.abime`) instead of being overwritten, restoring settings is all or nothing, and two files of the same name arriving together are both kept.
+- **Fixed, bottom screen:** it did not start with some damaged files or after a play session of zero seconds, one error stopped the clock that turns it off, and tile changes could go to another game's tiles. Sleep is no longer counted as play time.
+- **Fixed, administrator part:** an interrupted update cannot leave half a plugin any more. Armada's own fan settings survive a power cut and come back when OmniThor is removed. A charge test cut short no longer leaves the limit off. The administrator part starts again if it dies, never follows links left in the user's folders, and Decky's own libraries are never given to system tools.
+- **Fixed:** the bottom screen's lines were missing from `/tmp/omnithor-debug.log`, which the plugin creates as administrator.
+- **Changed:** `scripts/deploy.sh` installs the archive of the last commit the way the update button does, and asks for the Thor's password if needed.
+- **Added:** `scripts/test.sh` runs every test in parallel.
 
 ## 1.6.1 (2026-12-31)
 - **Fixed:** Map and Top screen tiles could stay without a picture after remote control was turned off. A remote control that froze while stopping kept the screen for itself. It now has to prove that pictures still arrive; otherwise the tiles take over after four seconds. They restart in a fresh program at each change, and also by themselves when no picture comes or their program stops answering. Each change is written to the log.
