@@ -258,3 +258,11 @@ mirror.capture(sys.argv[2], [0, 0, 1, 1], (64, 36))
     notes = [s["note"] for s in said if "note" in s]
     assert notes == ["filme l'écran du haut", "image bloquée", "filme l'écran du haut"], (notes, err[-500:])
     assert "frame" in said[-1] or "tick" in said[-1]
+
+
+def test_a_play_time_of_zero_does_not_break_the_history(tmp_path):
+    path = tmp_path / "h.json"
+    good = {"appid": "1", "seconds": 60, "ended": 5}
+    path.write_text(json.dumps([good, {"appid": "2", "seconds": 0, "ended": 5, "battery_used": 3}, {"appid": "3", "seconds": True, "ended": 5}]))
+    assert history.load(str(path)) == [good]
+    assert history.by_game([{"appid": "2", "seconds": 0, "ended": 5, "battery_used": 3}])["2"]["battery_hour"] is None

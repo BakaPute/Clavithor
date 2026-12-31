@@ -13,8 +13,8 @@ def load(path: str) -> list[dict]:
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        return [s for s in data if isinstance(s, dict) and s.get("appid") and isinstance(s.get("seconds"), int)
-                and isinstance(s.get("ended"), int)][-KEPT:]
+        return [s for s in data if isinstance(s, dict) and s.get("appid") and type(s.get("seconds")) is int and s["seconds"] > 0
+                and type(s.get("ended")) is int][-KEPT:]
     except (OSError, ValueError, TypeError):
         return []
 
@@ -48,7 +48,7 @@ def by_game(sessions: list[dict]) -> dict[str, dict]:
     found = {}
     for appid, played in sorted(grouped.items(), key=lambda g: -max(s["ended"] for s in g[1])):
         hours = sum(s["seconds"] for s in played) / 3600
-        used = [s for s in played if s.get("battery_used")]
+        used = [s for s in played if s.get("battery_used") and s["seconds"] > 0]
         fps, watts = _mean(played, "fps_avg"), _mean(played, "watts_avg")
         found[appid] = {
             "name": played[-1].get("name") or appid, "count": len(played), "seconds": round(hours * 3600),
