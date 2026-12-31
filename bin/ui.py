@@ -647,10 +647,13 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         return not (self.mode == "kvm" and self.kvm.running and not self.kvm.info.get("connected"))
 
     def _on_stats_tick(self) -> bool:
-        keep = super()._on_stats_tick()
-        self._watch_dash()
-        self.own.notice(self._now_set(), time.monotonic())
-        return keep
+        try:
+            super()._on_stats_tick()
+            self._watch_dash()
+            self.own.notice(self._now_set(), time.monotonic())
+        except Exception as err:  # une minuterie qui échoue une fois ne revient jamais : l'écran ne s'éteindrait plus
+            self.logger.log(core.DebugCode.ERR_TOUCH_READ, f"clock error: {type(err).__name__}: {err}")
+        return not self.touch_stop.is_set()
 
     def _watch_dash(self) -> None:
         """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
