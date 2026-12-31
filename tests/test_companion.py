@@ -266,3 +266,26 @@ def test_a_play_time_of_zero_does_not_break_the_history(tmp_path):
     path.write_text(json.dumps([good, {"appid": "2", "seconds": 0, "ended": 5, "battery_used": 3}, {"appid": "3", "seconds": True, "ended": 5}]))
     assert history.load(str(path)) == [good]
     assert history.by_game([{"appid": "2", "seconds": 0, "ended": 5, "battery_used": 3}])["2"]["battery_hour"] is None
+
+
+def test_deleting_a_curve_or_a_profile_follows_in_the_settings_of_each_game(tmp_path):
+    own = per_game.PerGame(str(tmp_path / "per-game.json"))
+    own.games = {"1": {"fan": 0, "custom": 2}, "2": {"fan": 1}, "3": {"fan": 2, "custom": None}, "4": {"page": "dash"}}
+    own.usual, own.active = {"fan": 2, "custom": 0}, "1"
+    own.removed("fan", 1)
+    own.removed("custom", 0)
+    assert own.games == {"1": {"fan": 0, "custom": 1}, "2": {"fan": None}, "3": {"fan": 1, "custom": None}, "4": {"page": "dash"}}
+    assert own.usual == {"fan": 1, "custom": None}
+    assert per_game.PerGame(own.path).games == own.games
+
+
+def test_the_buttons_that_delete_them_tell_the_games(tmp_path):
+    pytest.importorskip("gi")
+    import modern_app
+    app, told = modern_app.make(tmp_path), []
+    app.tune.fan, app.tune.profile = 1, 0
+    app.tune.remove_curve = app.tune.remove_profile = lambda index: None
+    app.own = type("Own", (), {"removed": lambda self, *what: told.append(what)})()
+    app._drop_curve()
+    app._drop_profile()
+    assert told == [("fan", 1), ("custom", 0)]

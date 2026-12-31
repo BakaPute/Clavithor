@@ -69,6 +69,14 @@ class PerGame:
         self._quiet_until = 0.0
         self.save()
 
+    def removed(self, key: str, index: int) -> None:
+        """Une courbe (« fan ») ou un profil (« custom ») est supprimé : les suivants changent de numéro."""
+        for known in (*self.games.values(), self.usual or {}):
+            number = known.get(key)
+            if isinstance(number, int) and number >= index:
+                known[key] = number - 1 if number > index else None
+        self.save()
+
     def forget(self, appid: str, now: float) -> dict | None:
         self.games.pop(appid, None)
         wanted = None

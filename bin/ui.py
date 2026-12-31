@@ -939,7 +939,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._send_tune()
 
     def _drop_profile(self) -> None:
-        self.tune.remove_profile(self.tune.profile)
+        index = self.tune.profile
+        self.tune.remove_profile(index)
+        self.own.removed("custom", index)
         self._tune_asked = time.monotonic()
 
     def _pick_curve(self, index) -> None:
@@ -952,7 +954,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             self._pick_curve(index)
 
     def _drop_curve(self) -> None:
-        self.tune.remove_curve(self.tune.fan)
+        index = self.tune.fan
+        self.tune.remove_curve(index)
+        self.own.removed("fan", index)
         self._tune_asked = time.monotonic()
 
     def _draw_point(self, index: int, fraction: float) -> None:
