@@ -626,7 +626,10 @@ def main() -> None:
         state.emit()
         state.watch_video()
         if state.input:
-            state.input.watch()
+            try:
+                state.input.watch()
+            except OSError as err:  # le clavier virtuel a disparu : la vidéo, elle, continue
+                print(json.dumps({"progress": f"Saisie indisponible : {err}"}), file=sys.stderr, flush=True)
         if state.session and not state.session.closed and time.monotonic() - state.heard > SILENT_OFF_S:
             state.session.close()
         if state.session and state.session.closed and state.session.game:
