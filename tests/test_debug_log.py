@@ -39,3 +39,16 @@ def test_the_log_never_follows_a_link_nor_waits(tmp_path, monkeypatch):
     os.mkfifo(tmp_path / "pipe")
     monkeypatch.setattr(debug_codes, "LOG_PATH", str(tmp_path / "pipe"))
     DebugLogger("core").log(DebugCode.OK, "quatre")
+
+
+def test_a_refused_change_of_owner_does_not_lose_the_line(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    monkeypatch.setattr(debug_codes, "LOG_PATH", str(log))
+    monkeypatch.setattr(debug_codes, "USER", os.getuid() + 1)
+    monkeypatch.setattr(debug_codes.os, "getuid", lambda: 0)
+
+    def refused(*a):
+        raise PermissionError
+    monkeypatch.setattr(debug_codes.os, "fchown", refused)
+    DebugLogger("plugin").log(DebugCode.OK, "cinq")
+    assert "cinq" in log.read_text()

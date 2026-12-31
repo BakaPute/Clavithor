@@ -19,7 +19,10 @@ def _open_log() -> int:
     except FileNotFoundError:
         fd = os.open(LOG_PATH, flags | os.O_CREAT | os.O_EXCL, 0o644)
     if os.getuid() == 0 and os.fstat(fd).st_uid != USER:
-        os.fchown(fd, USER, -1)
+        try:
+            os.fchown(fd, USER, -1)
+        except OSError:
+            pass
     return fd
 
 
