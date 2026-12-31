@@ -152,3 +152,32 @@ def test_frames_older_than_the_slot_table_are_not_played_after_an_overflow(tmp_p
     app._dispatch_frames([touch_frames.Frame(ts=now, dropped=True), touch_frames.Frame(ts=now, downs=[(5, *at)], live=1)])
     app._handle_touch_up(5, now)
     assert app.bridge.ev == [(17, True), (17, False)]
+
+
+def test_a_remote_click_on_the_trackpad_survives_the_idle_tick(tmp_path):
+    app = M.make(tmp_path, "trackpad")
+    app.kvm_touch("down", .5, .5)
+    app.gesture.expire_stale(time.time())  # what the touch reader does ten times a second
+    app.kvm_touch("up", .5, .5)
+    assert (LEFT, True) in app.bridge.ev
+
+
+def test_two_remote_fingers_leave_nothing_pressed(tmp_path):
+    app = M.make(tmp_path)
+    for x, key in ((0, 17), (8, 18)):
+        at = M.middle(app, M.tile(app, x=x, items=[f"k:{key}"]))
+        app.kvm_touch("down", at[0] / 1240, at[1] / 1080)
+    app.kvm_touch("up", 0, 0)
+    assert app.bridge.down == set()
+
+
+def test_remote_touches_wait_for_the_real_ones(tmp_path):
+    import threading
+    app = M.make(tmp_path)
+    with app.input_lock:
+        other = threading.Thread(target=app.kvm_touch, args=("down", .5, .5))
+        other.start()
+        other.join(0.2)
+        assert other.is_alive() and not app._touch_owner
+    other.join(2)
+    assert app._touch_owner

@@ -678,8 +678,11 @@ class ThorApp:
                     GLib.idle_add(self._device_lost)
                     return
                 if not r:
-                    with self.input_lock:
-                        self.gesture.expire_stale(time.time())  # kernel event timestamps are wall-clock
+                    try:
+                        with self.input_lock:
+                            self.gesture.expire_stale(time.time())  # kernel event timestamps are wall-clock
+                    except Exception as err:  # this thread must live: the touchscreen is grabbed
+                        self.logger.log(DebugCode.ERR_TOUCH_READ, f"idle tick error: {type(err).__name__}: {err}")
                     continue
                 try:
                     data = os.read(self.touch_fd, EVENT_STRUCT.size * 256)
@@ -1077,13 +1080,14 @@ class ThorApp:
 
     def kvm_touch(self, phase: str, x: float, y: float) -> bool:
         """Toucher de l'écran du bas envoyé par l'IPKVM (coordonnées en fractions)."""
-        tid, px, py, now = 9000, x * SCREEN_WIDTH, y * SCREEN_HEIGHT, time.monotonic()
-        if phase == "down":
-            self._handle_touch_down(tid, px, py, now)
-        elif phase == "move":
-            self._handle_touch_move(tid, px, py, now)
-        else:
-            self._handle_touch_up(tid, now)
+        tid, px, py, now = 9000, x * SCREEN_WIDTH, y * SCREEN_HEIGHT, time.time()  # la même horloge que le vrai tactile
+        with self.input_lock:
+            if phase == "move":
+                self._handle_touch_move(tid, px, py, now)
+            elif phase == "up" or tid in self._touch_owner:  # un seul doigt à la fois : le précédent se lève d'abord
+                self._handle_touch_up(tid, now)
+            if phase == "down":
+                self._handle_touch_down(tid, px, py, now)
         self.drawing_area.queue_draw()
         return False
 
