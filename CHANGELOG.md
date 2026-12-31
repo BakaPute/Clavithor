@@ -4,6 +4,13 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.4.0 (2026-12-31)
+- **Changed:** choosing the map's area is precise on the small screen: pinch or tap to zoom up to 8 times, choosing a corner zooms in on it, and arrows move or resize the frame by a pixel. The running capture follows the zoom without restarting (`bin/zonepick.py`).
+- **Changed:** Quick → Keys is redesigned. A new tile asks for its type first (keyboard, numpad, mouse, controller, gyroscope, touch, map, macro, other), then shows only that type's keys. Actions of different types combine. Tiles sit on a fine 24 × 16 grid and are moved, resized, renamed and duplicated on the page itself. Buttons made with 1.3.0 are taken over.
+- **Added:** controller buttons, sticks, triggers and gyroscope from the bottom screen, sent through InputPlumber's own controller (`bin/gamepad.py`), so games see no second player. An on-screen stick, a mini trackpad, and points or areas of the top screen.
+- **Added:** macros recorded live with their real delays, then edited step by step; played once, while held, or in a loop (`bin/pads.py`).
+- **Added:** tiles showing a live piece of the top screen, touchable or not, and a background picture: the top screen, a Steam screenshot or any image of `Downloads/OmniThor`. Four looks for the tiles.
+
 ## 1.3.0 (2026-12-31)
 - **Added:** Quick → Map: a piece of the top screen (a minimap, for instance) copied live on the bottom screen, with an area chosen by finger, round or not, and remembered per game (`bin/mirror.py`, `bin/page_map.py`). The capture is its own program, runs at 25 frames per second only while the page is shown, and works together with remote control: gamescope serves one format at a time, so each accepts the one in use.
 - **Added:** Quick → Keys: buttons placed on a 6 × 4 grid, for every game or for one: held, locked, or a sequence of keys (`bin/pads.py`, `bin/page_pads.py`).

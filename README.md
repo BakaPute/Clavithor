@@ -97,12 +97,12 @@ Aucun autre module à installer, aucune option de lancement à écrire.
 
 ## 🗺️ La mini-carte sur l'écran du bas
 
-<div align="center"><img src="docs/images/map.png" width="860" alt="À gauche, le choix de la zone sur l'image du jeu ; à droite, la mini-carte en grand"></div>
+<div align="center"><img src="docs/images/map.jpg" width="860" alt="Sur une vraie Thor. À gauche, le choix de la zone sur l'image du jeu ; à droite, la mini-carte en grand"></div>
 
 **OmniThor recopie en direct un morceau de l'écran du haut** : la mini-carte, l'inventaire, la vie, ce que tu veux. Aucun réglage du jeu à toucher.
 
 1. Lance ton jeu, puis **Accès → Carte → Choisir la zone**.
-2. Déplace le cadre avec le doigt, tire ses coins, puis **Valider**. **Carte ronde** découpe un cercle.
+2. Choisis un coin : l'image zoome dessus. Déplace le cadre ou tire ses coins, **pince pour zoomer** jusqu'à 8 fois, et finis aux flèches, au pixel près. **Carte ronde** découpe un cercle. **Valider**.
 3. **Plein écran** lui donne tout l'écran du bas ; un toucher en sort.
 
 La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page est affichée, en mode jeu.
@@ -111,9 +111,23 @@ La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page es
 
 <div align="center"><img src="docs/images/pads.png" width="860" alt="Des boutons placés sur une grille, et le choix de leurs touches"></div>
 
-**Accès → Touches** : place tes propres boutons où tu veux, d'une à quatre cases. Une touche, un raccourci, un clic, ou une **suite de touches** jouée d'un coup. Maintenue tant que tu appuies, ou verrouillée d'un toucher à l'autre. Les mêmes pour tous les jeux, ou un jeu avec les siens.
+**Accès → Touches → Modifier**, puis touche l'endroit où tu veux une case. Tu choisis d'abord **le type**, et seulement ensuite ses touches :
 
-<img src="docs/images/history.png" width="430" align="right" alt="Temps de jeu, FPS, températures et batterie par jeu">
+- **Clavier, pavé numérique, souris**
+- **Manette** : boutons, croix, gâchettes, sticks. C'est la manette de la Thor elle-même qui répond, le jeu ne voit pas de deuxième joueur
+- **Gyroscope** : pencher, tourner, rouler
+- **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
+- **Carte** : un morceau de l'écran du haut, en direct, et touchable si tu veux
+- **Macro** : appuie sur **Enregistrer** et joue ta suite, puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
+- **Autre** : raccourcis Steam, son, pages d'OmniThor
+
+Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **fais glisser une case pour la déplacer, tire son coin pour l'agrandir**, renomme-la ou duplique-la. Les mêmes cases pour tous les jeux, ou un jeu avec les siennes.
+
+<div align="center"><img src="docs/images/pads-back.png" width="860" alt="Le choix du fond, et des cases posées sur une image d'inventaire"></div>
+
+**Un fond derrière tes cases** : ouvre l'inventaire du jeu, **Fond et aspect → Prendre l'écran du haut**, et pose tes cases dessus. Une capture Steam ou une image envoyée depuis la page web marchent aussi.
+
+<img src="docs/images/history.jpg" width="430" align="right" alt="Temps de jeu, FPS, températures et batterie par jeu">
 
 **Des réglages propres à chaque jeu** : pendant une partie, **Jeu → Profils → Réglages propres à ce jeu**. Mode d'énergie, ventilateur, lumières et page affichée sont retenus pour lui, repris à son lancement, et tes réglages habituels reviennent quand tu le fermes.
 
@@ -143,7 +157,7 @@ Des **alertes** te préviennent si la batterie est faible ou si la console chauf
 
 ## 🎮 Ta Thor dans un navigateur
 
-<div align="center"><img src="docs/images/web-game.jpg" width="860" alt="Le mode jeu dans le navigateur (image d'exemple)"></div>
+<div align="center"><img src="docs/images/web-game.jpg" width="860" alt="La page de contrôle à distance, avec les réglages du mode jeu"></div>
 
 **Ouvre une adresse sur ton PC, tape un code, et la console est là** : les deux écrans, le son, ton clavier, ta souris. Rien à installer sur le PC.
 

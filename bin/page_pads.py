@@ -1,250 +1,1097 @@
-"""Accès → Touches : les boutons placés soi-même. Partie de l'écran du bas (voir ui.ModernApp)."""
+"""Accès → Touches : les cases placées soi-même. Partie de l'écran du bas (voir ui.ModernApp).
+
+Trois temps, un écran à la fois : la page (placer, étirer, nommer), le choix du type, puis les touches de ce type."""
 from __future__ import annotations
 
+import copy
+import glob
+import math
 import os
+import threading
+import time
 
+import gamepad
+import game_art
 import i18n
+import kvm_files
+import mirror
+import pad_items
 import pads
+import shelf
 import thor_app as core
 import ui as U  # utilisé seulement une fois ui chargé en entier
+import zonepick
 
-EXTRA = (*((code, name) for code, name in pads.CLICKS.items()), *((58 + i, f"F{i}") for i in range(1, 11)), (87, "F11"), (88, "F12"))
-HOW_NAMES = (("hold", "Maintenue"), ("toggle", "Verrouillée"), ("steps", "À la suite"))
-GAP = 12.0
+HOLD_NAMES = (("hold", "Maintenue"), ("toggle", "Verrouillée"))
+REPEAT_NAMES = (("once", "Une fois"), ("hold", "Tant que je tiens"), ("toggle", "En boucle"))
+STYLE_NAMES = (("solid", "Pleines"), ("glass", "Transparentes"), ("line", "Contours"), ("bare", "Texte seul"))
+AREA = (14.0, 92.0, 1212.0, 784.0)
+BACKS = os.path.join(os.path.dirname(core.CONFIG_PATH), "backgrounds")
+FIXED_MS = 40
+HANDLE = 46.0
+
+
+def _boxes(category: str) -> list[tuple]:
+    """Le dessin d'un type : [(actions, texte, x, y, largeur, hauteur, rond)]."""
+    out: list[tuple] = []
+    left, top = 14.0, 252.0
+
+    def put(items, x, y, w, h, name="", round_=False):
+        out.append(((items,) if isinstance(items, str) else tuple(items), name, left + x, top + y, w, h, round_))
+
+    def cross(prefix, cx, cy, s, middle=""):
+        for way, dx, dy in (("up", 0, -1), ("down", 0, 1), ("left", -1, 0), ("right", 1, 0)):
+            put(prefix(way), cx - s / 2 + dx * (s + 6), cy - s / 2 + dy * (s + 6), s, s, "arrow" + {"up": "103", "down": "108", "left": "105", "right": "106"}[way])
+        if middle:
+            put(middle, cx - s / 2, cy - s / 2, s, s, "", True)
+
+    if category == "keyboard":
+        for i, (name, code) in enumerate(pad_items.EXTRA_KEYS):
+            put(f"k:{code}", (i % 9) * 135.6, (i // 9) * 92, 126, 84, name)
+    elif category == "keypad":
+        for j, row in enumerate(pad_items.KEYPAD):
+            for i, (name, code) in enumerate(row):
+                put(f"k:{code}", 254 + i * 178, 10 + j * 168, 168, 158, name)
+    elif category == "mouse":
+        put("m:left", 296, 0, 236, 230)
+        put("m:right", 680, 0, 236, 230)
+        for i, name in enumerate(("up", "middle", "down")):
+            put("m:" + name, 542, i * 78, 128, 72)
+        put("m:wleft", 296, 240, 305, 70)
+        put("m:wright", 611, 240, 305, 70)
+        for way, x, y in (("up", 506, 340), ("left", 296, 452), ("right", 716, 452), ("down", 506, 564)):
+            put("v:" + way, x, y, 200, 102)
+    elif category == "pad":
+        for x, a, b in ((0, "LeftTrigger", "LeftBumper"), (200, "LeftPaddle1", "LeftPaddle2"), (892, "RightPaddle1", "RightPaddle2"), (1022, "RightTrigger", "RightBumper")):
+            wide = 120 if x in (200, 892) else 190
+            put("g:" + a, x, 0, wide, 72)
+            put("g:" + b, x, 80, wide, 72)
+        for x, name in ((340, "Select"), (517, "Guide"), (694, "Start")):
+            put("g:" + name, x, 0, 168, 72)
+        put("g:QuickAccess", 517, 80, 168, 72)
+        cross(lambda way: "g:DPad" + way.capitalize(), 190, 292, 82)
+        for name, x, y in (("North", 0, -1), ("West", -1, 0), ("East", 1, 0), ("South", 0, 1)):
+            put("g:" + name, 1022 - 45 + x * 92, 292 - 45 + y * 92, 90, 90, "", True)
+        cross(lambda way: "s:L:" + way, 390, 562, 84, "g:LeftStick")
+        cross(lambda way: "s:R:" + way, 822, 562, 84, "g:RightStick")
+    elif category == "gyro":
+        for way, x, y in (("up", 446, 30), ("left", 116, 170), ("right", 776, 170), ("down", 446, 310), ("rollleft", 116, 500), ("rollright", 776, 500)):
+            put("y:" + way, x, y, 320, 120)
+    elif category == "other":
+        for i, (name, items) in enumerate(pad_items.READY):
+            put(items, (i % 4) * 306, (i // 4) * 104 + 40, 294, 94, name)
+        for i, (name, code) in enumerate(pad_items.MEDIA):
+            put(f"k:{code}", i * 204, 316, 192, 94, name)
+        for i, item in enumerate(pad_items.ACTIONS):
+            put(item, (i % 3) * 408, (i // 3) * 104 + 478, 396, 94)
+    return out
 
 
 class PadsPage:
     def _pads_init(self) -> None:
         self.pads = pads.Pads(os.path.join(os.path.dirname(core.CONFIG_PATH), "pads.json"))
-        self.player = pads.Player(self._pad_press)
+        self.gamepad = gamepad.Gamepad()
+        self.hands = pads.Hands(lambda: self.bridge, self.gamepad, self._pad_finger, lambda name: U.GLib.idle_add(self._pad_command, name))
+        self.player = pads.Player(lambda item, down: self.hands.act(item, down))
         self._pads_edit = False
-        self._pad_open: dict | None = None   # le bouton dont on choisit les touches
-        self._pad_naming = False
-        self._pad_drag: list | None = None   # [doigt, bouton, x, y, a bougé, case visée]
+        self._tile: dict | None = None        # la case choisie sur la page
+        self._tile_drag: list | None = None   # [doigt, case, "move" ou "size", x, y, place visée, a bougé]
+        self._pad_fingers: dict[int, tuple] = {}  # doigt -> (case, x, y, …) pour les cases qui suivent le doigt
+        self._draft: dict | None = None       # la case en cours de réglage : {"tile", "to"} ; to = l'originale, ou None
+        self._sheet = ""                      # "", types, items, macro, touch, zone, name, back
+        self._category = "keyboard"
+        self._insert = False                  # on choisit des touches pour les ajouter à la macro
+        self._combo: list[str] = []
+        self._picker: zonepick.ZonePicker | None = None
+        self._picker_for = ""                 # map, area, point, back
+        self._recording: dict | None = None   # {"events", "held": {doigt: action}, "fixed"}
+        self._fixed_delays = False
+        self._step = -1
+        self._steps = shelf.Shelf(U.M, 172.0, 640.0, 690.0)
+        self._steps_tid: int | None = None
+        self._tile_mirrors: dict[int, mirror.Mirror] = {}
+        self._backs: list[str] = []
+        self._backs_page = 0
+        self._back_wait: tuple | None = None  # (zone, taille, moment) d'un fond en train d'être pris
+        self._back_image: tuple = ("", None)
+        self._thumbs = game_art.Art(lambda: U.GLib.idle_add(self._redraw), load=game_art.load_fit, seek=lambda path, home: path)
 
-    def _pad_press(self, code: int, down: bool) -> None:
-        (self.bridge.mouse_button if code in pads.CLICKS else self.bridge.key)(code, down)
+    # -- ce que les cases peuvent faire --------------------------------------------------------------------
+    def _pad_finger(self):
+        return self.finger_drag.finger if self.finger_drag else None
+
+    def _pad_command(self, name: str) -> bool:
+        if name.startswith("a:page:"):
+            self.set_mode(name[7:], restart_hint=False)
+        elif name == "a:off":
+            self.blank_now()
+        return False
 
     def _pads_leave(self) -> None:
-        self.player.release()
-        self._pads_edit, self._pad_open, self._pad_drag = False, None, None
+        self._pads_release()
+        self._pads_edit, self._sheet, self._draft, self._tile, self._tile_drag = False, "", None, None, None
+        self._picker = self._recording = self._back_wait = None
 
-    def _pad_buttons(self) -> list[dict]:
+    def _pads_release(self) -> None:
+        self.player.release()
+        self._pad_fingers.clear()
+        self.gamepad.release()
+
+    def _pads_on(self) -> bool:
+        return self.mode == "pads" and not self.screen_off and not self.ui_hidden
+
+    def _pads_borrow(self) -> bool:
+        """La capture sert ici à choisir une zone, un point ou un fond."""
+        if not self._pads_on() or self.desktop:
+            return False
+        if self._picker:
+            self.mirror.want(self._picker.view, self._picker.size)
+        elif self._back_wait:
+            self.mirror.want(*self._back_wait[:2])
+        else:
+            return False
+        return True
+
+    def _pads_awake(self) -> bool:
+        return self._pads_on() and bool(self.game.data["appid"]) and any(m.live for m in self._tile_mirrors.values())
+
+    def _watch_tiles(self) -> None:
+        """Une capture par case « Carte », seulement quand la page est à l'écran."""
+        shown = {}
+        if self._pads_on() and not self._sheet and not self.desktop:
+            maps = [t for t in self._layout()["tiles"] if t["kind"] == "map"][:pads.MAX_MAPS]
+            shown = {id(t): t for t in maps}
+        for key in [k for k in self._tile_mirrors if k not in shown]:
+            self._tile_mirrors.pop(key).want(None)
+        for key, tile in shown.items():
+            if key not in self._tile_mirrors:
+                self._tile_mirrors[key] = mirror.Mirror(lambda: U.GLib.idle_add(self._redraw))
+            _, _, w, h = self._tile_box(tile)
+            self._tile_mirrors[key].want(tile["box"], mirror.fit(tile["box"], w, h))
+
+    # -- géométrie ----------------------------------------------------------------------------------------
+    def _layout(self) -> dict:
         return self.pads.shown(self.game.data["appid"])
 
-    def _pad_cell(self) -> tuple[float, float]:
-        return (U.W - 2 * U.M + GAP) / pads.COLS, 784.0 / pads.ROWS
+    @staticmethod
+    def _tile_box(t: dict) -> tuple[float, float, float, float]:
+        cw, ch = AREA[2] / pads.COLS, AREA[3] / pads.ROWS
+        return AREA[0] + t["x"] * cw + 3, AREA[1] + t["y"] * ch + 3, t["w"] * cw - 6, t["h"] * ch - 6
 
-    def _pad_box(self, b: dict) -> tuple[float, float, float, float]:
-        cw, ch = self._pad_cell()
-        return U.M + b["x"] * cw, 92 + b["y"] * ch, b["w"] * cw - GAP, b["h"] * ch - GAP
+    @staticmethod
+    def _cell(x: float, y: float) -> tuple[float, float]:
+        return (x - AREA[0]) / (AREA[2] / pads.COLS), (y - AREA[1]) / (AREA[3] / pads.ROWS)
 
-    def _pad_label(self, code: int) -> str:
-        known = dict(EXTRA)
-        if code in known:
-            return known[code]
-        return next((k.label.upper() if len(k.label) == 1 else k.label for row in self.kb_layout.rows for k in row
-                     if k.code == code), str(code))
+    def _key_name(self, code: int) -> str:
+        return next((k.label.upper() if len(k.label) == 1 else k.label for row in self.kb_layout.rows for k in row if k.code == code), str(code))
 
-    def _pad_title(self, b: dict) -> str:
-        arrows = {103: "Haut", 105: "Gauche", 106: "Droite", 108: "Bas"}
-        names = [i18n.tr(arrows.get(c) or self._pad_label(c)) for c in b["keys"]]
-        return b["name"] or ("  " if b["how"] == "steps" else " + ").join(names)
+    def _item_name(self, item: str) -> str:
+        return pad_items.label(item, self._key_name, i18n.tr)
+
+    def _tile_title(self, t: dict) -> str:
+        if t["name"] or t["kind"] == "map":
+            return t["name"]
+        if t["kind"] == "act":
+            return " + ".join(self._item_name(i) for i in t["items"])
+        return i18n.tr({"macro": "Macro", "stick": "Stick gauche" if t.get("side") == "L" else "Stick droit", "pad": "Pavé tactile", "area": "Zone tactile"}[t["kind"]])
 
     # -- widgets ------------------------------------------------------------------------------------------
     def _pads_widgets(self) -> list:
-        Widget = U.Widget
-        if self._pad_open is not None:
-            return self._pad_sheet()
-        appid, y = self.game.data["appid"], 888
-        out = [Widget("pads_edit", U.W - U.M - 260, y, 260, 70, "primary" if self._pads_edit else "button",
-                      "Terminé" if self._pads_edit else "Modifier", self._flip_pads_edit)]
-        if self._pads_edit and appid:
-            out.append(Widget("pads_own", U.M, y, 560, 70, "switch", "Boutons propres à ce jeu", self._flip_pads_own,
+        if self._sheet:
+            return getattr(self, "_sheet_" + self._sheet)()
+        Widget, y, tile = U.Widget, 888, self._tile
+        if not self._pads_edit:
+            return [Widget("pads_edit", U.W - U.M - 260, y, 260, 70, "button", "Modifier", self._flip_pads_edit)]
+        step = (U.W - 2 * U.M + 10) / 5
+        if tile is not None:
+            cells = (("tile_keys", "button", "Régler", self._tile_edit), ("tile_name", "button", "Renommer", lambda: self._open_sheet("name", tile)),
+                     ("tile_copy", "button", "Dupliquer", self._tile_copy), ("tile_drop", "danger", "Supprimer", self._tile_drop),
+                     ("tile_done", "primary", "OK", lambda: setattr(self, "_tile", None)))
+            return [Widget(wid, U.M + i * step, y, step - 10, 70, kind, name, act) for i, (wid, kind, name, act) in enumerate(cells)]
+        out = [Widget("pads_back", U.M, y, step * 1.5 - 10, 70, "button", "Fond et aspect", lambda: self._open_sheet("back")),
+               Widget("pads_edit", U.M + 4 * step, y, step - 10, 70, "primary", "Terminé", self._flip_pads_edit)]
+        if self.game.data["appid"]:
+            out.append(Widget("pads_own", U.M + 1.5 * step, y, step * 2.5 - 10, 70, "switch", "Cases propres à ce jeu", self._flip_pads_own,
                               lambda: self.pads.own(self.game.data["appid"])))
         return out
 
     def _flip_pads_edit(self) -> None:
-        self.player.release()
-        self._pads_edit = not self._pads_edit
+        self._pads_release()
+        self._pads_edit, self._tile = not self._pads_edit, None
+        if self._pads_edit and self._layout()["tiles"]:
+            self.say("Touche une case pour la régler, un endroit vide pour en ajouter", 5.0)
 
     def _flip_pads_own(self) -> None:
         appid = self.game.data["appid"]
         if not appid:
             return
         own = self.pads.own(appid)
-        if own and not self._sure("pads", "Touche encore : les boutons de ce jeu seront effacés"):
+        if own and not self._sure("pads", "Touche encore : les cases de ce jeu seront effacées"):
             return
         self.pads.set_own(appid, not own)
 
-    def _pad_sheet(self) -> list:
-        Widget, b, inner = U.Widget, self._pad_open, U.W - 2 * U.M
-
-        def set_how(value):
-            b["how"] = value
-            self.pads.save()
-
-        def set_size(w, h):
-            x, y = min(b["x"], pads.COLS - w), min(b["y"], pads.ROWS - h)
-            if not self.pads.reshape(self._pad_buttons(), b, x=x, y=y, w=w, h=h):
-                self.say("Pas assez de place autour de ce bouton")
-
-        def clear():
-            if self._pad_naming:
-                b["name"] = ""
-            else:
-                b["keys"] = []
-            self.pads.save()
-
-        def drop():
-            buttons = self._pad_buttons()
-            buttons[:] = [one for one in buttons if one is not b]
-            self.pads.save()
-            self._pad_close()
-
-        def aim(naming):
-            self._pad_naming = naming
-
-        out = self._row("pt", U.M, 172, 560, 60, [
-            ("keys", "Touches", lambda: aim(False), lambda: not self._pad_naming),
-            ("name", "Nom", lambda: aim(True), lambda: self._pad_naming)], 10)
-        out += self._row("ph", U.M + 580, 172, inner - 580, 60, [
-            (k, name, lambda k=k: set_how(k), lambda k=k: b["how"] == k) for k, name in HOW_NAMES], 10)
-        out += self._row("ps", U.M, 244, 560, 60, [
-            (f"{w}x{h}", f"{w} × {h}", lambda w=w, h=h: set_size(w, h), lambda w=w, h=h: (b["w"], b["h"]) == (w, h))
-            for w, h in pads.SIZES], 10)
-        third = (inner - 580 - 20) / 3
-        for i, (wid, kind, label, act) in enumerate((("pad_clear", "button", "Effacer", clear), ("pad_drop", "danger", "Supprimer", drop),
-                                                     ("pad_done", "primary", "Terminé", self._pad_close))):
-            out.append(Widget(wid, U.M + 580 + i * (third + 10), 244, third, 60, kind, label, act))
-        step = (inner + 8) / 8
-        for i, (code, name) in enumerate(EXTRA[:16]):
-            out.append(Widget(f"px_{code}", U.M + (i % 8) * step, 316 + (i // 8) * 64, step - 8, 56, "button", name,
-                              lambda c=code: self._pad_type(c)))
-        return out
-
-    def _pad_close(self) -> None:
-        b, self._pad_open, self._pad_naming = self._pad_open, None, False
-        if b is not None and not b["keys"] and not b["name"]:  # rien choisi : pas de bouton vide
-            buttons = self._pad_buttons()
-            buttons[:] = [one for one in buttons if one is not b]
-            self.pads.save()
+    def _open_sheet(self, name: str, tile: dict | None = None) -> None:
+        if tile is not None:
+            self._draft = {"tile": copy.deepcopy(tile), "to": tile}
+        self._sheet = name
+        if name == "back":
+            self._backs_page = 0
+            threading.Thread(target=self._look_backs, daemon=True).start()
         self.update_mode_bounds()
 
-    def _pad_type(self, code: int) -> None:
-        b = self._pad_open
-        if b is None:
-            return
-        if self._pad_naming:
-            key = next((k for row in self.kb_layout.rows for k in row if k.code == code), None)
-            if code == 14:
-                b["name"] = b["name"][:-1]
-            elif code == 57:
-                b["name"] = (b["name"] + " ")[:pads.MAX_NAME]
-            elif key and len(key.label) == 1:
-                b["name"] = (b["name"] + (key.label.upper() if not b["name"] else key.label))[:pads.MAX_NAME]
-        elif len(b["keys"]) < pads.MAX_KEYS and (b["how"] == "steps" or code not in b["keys"]):
-            b["keys"].append(code)
+    def _close_sheet(self) -> None:
+        self._sheet, self._draft, self._insert, self._picker, self._recording = "", None, False, None, None
+        self.update_mode_bounds()
+
+    def _keep_draft(self) -> None:
+        """La case réglée rejoint la page."""
+        tile, to = pads.clean_tile(self._draft["tile"]), self._draft["to"]
+        layout = self._layout()
+        if tile is not None:
+            if to is None:
+                if tile["kind"] == "map" and sum(t["kind"] == "map" for t in layout["tiles"]) >= pads.MAX_MAPS:
+                    self.say("Trois cartes au plus sur la même page")
+                    return
+                layout["tiles"].append(tile)
+                self._tile = tile
+            else:
+                to.clear()
+                to.update(tile)
+            if not self.pads.save():
+                self.say("Réglage non enregistré")
+        self._close_sheet()
+
+    def _tile_edit(self) -> None:
+        tile = self._tile
+        self._draft = {"tile": copy.deepcopy(tile), "to": tile}
+        kind = tile["kind"]
+        if kind == "act":
+            self._combo = list(tile["items"])
+            first = tile["items"][0] if tile["items"] else ""
+            if first.startswith("p:"):
+                self._pick("point", list(pad_items.point(first)))
+                return
+            self._category = self._category_of(first)
+            self._open_sheet("items")
+        elif kind == "macro":
+            self._open_macro()
+        elif kind in ("map", "area"):
+            self._pick(kind, tile["box"])
+        else:
+            self._open_sheet("touch" if kind == "pad" else "types")
+
+    @staticmethod
+    def _category_of(item: str) -> str:
+        kind, _, rest = item.partition(":")
+        if kind == "k":
+            code = int(rest)
+            return "keypad" if code in pad_items.KEYPAD_NAMES else "other" if code in dict((c, n) for n, c in pad_items.MEDIA) else "keyboard"
+        return {"m": "mouse", "v": "mouse", "g": "pad", "s": "pad", "y": "gyro", "a": "other"}.get(kind, "keyboard")
+
+    def _tile_copy(self) -> None:
+        new = self.pads.duplicate(self._layout()["tiles"], self._tile)
+        if new is None:
+            self.say("Pas assez de place pour une copie")
+        else:
+            self._tile = new
+
+    def _tile_drop(self) -> None:
+        tiles = self._layout()["tiles"]
+        tiles[:] = [t for t in tiles if t is not self._tile]
+        self._tile = None
         self.pads.save()
+
+    # -- écran : le type ----------------------------------------------------------------------------------
+    def _sheet_types(self) -> list:
+        mixing = bool(self._combo) or self._insert
+        shown = [t for t in pad_items.TYPES if not mixing or t[0] in pad_items.MIXED]
+        rows = math.ceil(len(shown) / 3)
+        height = (784 + 12) / rows
+        out = [U.Widget("type_" + key, U.M + (i % 3) * 408, 92 + (i // 3) * height, 396, height - 12, "tile", name + "\n" + note,
+                        lambda key=key: self._pick_type(key), icon=pic) for i, (key, name, note, pic) in enumerate(shown)]
+        return out + [U.Widget("type_back", U.M, 888, 300, 70, "button", "Retour",
+                               self._back_to_items if self._combo and not self._insert else self._back_to_macro if self._insert else self._close_sheet)]
+
+    def _back_to_items(self) -> None:
+        self._sheet = "items"
+        self.update_mode_bounds()
+
+    def _pick_type(self, key: str) -> None:
+        if key == "map":
+            self._pick("map", self._draft["tile"].get("box") if self._draft["tile"]["kind"] == "map" else None)
+        elif key == "touch":
+            self._sheet = "touch"
+        elif key == "macro":
+            self._open_macro()
+        else:
+            self._category, self._sheet = key, "items"
+        self.update_mode_bounds()
+
+    # -- écran : les touches d'un type --------------------------------------------------------------------
+    def _sheet_items(self) -> list:
+        Widget, inner = U.Widget, U.W - 2 * U.M
+        if self._recording is not None:
+            shown = [t for t in pad_items.TYPES if t[0] in pad_items.MIXED]
+            out = self._row("rec", U.M, 172, inner, 68, [
+                (key, name, lambda key=key: self._show_category(key), lambda key=key: self._category == key) for key, name, _, _ in shown], 8)
+            return out + [Widget("rec_stop", U.W - U.M - 300, 92, 300, 70, "danger", "Arrêter", self._stop_recording)]
+        out = []
+        if self._combo:
+            wide = min(230.0, (inner - 12) / len(self._combo) - 34)
+            for i, item in enumerate(self._combo):
+                out.append(Widget(f"combo_{i}", U.M + 12 + i * (wide + 34), 98, wide, 58, "chip", self._item_name(item), lambda i=i: self._combo.pop(i)))
+        cells = [("items_more", 330, "button", "+ Autre type de touche", lambda: self._open_sheet("types"))]
+        x = U.M
+        for wid, w, kind, name, act in cells:
+            out.append(Widget(wid, x, 172, w, 68, kind, name, act))
+            x += w + 10
+        if not self._insert:
+            tile = self._draft["tile"]
+            out += self._row("how", x, 172, 390, 68, [
+                (k, name, lambda k=k: tile.update(how=k), lambda k=k: tile.get("how", "hold") == k) for k, name in HOLD_NAMES], 8)
+            x += 400
+        out.append(Widget("items_clear", x, 172, 200, 68, "button", "Effacer", self._combo.clear))
+        out.append(Widget("items_ok", U.W - U.M - 250, 172, 250, 68, "primary", "Valider", self._keep_items))
+        if self._category == "pad" and not self._insert:
+            for side, y in (("L", 470), ("R", 546)):
+                out.append(Widget("stick_" + side, 476, y, 288, 66, "button", "Stick gauche complet" if side == "L" else "Stick droit complet",
+                                  lambda side=side: self._keep_stick(side)))
+        return out
+
+    def _show_category(self, key: str) -> None:
+        self._category = key
+        self.update_mode_bounds()
+
+    def _keep_stick(self, side: str) -> None:
+        self._draft["tile"].update(kind="stick", side=side)
+        self._keep_draft()
+
+    def _keep_items(self) -> None:
+        if self._insert:
+            items = list(self._combo)
+            steps = [["down", i] for i in items] + [["wait", FIXED_MS]] + [["up", i] for i in reversed(items)] if items else []
+            known = self._draft["tile"]["steps"]
+            at = self._step + 1 if self._step >= 0 else len(known)
+            if at and at == len(known) and steps and known[-1][0] != "wait":
+                steps = [["wait", FIXED_MS], *steps]
+            known[at:at] = steps
+            del known[pads.MAX_STEPS:]
+            self._step = at + len(steps) - 1 if steps else self._step
+            self._back_to_macro()
+            return
+        if not self._combo:
+            self.say("Choisis au moins une touche")
+            return
+        self._draft["tile"].update(kind="act", items=list(self._combo))
+        self._draft["tile"].setdefault("how", "hold")
+        self._keep_draft()
+
+    def _items_at(self, x: float, y: float) -> tuple[str, ...]:
+        for items, _, bx, by, bw, bh, _ in _boxes(self._category):
+            if bx <= x <= bx + bw and by <= y <= by + bh:
+                return items
+        if self._category == "keyboard" and 450 <= y < U.NAV_Y:
+            key = self.kb_layout.hit_test(x, y)
+            if key:
+                return (f"k:{key.code}",)
+        return ()
+
+    def _toggle_items(self, items: tuple[str, ...]) -> None:
+        if len(items) > 1:  # un raccourci tout prêt remplace ce qui était choisi
+            self._combo = list(items)
+        elif items[0] in self._combo:
+            self._combo.remove(items[0])
+        elif len(self._combo) < pads.MAX_ITEMS:
+            self._combo.append(items[0])
+        else:
+            self.say("Huit touches au plus en même temps")
+
+    # -- écran : macro ------------------------------------------------------------------------------------
+    def _open_macro(self) -> None:
+        tile = self._draft["tile"]
+        tile["kind"] = "macro"
+        tile.setdefault("steps", [])
+        tile.setdefault("repeat", "once")
+        self._step = -1
+        self._back_to_macro()
+
+    def _back_to_macro(self) -> None:
+        self._insert, self._combo, self._sheet = False, [], "macro"
+        self._steps.setup("list", len(self._draft["tile"]["steps"]))
+        if self._step >= 0:
+            self._steps.reveal(self._step, False)
+        self.update_mode_bounds()
+
+    def _sheet_macro(self) -> list:
+        Widget, tile = U.Widget, self._draft["tile"]
+        steps, x, w = tile["steps"], 672.0, U.W - U.M - 672.0
+        half = (w - 10) / 2
+        out = [Widget("mac_rec", x, 92, w, 84, "primary", "Enregistrer une suite", self._start_recording),
+               Widget("mac_add", x, 186, half, 68, "button", "+ Appui", self._add_press),
+               Widget("mac_wait", x + half + 10, 186, half, 68, "button", "+ Délai", self._add_wait)]
+        out += self._row("md", x, 264, w, 62, [
+            ("real", "Vrais délais", lambda: setattr(self, "_fixed_delays", False), lambda: not self._fixed_delays),
+            ("fixed", "Délais de 40 ms", self._fix_delays, lambda: self._fixed_delays)], 10)
+        out += self._row("mr", x, 402, w, 62, [
+            (k, name, lambda k=k: tile.update(repeat=k), lambda k=k: tile["repeat"] == k) for k, name in REPEAT_NAMES], 10)
+        if 0 <= self._step < len(steps):
+            third = (w - 20) / 3
+            for i, (wid, kind, name, act) in enumerate((("mac_up", "button", "Monter", lambda: self._move_step(-1)), ("mac_down", "button", "Descendre", lambda: self._move_step(1)),
+                                                         ("mac_del", "danger", "Retirer", self._drop_step))):
+                out.append(Widget(wid, x + i * (third + 10), 540, third, 66, kind, name, act))
+            if steps[self._step][0] == "wait":
+                quarter = (w - 30) / 4
+                for i, d in enumerate((-100, -10, 10, 100)):
+                    out.append(Widget(f"mac_ms{d}", x + i * (quarter + 10), 616, quarter, 66, "button", f"{d:+d} ms", lambda d=d: self._change_wait(d)))
+        if steps:
+            out.append(Widget("mac_try", x, 710, half, 68, "button", "Essayer", self._try_macro))
+            out.append(Widget("mac_clear", x + half + 10, 710, half, 68, "danger", "Tout effacer", self._clear_steps))
+        out.append(Widget("mac_back", U.M, 888, 300, 70, "button", "Retour", self._close_sheet))
+        out.append(Widget("mac_ok", x, 888, w, 70, "primary", "Valider", self._keep_macro))
+        return out
+
+    def _keep_macro(self) -> None:
+        if not self._draft["tile"]["steps"]:
+            self.say("Enregistre une suite, ou ajoute un appui")
+            return
+        self._keep_draft()
+
+    def _add_press(self) -> None:
+        self._insert, self._combo = True, []
+        self._open_sheet("types")
+
+    def _add_wait(self) -> None:
+        steps = self._draft["tile"]["steps"]
+        at = self._step + 1 if self._step >= 0 else len(steps)
+        if len(steps) < pads.MAX_STEPS:
+            steps.insert(at, ["wait", 100])
+            self._step = at
+            self._steps.setup("list", len(steps))
+            self._steps.reveal(at, False)
+
+    def _fix_delays(self) -> None:
+        self._fixed_delays = True
+        for step in self._draft["tile"]["steps"]:
+            if step[0] == "wait":
+                step[1] = FIXED_MS
+
+    def _move_step(self, by: int) -> None:
+        steps, i = self._draft["tile"]["steps"], self._step
+        if 0 <= i + by < len(steps):
+            steps[i], steps[i + by] = steps[i + by], steps[i]
+            self._step = i + by
+            self._steps.reveal(self._step, False)
+
+    def _drop_step(self) -> None:
+        """Retirer un appui retire aussi son relâchement : la macro reste jouable."""
+        steps, (do, what) = self._draft["tile"]["steps"], self._draft["tile"]["steps"][self._step]
+        gone = {self._step}
+        if do == "down":
+            gone.add(next((i for i in range(self._step + 1, len(steps)) if steps[i] == ["up", what]), self._step))
+        elif do == "up":
+            gone.add(next((i for i in range(self._step - 1, -1, -1) if steps[i] == ["down", what]), self._step))
+        steps[:] = [s for i, s in enumerate(steps) if i not in gone]
+        self._step = min(self._step, len(steps) - 1)
+        self._steps.setup("list", len(steps))
+
+    def _change_wait(self, by: int) -> None:
+        step = self._draft["tile"]["steps"][self._step]
+        step[1] = min(pads.WAIT_MAX, max(10, step[1] + by))
+        self._fixed_delays = False
+
+    def _clear_steps(self) -> None:
+        self._draft["tile"]["steps"].clear()
+        self._step = -1
+        self._steps.setup("list", 0)
+
+    def _try_macro(self) -> None:
+        self.player.play({"kind": "macro", "repeat": "once", "steps": copy.deepcopy(self._draft["tile"]["steps"])})
+
+    def _start_recording(self) -> None:
+        self._recording = {"events": [], "held": {}}
+        self._category, self._sheet = "keyboard", "items"
+        self.update_mode_bounds()
+
+    def _stop_recording(self) -> None:
+        steps = pads.recorded(self._recording["events"], FIXED_MS if self._fixed_delays else None)
+        self._recording = None
+        known = self._draft["tile"]["steps"]
+        if steps:
+            known += ([["wait", FIXED_MS]] if known else []) + steps
+            del known[pads.MAX_STEPS:]
+        self._step = -1
+        self._back_to_macro()
+
+    # -- écran : tactile ----------------------------------------------------------------------------------
+    def _sheet_touch(self) -> list:
+        cards = (("pad", "Mini pavé tactile", "Il déplace la souris. Un toucher bref fait un clic.", "trackpad"),
+                 ("point", "Point de l'écran du haut", "La case touche toujours le même endroit, comme un bouton de menu.", "top"),
+                 ("area", "Zone de l'écran du haut", "Ton doigt sur la case touche la zone choisie, au même endroit.", "windows"))
+        out = [U.Widget("touch_" + key, U.M, 92 + i * 262, U.W - 2 * U.M, 250, "tile", name + "\n" + note, lambda key=key: self._pick_touch(key), icon=pic)
+               for i, (key, name, note, pic) in enumerate(cards)]
+        return out + [U.Widget("touch_back", U.M, 888, 300, 70, "button", "Retour", lambda: setattr(self, "_sheet", "types"))]
+
+    def _pick_touch(self, key: str) -> None:
+        if key == "pad":
+            self._draft["tile"]["kind"] = "pad"
+            self._keep_draft()
+        else:
+            self._pick(key, None)
+
+    # -- écran : zone ou point ----------------------------------------------------------------------------
+    def _pick(self, what: str, box) -> None:
+        if self.desktop:
+            self.say("La carte marche en mode jeu, pas sur le bureau.")
+            return
+        tile = self._draft["tile"] if self._draft else {}
+        self._picker, self._picker_for, self._sheet = zonepick.ZonePicker(box, what == "point", tile.get("round", False)), what, "zone"
+
+    def _sheet_zone(self) -> list:
+        Widget, pick, tile = U.Widget, self._picker, self._draft["tile"] if self._draft else None
+        out = pick.tools()
+        if self._picker_for == "map":
+            out.append(Widget("zone_round", U.M, 878, 290, 76, "switch", "Ronde", lambda: setattr(pick, "round", not pick.round), lambda: pick.round))
+            out.append(Widget("zone_touch", U.M + 300, 878, 380, 76, "switch", "Touchable", lambda: tile.update(touch=not tile.get("touch")), lambda: bool(tile.get("touch"))))
+        out.append(Widget("zone_back", 704, 878, 230, 76, "button", "Retour", self._zone_back))
+        out.append(Widget("zone_ok", 944, 878, 282, 76, "primary", "Valider", self._zone_keep))
+        return out
+
+    def _zone_back(self) -> None:
+        self._picker = None
+        if self._picker_for == "back":
+            self._sheet = "back"
+        elif self._draft and self._draft["to"] is None:
+            self._sheet = "types"
+        else:
+            self._close_sheet()
+
+    def _zone_keep(self) -> None:
+        pick, what, self._picker = self._picker, self._picker_for, None
+        if what == "back":
+            box = mirror.clean_box(pick.box)
+            self._back_wait, self._sheet = (box, mirror.fit(box, AREA[2], AREA[3]), time.monotonic()), "back"
+            return
+        tile = self._draft["tile"]
+        if what == "point":
+            tile.update(kind="act", items=[f"p:{pick.box[0]:.4f},{pick.box[1]:.4f}"], how="hold")
+        else:
+            tile.update(kind=what, box=mirror.clean_box(pick.box), round=pick.round)
+            if self._draft["to"] is None and what == "map":  # la case prend la forme de la zone
+                shape = pick.box[2] * 1920 / (pick.box[3] * 1080)
+                cells = shape * (AREA[3] / pads.ROWS) / (AREA[2] / pads.COLS)
+                w, h = (8, max(pads.SMALL, round(8 / cells))) if cells >= 1 else (max(pads.SMALL, round(8 * cells)), 8)
+                spot = pads.Pads.spot(self._layout()["tiles"], tile["x"] + 0.5, tile["y"] + 0.5, w, min(h, pads.ROWS))
+                tile.update(spot or {})
+        self._keep_draft()
+
+    # -- écran : nom --------------------------------------------------------------------------------------
+    def _sheet_name(self) -> list:
+        tile = self._draft["tile"]
+        return [U.Widget("name_clear", U.M, 340, 300, 80, "button", "Effacer", lambda: tile.update(name="")),
+                U.Widget("name_back", U.M + 310, 340, 300, 80, "button", "Retour", self._close_sheet),
+                U.Widget("name_ok", U.W - U.M - 592, 340, 592, 80, "primary", "Valider", self._keep_draft)]
+
+    def _type_name(self, code: int) -> None:
+        tile = self._draft["tile"]
+        key = next((k for row in self.kb_layout.rows for k in row if k.code == code), None)
+        if code == 14:
+            tile["name"] = tile["name"][:-1]
+        elif code == 28:
+            self._keep_draft()
+        elif code == 57:
+            tile["name"] = (tile["name"] + " ")[:pads.MAX_NAME]
+        elif key and len(key.label) == 1:
+            tile["name"] = (tile["name"] + (key.label.upper() if not tile["name"] or tile["name"].endswith(" ") else key.label))[:pads.MAX_NAME]
+
+    # -- écran : fond et aspect ---------------------------------------------------------------------------
+    def _look_backs(self) -> None:
+        found = []
+        folders = [BACKS, *kvm_files.screenshot_dirs()]
+        try:
+            folders.append(kvm_files.download_dir())
+        except OSError:
+            pass
+        for folder in folders:
+            found += [p for p in glob.glob(os.path.join(glob.escape(folder), "*")) if p.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+        self._backs = sorted(found, key=lambda p: -os.path.getmtime(p) if os.path.exists(p) else 0)[:96]
+        U.GLib.idle_add(self._redraw)
+
+    def _sheet_back(self) -> list:
+        Widget, layout, inner = U.Widget, self._layout(), U.W - 2 * U.M
+        out = self._row("style", U.M, 128, inner, 66, [
+            (k, name, lambda k=k: self._set_layout("style", k), lambda k=k: layout["style"] == k) for k, name in STYLE_NAMES], 10)
+        out += [Widget("back_shot", U.M, 240, 599, 80, "primary", "Prendre l'écran du haut", lambda: self._pick("back", [0.0, 0.0, 1.0, 1.0])),
+                Widget("back_none", U.M + 613, 240, 599, 80, "button", "Aucun fond", lambda: self._set_layout("back", ""))]
+        step, start = (inner + 12) / 4, self._backs_page * 8
+        for i, path in enumerate(self._backs[start:start + 8]):
+            out.append(Widget(f"thumb_{path}", U.M + (i % 4) * step, 368 + (i // 4) * 240, step - 12, 228, "thumb", os.path.basename(path), lambda path=path: self._use_back(path)))
+        last = max(0, (len(self._backs) - 1) // 8)
+        if last:
+            out.append(Widget("back_prev", 340, 888, 200, 70, "button", "Précédent", lambda: setattr(self, "_backs_page", max(0, self._backs_page - 1))))
+            out.append(Widget("back_next", 550, 888, 200, 70, "button", "Suivant", lambda: setattr(self, "_backs_page", min(last, self._backs_page + 1))))
+        return out + [Widget("back_ok", U.W - U.M - 300, 888, 300, 70, "primary", "Terminé", self._close_sheet)]
+
+    def _set_layout(self, key: str, value: str) -> None:
+        self._layout()[key] = value
+        self.pads.save()
+
+    def _use_back(self, path: str) -> None:
+        def work():
+            try:
+                name = os.path.basename(path)
+                if os.path.dirname(path) != BACKS:
+                    name = f"{int(time.time())}.png"
+                    game_art.shrink(path, os.path.join(BACKS, name), int(AREA[2]), int(AREA[3]))
+                U.GLib.idle_add(self._set_layout, "back", name)
+            except Exception:  # image abîmée, disque plein
+                U.GLib.idle_add(self.say, "Cette image ne s'ouvre pas")
+            U.GLib.idle_add(self._redraw)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _take_back(self) -> None:
+        """Le fond demandé : dès que la capture montre la bonne zone."""
+        if not self._back_wait:
+            return
+        box, size, since = self._back_wait
+        picture = self.mirror.picture()
+        if picture and self.mirror.box == box and picture.get_width() == size[0]:
+            self._back_wait, name = None, f"{int(time.time())}.png"
+            try:
+                os.makedirs(BACKS, exist_ok=True)
+                picture.write_to_png(os.path.join(BACKS, name))
+                self._set_layout("back", name)
+                self._backs = [os.path.join(BACKS, name), *self._backs]
+                self.say("Fond enregistré")
+            except OSError:
+                self.say("Réglage non enregistré")
+        elif time.monotonic() - since > 12:
+            self._back_wait = None
+            self.say(self.mirror.message or "Pas d'image de l'écran du haut")
 
     # -- toucher ------------------------------------------------------------------------------------------
     def _pads_touch_down(self, tid: int, x: float, y: float) -> bool:
-        if self.mode != "pads" or self.ui_hidden or self.screen_off:
+        if not self._pads_on():
             return False
-        if self._pad_open is not None:
-            if 450 <= y < U.NAV_Y:
-                key = self.kb_layout.hit_test(x, y)
-                if key:
-                    self._haptic()
-                    self._pad_type(key.code)
-                self._touch_owner[tid] = "none"
-                return True
+        if self._sheet:
+            return self._sheet_touch_down(tid, x, y)
+        if not (AREA[0] <= x < AREA[0] + AREA[2] and AREA[1] <= y < AREA[1] + AREA[3]):
             return False
-        cw, ch = self._pad_cell()
-        cx, cy = int((x - U.M) // cw), int((y - 92) // ch)
-        if not (92 <= y < 876 and 0 <= cx < pads.COLS and 0 <= cy < pads.ROWS):
-            return False
-        buttons = self._pad_buttons()
-        button = pads.Pads.at(buttons, cx, cy)
+        tiles, (cx, cy) = self._layout()["tiles"], self._cell(x, y)
+        tile = pads.Pads.at(tiles, cx, cy)
         self._touch_owner[tid] = "pads"
         if self._pads_edit:
-            if self._pad_drag is None:
-                if button is None:
-                    button = self.pads.add(buttons, cx, cy)
-                    self._pad_open = button
-                    self.update_mode_bounds()
-                else:
-                    self._pad_drag = [tid, button, x, y, False, (button["x"], button["y"])]
-                self._haptic()
-        elif button is not None:
+            if self._tile_drag is None:
+                self._edit_down(tid, x, y, cx, cy, tiles, tile)
+            return True
+        if tile is not None:
             self._haptic()
-            self.player.down(tid, button)
+            self._play_down(tid, tile, x, y)
         return True
 
+    def _edit_down(self, tid, x, y, cx, cy, tiles, tile) -> None:
+        chosen = self._tile
+        if chosen is not None:  # la poignée dépasse un peu de la case
+            bx, by, bw, bh = self._tile_box(chosen)
+            if math.hypot(x - bx - bw, y - by - bh) < HANDLE:
+                self._tile_drag = [tid, chosen, "size", x, y, dict(chosen), False]
+                return
+        self._haptic()
+        if tile is not None:
+            self._tile = tile
+            self._tile_drag = [tid, tile, "move", x, y, dict(tile), False]
+        elif chosen is not None:
+            self._tile = None  # un toucher à côté lâche la case ; le suivant en ajoute une
+        elif len(tiles) >= pads.MAX_TILES:
+            self.say("Cette page est pleine")
+        else:
+            spot = pads.Pads.spot(tiles, cx, cy)
+            if spot is None:
+                self.say("Pas assez de place ici")
+                return
+            self._draft = {"tile": {**spot, "kind": "act", "name": "", "items": [], "how": "hold"}, "to": None}
+            self._combo, self._insert = [], False
+            self._open_sheet("types")
+
+    def _play_down(self, tid: int, tile: dict, x: float, y: float) -> None:
+        kind = tile["kind"]
+        self.player.down(tid, tile)
+        if kind in ("stick", "pad"):
+            self._pad_fingers[tid] = (tile, x, y, time.monotonic(), x, y)
+            if kind == "stick":
+                self._stick_at(tile, x, y)
+        elif kind == "area" or kind == "map" and tile["touch"]:
+            finger = self._pad_finger()
+            if finger and not finger.down:
+                self._pad_fingers[tid] = (tile, x, y, 0.0, x, y)
+                finger.touch(*self._through(tile, x, y))
+
+    def _stick_at(self, tile: dict, x: float, y: float) -> None:
+        bx, by, bw, bh = self._tile_box(tile)
+        reach = min(bw, bh) * 0.38
+        self.gamepad.place(tile["side"], (x - bx - bw / 2) / reach or 0.001, (y - by - bh / 2) / reach)
+
+    def _through(self, tile: dict, x: float, y: float) -> tuple[float, float]:
+        """Le point de l'écran du haut sous le doigt."""
+        bx, by, bw, bh = self._tile_box(tile)
+        if tile["kind"] == "map":  # l'image garde sa forme : elle est centrée dans la case
+            w, h = mirror.fit(tile["box"], bw, bh)
+            bx, by, bw, bh = bx + (bw - w) / 2, by + (bh - h) / 2, w, h
+        zx, zy, zw, zh = tile["box"]
+        return zx + min(1.0, max(0.0, (x - bx) / bw)) * zw, zy + min(1.0, max(0.0, (y - by) / bh)) * zh
+
     def _pads_touch_move(self, tid: int, x: float, y: float) -> bool:
-        if self._touch_owner.get(tid) != "pads":
+        owner = self._touch_owner.get(tid)
+        if owner == "pads_zone":
+            if self._picker:
+                self._picker.move(tid, x, y)
+            return True
+        if owner == "pads_steps":
+            self._steps.move(x, y, time.monotonic())
+            return True
+        if owner not in ("pads", "pads_rec"):
             return False
-        drag = self._pad_drag
+        drag = self._tile_drag
         if drag and drag[0] == tid:
-            cw, ch = self._pad_cell()
-            drag[4] = drag[4] or abs(x - drag[2]) + abs(y - drag[3]) > U.DRAG_PX
-            b = drag[1]
-            drag[5] = (min(pads.COLS - b["w"], max(0, b["x"] + round((x - drag[2]) / cw))),
-                       min(pads.ROWS - b["h"], max(0, b["y"] + round((y - drag[3]) / ch))))
+            tile, place = drag[1], drag[5]
+            drag[6] = drag[6] or abs(x - drag[3]) + abs(y - drag[4]) > U.DRAG_PX
+            dx, dy = round((x - drag[3]) / (AREA[2] / pads.COLS)), round((y - drag[4]) / (AREA[3] / pads.ROWS))
+            if drag[2] == "size":
+                place.update(w=min(pads.COLS - tile["x"], max(pads.SMALL, tile["w"] + dx)), h=min(pads.ROWS - tile["y"], max(pads.SMALL, tile["h"] + dy)))
+            else:
+                place.update(x=min(pads.COLS - tile["w"], max(0, tile["x"] + dx)), y=min(pads.ROWS - tile["h"], max(0, tile["y"] + dy)))
+            return True
+        held = self._pad_fingers.get(tid)
+        if held:
+            tile, px, py, began, x0, y0 = held
+            if tile["kind"] == "stick":
+                self._stick_at(tile, x, y)
+            elif tile["kind"] == "pad":
+                speed = 1.4 * self.gesture.sensitivity
+                dx, dy = (x - px) * speed, (y - py) * speed
+                self.bridge.emit_mouse_rel(int(dx), int(dy))
+                self._pad_fingers[tid] = (tile, x - (dx - int(dx)) / speed, y - (dy - int(dy)) / speed, began, x0, y0)  # le reste compte au prochain pas
+            else:
+                self._pad_finger().touch(*self._through(tile, x, y))
         return True
 
     def _pads_touch_up(self, tid: int) -> bool:
-        if self._touch_owner.get(tid) != "pads":
+        owner = self._touch_owner.get(tid)
+        if owner == "pads_zone":
+            self._touch_owner.pop(tid)
+            if self._picker:
+                self._picker.up(tid)
+            return True
+        if owner == "pads_steps":
+            self._touch_owner.pop(tid)
+            self._steps_tid = None
+            if self._steps.up(time.monotonic()):
+                index = self._steps.at(*self._steps_at)
+                self._step = -1 if index is None or index == self._step else index
+            U.GLib.timeout_add(16, self._steps_glide)
+            return True
+        if owner == "pads_rec":
+            self._touch_owner.pop(tid)
+            if self._recording:
+                for item in reversed(self._recording["held"].pop(tid, ())):
+                    self._recording["events"].append((time.monotonic(), "up", item))
+            return True
+        if owner != "pads":
             return False
         self._touch_owner.pop(tid)
         self.player.up(tid)
-        drag, self._pad_drag = self._pad_drag, None if self._pad_drag and self._pad_drag[0] == tid else self._pad_drag
+        held = self._pad_fingers.pop(tid, None)
+        if held:
+            tile, x, y, began, x0, y0 = held
+            if tile["kind"] == "stick":
+                self.gamepad.place(tile["side"], 0, 0)
+            elif tile["kind"] == "pad":
+                if time.monotonic() - began < 0.22 and math.hypot(x - x0, y - y0) < 12:
+                    self.bridge.tap_button(core.BTN_LEFT)
+            elif self._pad_finger():
+                self._pad_finger().lift()
+        drag = self._tile_drag
         if drag and drag[0] == tid:
-            if drag[4]:
-                self.pads.reshape(self._pad_buttons(), drag[1], x=drag[5][0], y=drag[5][1])
-            else:
-                self._pad_open = drag[1]
-                self.update_mode_bounds()
+            self._tile_drag = None
+            if drag[6]:
+                self.pads.reshape(self._layout()["tiles"], drag[1], **{k: drag[5][k] for k in ("x", "y", "w", "h")})
         return True
+
+    def _steps_glide(self) -> bool:
+        moving = self._steps.step(0.016)
+        self.drawing_area.queue_draw()
+        return moving
+
+    def _sheet_touch_down(self, tid: int, x: float, y: float) -> bool:
+        if self._sheet == "zone" and self._picker and self._picker.down(tid, x, y):
+            self._touch_owner[tid] = "pads_zone"
+            return True
+        if self._sheet == "macro" and self._steps.has(x, y) and self._steps_tid not in self._touch_owner:
+            self._touch_owner[tid], self._steps_tid, self._steps_at = "pads_steps", tid, (x, y)
+            self._steps.down(x, y, time.monotonic())
+            return True
+        if self._sheet == "name" and 450 <= y < U.NAV_Y:
+            key = self.kb_layout.hit_test(x, y)
+            if key:
+                self._haptic()
+                self._type_name(key.code)
+            self._touch_owner[tid] = "none"
+            return True
+        if self._sheet == "items" and y >= 246 and not any(w.has(x, y) for w in self._sheet_items()) and y < U.NAV_Y:
+            items = self._items_at(x, y)
+            self._touch_owner[tid] = "none"
+            if items:
+                self._haptic()
+                if self._recording is not None:
+                    self._touch_owner[tid] = "pads_rec"
+                    self._recording["held"][tid] = items
+                    self._recording["events"] += [(time.monotonic(), "down", item) for item in items]
+                else:
+                    self._toggle_items(items)
+            return True
+        return False
 
     # -- dessin -------------------------------------------------------------------------------------------
     def _draw_pads(self, cr) -> None:
-        if self._pad_open is not None:
-            b = self._pad_open
-            U.card(cr, U.M, 92, U.W - 2 * U.M, 68)
-            title = self._pad_title(b)
-            hint = "Écris un nom avec le clavier." if self._pad_naming else "Choisis les touches de ce bouton."
-            U.text(cr, title or hint, U.W / 2, 126, 30 if title else 25, self.accent if title else U.SUB, bold=bool(title), max_w=U.W - 100)
-            self._draw_keys(cr)
+        self._take_back()
+        self._watch_map()
+        self._watch_tiles()
+        if self._sheet:
+            getattr(self, "_draw_sheet_" + self._sheet, lambda cr: None)(cr)
             return
-        buttons, drag = self._pad_buttons(), self._pad_drag
+        layout, drag = self._layout(), self._tile_drag
+        self._draw_back(cr, layout["back"])
         if self._pads_edit:
-            for x in range(pads.COLS):
-                for y in range(pads.ROWS):
-                    if pads.Pads.at(buttons, x, y) is None:
-                        bx, by, bw, bh = self._pad_box({"x": x, "y": y, "w": 1, "h": 1})
-                        U.rrect(cr, bx, by, bw, bh, 22)
-                        cr.set_source_rgb(*U.LINE)
-                        cr.set_line_width(2)
-                        cr.set_dash([8, 8])
-                        cr.stroke()
-                        cr.set_dash([])
-                        U.text(cr, "+", bx + bw / 2, by + bh / 2, 44, U.SUB, bold=False)
-        elif not buttons:
-            U.text(cr, "Place ici tes propres boutons : touches, raccourcis, clics ou suites de touches.", U.W / 2, 440, 27, U.SUB, bold=False, max_w=U.W - 120)
-            U.text(cr, "Touche « Modifier », puis une case.", U.W / 2, 490, 27, U.SUB, bold=False)
-        for b in buttons:
-            shown = dict(b, x=drag[5][0], y=drag[5][1]) if drag and drag[1] is b and drag[4] else b
-            x, y, w, h = self._pad_box(shown)
-            on = self.player.on(b)
-            U.rrect(cr, x, y, w, h, 22)
-            cr.set_source_rgb(*(self.accent if on else U.CARD_HI if drag and drag[1] is b else U.CARD))
-            cr.fill_preserve()
-            bad = shown is not b and not pads.Pads.free(buttons, shown, b)
-            cr.set_source_rgb(*(U.RED if bad else self.accent if self._pads_edit else U.LINE))
-            cr.set_line_width(2)
+            cw, ch = AREA[2] / pads.COLS, AREA[3] / pads.ROWS
+            cr.set_source_rgba(*U.SUB, 0.35)
+            for i in range(0, pads.COLS + 1, 2):
+                for j in range(0, pads.ROWS + 1, 2):
+                    cr.rectangle(AREA[0] + i * cw - 1.5, AREA[1] + j * ch - 1.5, 3, 3)
+            cr.fill()
+        if not layout["tiles"] and not layout["back"] or self._pads_edit and not layout["tiles"]:
+            lines = (("Touche l'endroit où tu veux ta première case.",) if self._pads_edit else
+                     ("Place ici tes propres cases : touches, boutons de manette, macros, carte…", "Touche « Modifier » pour commencer."))
+            for i, line in enumerate(lines):
+                U.text(cr, line, U.W / 2, 440 + i * 52, 28, U.SUB, bold=False, max_w=U.W - 120)
+        for tile in sorted(layout["tiles"], key=lambda t: t is self._tile):  # la case choisie par-dessus : sa poignée dépasse
+            shown = drag[5] if drag and drag[1] is tile and drag[6] else tile
+            self._draw_tile(cr, tile, shown, layout)
+
+    def _draw_back(self, cr, name: str) -> None:
+        if name != self._back_image[0]:
+            image = None
+            if name:
+                try:
+                    image = game_art.load_fit(os.path.join(BACKS, name), (int(AREA[2]), int(AREA[3])))
+                except Exception:  # fichier effacé ou abîmé
+                    pass
+            self._back_image = (name, image)
+        image = self._back_image[1]
+        if image:
+            cr.set_source_surface(image, AREA[0] + (AREA[2] - image.get_width()) / 2, AREA[1] + (AREA[3] - image.get_height()) / 2)
+            cr.paint()
+
+    def _draw_tile(self, cr, tile: dict, shown: dict, layout: dict) -> None:
+        x, y, w, h = self._tile_box(shown)
+        on, style, editing = self.player.on(tile), layout["style"], self._pads_edit
+        chosen = editing and tile is self._tile
+        live = self._tile_mirrors.get(id(tile))
+        picture = live.picture() if live else None
+        U.rrect(cr, x, y, w, h, 18)
+        if tile["kind"] == "map":
+            cr.set_source_rgba(0, 0, 0, 0.35 if layout["back"] else 0.0)
+            cr.fill()
+            if picture:
+                self._draw_live(cr, picture, x, y, w, h, tile["round"])
+            else:
+                U.text(cr, (live.message if live else "") or "Carte", x + w / 2, y + h / 2, 22, U.SUB, bold=False, max_w=w - 16)
+        elif on or style in ("solid", "glass"):
+            glass = style == "glass" and not on
+            cr.set_source_rgba(*(self.accent if on else (1.0, 1.0, 1.0) if glass else U.CARD), 0.15 if glass else 0.6 if on and layout["back"] else 1.0)
+            cr.fill()
+        cr.new_path()
+        bad = shown is not tile and not pads.Pads.free(layout["tiles"], shown, tile)
+        if editing or style in ("solid", "line", "glass") and tile["kind"] != "map":
+            U.rrect(cr, x, y, w, h, 18)
+            cr.set_source_rgb(*(U.RED if bad else self.accent if chosen or editing and style == "bare" else U.LINE if style == "solid" else U.SUB))
+            cr.set_line_width(4 if chosen else 2)
             cr.stroke()
+        ink = (0.01, 0.10, 0.13) if on and style in ("solid", "glass", "line") else U.TXT
+        if tile["kind"] == "stick":
+            self._draw_stick(cr, tile, x, y, w, h)
+        title = self._tile_title(tile)
+        if title and not (tile["kind"] == "stick" and not tile["name"]):
+            at = y + h - 20 if tile["kind"] in ("map", "stick") else y + h / 2
+            size = 20 if tile["kind"] in ("map", "stick") else max(17, min(34, h * 0.36))
+            if layout["back"] and style != "solid" or tile["kind"] == "map":  # lisible sur n'importe quelle image
+                for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                    U.text(cr, title, x + w / 2 + dx, at + dy, size, (0, 0, 0), max_w=w - 14)
+            U.text(cr, title, x + w / 2, at, size, ink, max_w=w - 14)
+        note = {"toggle": "Verrouillée"}.get(tile.get("how")) if tile["kind"] == "act" else dict(REPEAT_NAMES).get(tile.get("repeat")) if tile["kind"] == "macro" else None
+        if note and h > 110:
+            U.text(cr, note, x + w / 2, y + h - 18, 16, ink if on else U.SUB, bold=False, max_w=w - 14)
+        if chosen:  # la poignée : tirer pour changer la taille
+            cr.arc(x + w - 4, y + h - 4, 19, 0, 2 * math.pi)
+            cr.set_source_rgb(*self.accent)
+            cr.fill()
+            cr.set_source_rgb(0.01, 0.10, 0.13)
+            cr.set_line_width(3)
+            for d in (-7, 1):
+                cr.move_to(x + w - 4 + d + 6, y + h - 4 - 7)
+                cr.line_to(x + w - 4 - 7, y + h - 4 + d + 6)
+            cr.stroke()
+
+    def _draw_stick(self, cr, tile, x, y, w, h) -> None:
+        reach, cx, cy = min(w, h) * 0.38, x + w / 2, y + h / 2
+        cr.arc(cx, cy, reach * 1.12, 0, 2 * math.pi)
+        cr.set_source_rgba(*U.SUB, 0.6)
+        cr.set_line_width(3)
+        cr.stroke()
+        held = next((f for f in self._pad_fingers.values() if f[0] is tile), None)
+        dx, dy = self.gamepad.free.get(tile["side"], (0, 0)) if held else (0, 0)
+        cr.arc(cx + dx * reach, cy + dy * reach, reach * 0.48, 0, 2 * math.pi)
+        cr.set_source_rgb(*(self.accent if held else U.CARD_HI))
+        cr.fill()
+        U.text(cr, "G" if tile["side"] == "L" else "D", cx + dx * reach, cy + dy * reach, reach * 0.4, U.TXT)
+
+    def _draw_sheet_items(self, cr) -> None:
+        U.card(cr, U.M, 92, U.W - 2 * U.M, 70)
+        if self._recording is not None:
+            count = sum(e[1] == "down" for e in self._recording["events"])
+            cr.arc(U.M + 40, 127, 13, 0, 2 * math.pi)
+            cr.set_source_rgb(*U.RED)
+            cr.fill()
+            last = next((e[2] for e in reversed(self._recording["events"]) if e[1] == "down"), None)
+            U.text(cr, i18n.tf("Appuie dans l'ordre · {} touches", count) + (f" · {self._item_name(last)}" if last else ""), U.M + 70, 127, 26, U.TXT, "l", max_w=820)
+        elif not self._combo:
+            U.text(cr, "Touche une ou plusieurs touches : elles seront appuyées ensemble.", U.W / 2, 127, 25, U.SUB, bold=False, max_w=U.W - 80)
+        else:
+            wide = min(230.0, (U.W - 2 * U.M - 12) / len(self._combo) - 34)
+            for i in range(1, len(self._combo)):
+                U.text(cr, "+", U.M + 12 + i * (wide + 34) - 17, 127, 28, U.SUB)
+        chosen = {i for held in self._recording["held"].values() for i in held} if self._recording is not None else set(self._combo)
+        for items, name, x, y, w, h, round_ in _boxes(self._category):
+            on = all(i in chosen for i in items)
+            if round_:
+                cr.arc(x + w / 2, y + h / 2, min(w, h) / 2, 0, 2 * math.pi)
+            else:
+                U.rrect(cr, x, y, w, h, 16)
+            cr.set_source_rgb(*(self.accent if on else U.CARD_HI))
+            cr.fill()
             ink = (0.01, 0.10, 0.13) if on else U.TXT
-            U.text(cr, self._pad_title(b), x + w / 2, y + h / 2, 34, ink, max_w=w - 24)
-            if b["how"] != "hold":
-                U.text(cr, dict(HOW_NAMES)[b["how"]], x + w / 2, y + h - 24, 18, ink if on else U.SUB, bold=False, max_w=w - 20)
+            if name.startswith("arrow"):
+                U.arrow(cr, int(name[5:]), x + w / 2, y + h / 2, ink, 17)
+            else:
+                U.text(cr, name or self._item_name(items[0]), x + w / 2, y + h / 2, 30 if round_ else 26, ink, max_w=w - 14)
+        if self._category == "keyboard":
+            self._lit_keys = {int(i[2:]) for i in chosen if i.startswith("k:")}
+            self._draw_keys(cr)
+            self._lit_keys = set()
+        elif self._category == "pad":
+            for label, x in (("Stick gauche", 390), ("Stick droit", 822)):
+                U.text(cr, label, 14 + x, 252 + 410, 20, U.SUB, bold=False)
+            if not self.gamepad.ready():
+                U.text(cr, "La manette d'Armada ne répond pas pour l'instant.", U.W / 2, 252 + 196, 20, U.AMBER, bold=False, max_w=520)
+        elif self._category == "gyro":
+            U.text(cr, "La console fait comme si tu la penchais, tant que tu appuies.", U.W / 2, 252 + 468, 22, U.SUB, bold=False)
+        elif self._category == "other":
+            for label, y in (("RACCOURCIS", 18), ("SON ET MUSIQUE", 294), ("OMNITHOR", 456)):
+                U.text(cr, label, U.M + 8, 252 + y, 20, U.SUB, "l")
+
+    def _draw_sheet_macro(self, cr) -> None:
+        steps, x = self._draft["tile"]["steps"], 672.0
+        U.card(cr, U.M, 92, 640, 784, "")
+        U.text(cr, i18n.tf("Étapes : {}", len(steps)) if steps else "ÉTAPES", U.M + 22, 130, 22, U.SUB, "l")
+        total = sum(w for do, w in steps if do == "wait")
+        if steps:
+            U.text(cr, f"{total / 1000:.2f} s", U.M + 618, 130, 22, U.SUB, "r")
+        else:
+            for i, line in enumerate(("Touche « Enregistrer une suite », puis appuie", "sur les touches dans l'ordre voulu.")):
+                U.text(cr, line, U.M + 320, 440 + i * 44, 25, U.SUB, bold=False, max_w=590)
+        self._steps.setup("list", len(steps))
+        cr.save()
+        cr.rectangle(self._steps.x, self._steps.y, self._steps.w, self._steps.h)
+        cr.clip()
+        for i in self._steps.seen():
+            do, what = steps[i]
+            sx, sy, sw, sh = self._steps.place(i)
+            sx, sw = sx + 16, sw - 22
+            U.rrect(cr, sx, sy, sw, sh, 14)
+            cr.set_source_rgb(*(U.CARD_HI if i == self._step else U.FIELD))
+            cr.fill()
+            if i == self._step:
+                U.rrect(cr, sx, sy + 10, 7, sh - 20, 3)
+                cr.set_source_rgb(*self.accent)
+                cr.fill()
+            middle = sy + sh / 2
+            if do == "wait":
+                U.text(cr, i18n.tr("Attendre"), sx + 74, middle, 24, U.SUB, "l", False)
+                U.text(cr, f"{what} ms", sx + sw - 22, middle, 25, U.SUB, "r")
+            else:
+                U.arrow(cr, 108 if do == "down" else 103, sx + 40, middle, self.accent if do == "down" else U.SUB, 12)
+                U.text(cr, self._item_name(what), sx + 74, middle, 26, U.TXT, "l", max_w=sw - 250)
+                U.text(cr, "appuyer" if do == "down" else "relâcher", sx + sw - 22, middle, 20, U.SUB, "r", False)
+        cr.restore()
+        if self._steps.limit > 0:
+            part = max(60.0, self._steps.h ** 2 / (self._steps.h + self._steps.limit))
+            U.rrect(cr, U.M + 630, self._steps.y + (self._steps.h - part) * self._steps.offset / self._steps.limit, 6, part, 3)
+            cr.set_source_rgb(*U.SUB)
+            cr.fill()
+        U.text(cr, "Quand je touche la case", x + 4, 376, 22, U.SUB, "l", False)
+        chosen = 0 <= self._step < len(steps)
+        U.text(cr, "Étape choisie" if chosen else "Touche une étape pour la modifier.", x + 4, 512, 22, U.SUB, "l", False)
+
+    def _draw_sheet_zone(self, cr) -> None:
+        self._picker.draw(cr, self.mirror.picture(), self.mirror.box, self.accent, self.mirror.message or "En attente de l'image du jeu…")
+
+    def _draw_sheet_name(self, cr) -> None:
+        U.card(cr, U.M, 150, U.W - 2 * U.M, 150, "NOM DE LA CASE")
+        name = self._draft["tile"]["name"]
+        U.text(cr, name + "|" if name else self._tile_title(self._draft["tile"]) or "…", U.W / 2, 238, 44, self.accent if name else U.SUB, max_w=U.W - 100)
+        self._draw_keys(cr)
+
+    def _draw_sheet_back(self, cr) -> None:
+        U.text(cr, "ASPECT DES CASES", U.M + 8, 110, 20, U.SUB, "l")
+        U.text(cr, "IMAGE DE FOND", U.M + 8, 222, 20, U.SUB, "l")
+        note = ("Image en cours…" if self._back_wait else "Tes captures Steam et les images de Téléchargements/OmniThor" if self._backs else
+                "Aucune image : envoie-en une depuis la page web, ou prends l'écran du haut.")
+        U.text(cr, note, U.M + 8, 346, 20, U.SUB, "l", False, max_w=U.W - 60)
+
+    def _draw_pad_widget(self, cr, w) -> bool:
+        """Les éléments propres à cette page."""
+        down, cx = w.wid in self._pressed.values(), w.x + w.w / 2
+        if w.kind == "tile":  # un grand choix : icône, nom, une ligne d'explication
+            name, _, note = w.label.partition("\n")
+            U.rrect(cr, w.x, w.y, w.w, w.h, 22)
+            cr.set_source_rgb(*(U.CARD_HI if down else U.CARD))
+            cr.fill()
+            if w.w > 600:
+                U.icon(cr, w.icon, w.x + 90, w.y + w.h / 2, self.accent, 72)
+                U.text(cr, name, w.x + 180, w.y + w.h / 2 - 24, 34, U.TXT, "l", max_w=w.w - 200)
+                U.text(cr, note, w.x + 180, w.y + w.h / 2 + 28, 24, U.SUB, "l", False, max_w=w.w - 200)
+            else:
+                U.icon(cr, w.icon, cx, w.y + w.h / 2 - 46, self.accent, 62)
+                U.text(cr, name, cx, w.y + w.h / 2 + 24, 32, U.TXT, max_w=w.w - 24)
+                U.text(cr, note, cx, w.y + w.h / 2 + 66, 21, U.SUB, bold=False, max_w=w.w - 24)
+        elif w.kind == "chip":
+            U.rrect(cr, w.x, w.y, w.w, w.h, 29)
+            cr.set_source_rgb(*self.accent)
+            cr.fill()
+            U.text(cr, w.label, cx - 10, w.y + w.h / 2, 25, (0.01, 0.10, 0.13), max_w=w.w - 52)
+            U.icon(cr, "close", w.x + w.w - 24, w.y + w.h / 2, (0.01, 0.10, 0.13), 20)
+        elif w.kind == "thumb":
+            image = self._thumbs.get(w.wid[6:], (int(w.w), int(w.h)))
+            U.rrect(cr, w.x, w.y, w.w, w.h, 14)
+            chosen = self._layout()["back"] and w.label == self._layout()["back"]
+            cr.set_source_rgb(*U.FIELD)
+            cr.fill()
+            if image:
+                cr.set_source_surface(image, w.x + (w.w - image.get_width()) / 2, w.y + (w.h - image.get_height()) / 2)
+                cr.paint()
+            if chosen or down:
+                U.rrect(cr, w.x + 2, w.y + 2, w.w - 4, w.h - 4, 14)
+                cr.set_source_rgb(*self.accent)
+                cr.set_line_width(5)
+                cr.stroke()
+        else:
+            return False
+        return True

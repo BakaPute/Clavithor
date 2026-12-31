@@ -71,14 +71,26 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
     pipe.use_clock(Gst.SystemClock.obtain())
     pipe.set_start_time(Gst.CLOCK_TIME_NONE)  # comme le contrôle à distance : voir kvm_media.Capture
     pipe.set_base_time(0)
-    crop, state = pipe.get_by_name("crop"), {"due": 0.0, "slot": 0, "seen": 0}
+    crop, state = pipe.get_by_name("crop"), {"due": 0.0, "slot": 0, "seen": 0, "wanted": list(box), "size": None, "done": None, "sent": []}
 
     def measured(_pad, info):
         event = info.get_event()
         if event.type == Gst.EventType.CAPS:  # la vraie taille n'est connue qu'ici
             shape = event.parse_caps().get_structure(0)
-            for side, value in margins(box, shape.get_value("width"), shape.get_value("height")).items():
+            state["size"], state["done"] = (shape.get_value("width"), shape.get_value("height")), None
+            cut()
+        return Gst.PadProbeReturn.OK
+
+    def cut() -> None:
+        """La zone peut changer en route (zoom) : appliquée juste avant une image, dans le même fil que le découpage."""
+        if state["size"] and state["wanted"] != state["done"]:
+            state["done"] = state["wanted"]
+            for side, value in margins(state["done"], *state["size"]).items():
                 crop.set_property(side, value)
+
+    def before(_pad, _info):
+        cut()
+        state["sent"] = state["done"]
         return Gst.PadProbeReturn.OK
 
     def limited(_pad, _info):
@@ -89,7 +101,8 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         return Gst.PadProbeReturn.OK
 
     entry = pipe.get_by_name("entry")
-    entry.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, measured)
+    crop.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, measured)
+    crop.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, before)
     entry.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, limited)
 
     def ready(sink):
@@ -104,7 +117,7 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         finally:
             sample.get_buffer().unmap(data)
         state["seen"] += 1
-        tell(frame=slot)
+        tell(frame=slot, box=state["sent"])
         return Gst.FlowReturn.OK
 
     pipe.get_by_name("out").connect("new-sample", ready)
@@ -128,9 +141,16 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
 
     pipe.get_bus().add_signal_watch()
     pipe.get_bus().connect("message", failed)
-    # l'écran du bas ferme notre entrée pour nous arrêter, et le système la ferme s'il disparaît
-    GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
-                      lambda *args: loop.quit())
+
+    def orders() -> None:
+        # l'écran du bas ferme notre entrée pour nous arrêter, et le système la ferme s'il disparaît
+        for line in sys.stdin:
+            try:
+                state["wanted"] = clean_box(json.loads(line))
+            except ValueError:
+                continue
+        GLib.idle_add(loop.quit)
+    threading.Thread(target=orders, daemon=True).start()
     GLib.timeout_add(300, wake)
     if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
         raise RuntimeError("capture refusée")
@@ -144,17 +164,28 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
 class Mirror:
     """want(zone, taille) ou want(None). picture() rend la dernière image reçue, prête à dessiner."""
 
+    made = 0
+
     def __init__(self, on_frame=lambda: None, command=(sys.executable, os.path.abspath(__file__))) -> None:
         self.on_frame, self.command = on_frame, list(command)
-        self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), f"omnithor-mirror-{os.getpid()}")
+        Mirror.made += 1
+        self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), f"omnithor-mirror-{os.getpid()}-{Mirror.made}")
         self.wanted: tuple | None = None
         self.proc: subprocess.Popen | None = None
         self.message, self.frame_at, self._retry_at = "", 0.0, 0.0
         self._surfaces: list = []
         self._slot = -1
+        self.box: list[float] | None = None  # la zone que montre la dernière image
 
     def want(self, box, size: tuple[int, int] | None = None) -> None:
         wanted = None if box is None else (tuple(clean_box(box)), tuple(size))
+        if wanted and self.wanted and self.proc and wanted[1] == self.wanted[1] and wanted != self.wanted:
+            try:  # même taille : la capture en cours change de zone sans s'arrêter
+                self.proc.stdin.write(json.dumps(wanted[0]) + "\n")
+                self.proc.stdin.flush()
+                self.wanted = wanted
+            except OSError:
+                pass
         if wanted != self.wanted:
             self.stop()
             self.wanted, self.message, self._retry_at = wanted, "", 0.0
@@ -189,6 +220,7 @@ class Mirror:
             if proc is not self.proc:
                 break
             if "frame" in said:
+                self.box = said.get("box") or list(self.wanted[0] if self.wanted else (0, 0, 1, 1))
                 self._slot, self.frame_at, self.message = said["frame"], time.monotonic(), ""
             else:
                 self.message = str(said.get("error") or said.get("progress") or "")[:160]

@@ -9,7 +9,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 import history  # noqa: E402
 import mirror  # noqa: E402
-import pads  # noqa: E402
 import per_game  # noqa: E402
 
 
@@ -48,66 +47,6 @@ def test_a_capture_that_dies_leaves_the_screen_alive(tmp_path, monkeypatch):
     assert seen.proc is None
     seen.want(None)
     assert not seen.picture() and not Path(seen.path).exists()
-
-
-# -- touches ------------------------------------------------------------------------------------------------
-def button(**kw):
-    return {"x": 0, "y": 0, "w": 1, "h": 1, "keys": [30], "how": "hold", "name": "", **kw}
-
-
-def test_nothing_stays_pressed():
-    log = []
-    player = pads.Player(lambda code, down: log.append((code, down)), sleep=lambda s: None)
-    combo, lock, same = button(keys=[29, 31]), button(keys=[42], how="toggle"), button(keys=[29])
-    player.down(1, combo)
-    player.down(2, same)
-    player.up(1)
-    assert log == [(29, True), (31, True), (31, False)]   # Ctrl est encore tenu par l'autre bouton
-    player.up(2)
-    assert log[-1] == (29, False)
-    player.down(3, lock)
-    player.up(3)
-    assert log[-1] == (42, True) and player.on(lock)
-    player.down(3, lock)
-    player.up(3)
-    assert log[-1] == (42, False) and not player.on(lock)
-    player.down(4, lock)
-    player.down(5, combo)
-    player.release()
-    down = {}
-    for code, pressed in log:
-        down[code] = pressed
-    assert not any(down.values()) and not player.on(lock)
-    player.up(5)                                          # le doigt se lève après : rien de plus
-    assert log[-1][1] is False
-
-
-def test_a_sequence_presses_each_key_in_turn():
-    log = []
-    player = pads.Player(lambda code, down: log.append((code, down)), sleep=lambda s: None)
-    player.down(1, button(keys=[2, 2, 3], how="steps"))
-    end = time.monotonic() + 5
-    while len(log) < 6 and time.monotonic() < end:
-        time.sleep(0.005)
-    assert log == [(2, True), (2, False), (2, True), (2, False), (3, True), (3, False)]
-
-
-def test_buttons_never_overlap_and_survive_a_bad_file(tmp_path):
-    path = tmp_path / "pads.json"
-    path.write_text(json.dumps({"": [button(), button(), button(x=5, w=2), button(x=1, keys=["a"]), button(x=2, keys=[999]),
-                                     button(x=3, how="?", name="n" * 99), "non"], "42": [button(x=4)]}))
-    store = pads.Pads(str(path))
-    assert [(b["x"], b["how"], len(b["name"])) for b in store.layouts[""]] == [(0, "hold", 0), (3, "hold", pads.MAX_NAME)]
-    mine = store.shown("42")
-    assert store.own("42") and mine[0]["x"] == 4 and store.shown("7") is store.layouts[""] and store.shown(None) is store.layouts[""]
-    shared = store.layouts[""]
-    assert not store.reshape(shared, shared[0], x=3) and store.reshape(shared, shared[0], w=2, h=2)
-    assert not store.reshape(shared, shared[0], w=2, x=5)
-    store.set_own("7", True)
-    store.shown("7")[0]["keys"].append(5)
-    assert shared[0]["keys"] == [30]                      # une copie, pas les mêmes boutons
-    store.set_own("7", False)
-    assert pads.Pads(str(path)).layouts.keys() == {"", "42"}
 
 
 # -- réglages par jeu ---------------------------------------------------------------------------------------

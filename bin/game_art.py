@@ -42,32 +42,53 @@ def find(appid: str, home: str | None = None) -> str | None:
 
 def load_square(path: str, size: int):
     """Une surface carrée, la partie centrale de l'image."""
-    import cairo
     import gi
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import GdkPixbuf
     pixbuf = GdkPixbuf.Pixbuf.new_from_file(path)
     w, h = pixbuf.get_width(), pixbuf.get_height()
     side = min(w, h)
-    pixbuf = pixbuf.new_subpixbuf((w - side) // 2, (h - side) // 2, side, side).scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+    return _surface(pixbuf.new_subpixbuf((w - side) // 2, (h - side) // 2, side, side).scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR))
+
+
+def _surface(pixbuf):
+    import cairo
+    width, height = pixbuf.get_width(), pixbuf.get_height()
     if not pixbuf.get_has_alpha():
         pixbuf = pixbuf.add_alpha(False, 0, 0, 0)
     # GdkPixbuf range R V B A ; cairo veut B V R A, couleurs multipliées par l'opacité
     stride, pixels = pixbuf.get_rowstride(), pixbuf.get_pixels()
-    data = bytearray(b"".join(pixels[y * stride:y * stride + size * 4] for y in range(size)))
+    data = bytearray(b"".join(pixels[y * stride:y * stride + width * 4] for y in range(height)))
     if any(a != 255 for a in data[3::4]):
         for i in range(0, len(data), 4):
             a = data[i + 3]
             data[i], data[i + 1], data[i + 2] = data[i] * a // 255, data[i + 1] * a // 255, data[i + 2] * a // 255
     data[0::4], data[2::4] = data[2::4], data[0::4]
-    return cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, size, size, size * 4)
+    return cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, width, height, width * 4)
+
+
+def _fitted(path: str, width: int, height: int):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, width, height, True)
+
+
+def load_fit(path: str, size: tuple[int, int]):
+    """Une surface qui tient dans size, sans déformer l'image."""
+    return _surface(_fitted(path, *size))
+
+
+def shrink(path: str, target: str, width: int, height: int) -> None:
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    _fitted(path, width, height).savev(target, "png", [], [])
 
 
 class Art:
     """get() répond tout de suite : l'image si elle est prête, sinon rien, et elle est préparée à côté."""
 
-    def __init__(self, on_ready=lambda: None, home: str | None = None, load=load_square) -> None:
-        self.on_ready, self.home, self.load = on_ready, home, load
+    def __init__(self, on_ready=lambda: None, home: str | None = None, load=load_square, seek=None) -> None:
+        self.on_ready, self.home, self.load, self.seek = on_ready, home, load, seek or find
         self._ready: OrderedDict = OrderedDict()
         self._asked: set = set()
         self._jobs: queue.LifoQueue = queue.LifoQueue()  # ce qui vient d'apparaître à l'écran d'abord
@@ -90,7 +111,7 @@ class Art:
         while True:
             key = self._jobs.get()
             try:
-                path = find(key[0], self.home)
+                path = self.seek(key[0], self.home)
                 image = self.load(path, key[1]) if path else None
             except Exception:  # image abîmée ou format inconnu : la tuile à initiales suffit
                 image = None

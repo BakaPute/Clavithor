@@ -14,6 +14,8 @@ import atomic_json
 
 FILES = ("config.json", "ui.json", "rgb.json", "tuning.json", "per-game.json", "maps.json", "pads.json", "history.json")
 PROFILES = "lsfg/conf.toml"
+BACKS = "backgrounds"  # les fonds de la page Touches
+MAX_BACKS = 40
 MARK = "omnithor.json"
 MAX_FILE = 4 << 20
 NAME = "OmniThor reglages {}.zip"
@@ -29,6 +31,9 @@ def make(settings: str, folder: str, now: float | None = None) -> str:
             source = os.path.join(settings, name)
             if os.path.isfile(source) and os.path.getsize(source) <= MAX_FILE:
                 z.write(source, name)
+        for source in sorted(glob.glob(os.path.join(glob.escape(settings), BACKS, "*.png")))[-MAX_BACKS:]:
+            if os.path.getsize(source) <= MAX_FILE:
+                z.write(source, f"{BACKS}/{os.path.basename(source)}", zipfile.ZIP_STORED)
     os.replace(path + ".part", path)
     return path
 
@@ -40,7 +45,8 @@ def read(path: str) -> dict[str, bytes]:
             if json.loads(z.read(MARK)).get("omnithor") != 1:
                 raise ValueError("version inconnue")
             found = {}
-            for name in (*FILES, PROFILES):
+            backs = [n for n in z.namelist() if re.fullmatch(BACKS + r"/[\w-]+\.png", n)][:MAX_BACKS]
+            for name in (*FILES, PROFILES, *backs):
                 try:
                     info = z.getinfo(name)
                 except KeyError:
@@ -74,6 +80,12 @@ def restore(path: str, settings: str, lsfg=None) -> None:
     os.makedirs(settings, exist_ok=True)
     for name, data in found.items():
         if name == PROFILES:
+            continue
+        if name.startswith(BACKS + "/"):
+            target = os.path.join(settings, name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as f:
+                f.write(data)
             continue
         content = json.loads(data)
         if name == "per-game.json" and isinstance(content, dict):

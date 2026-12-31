@@ -191,6 +191,9 @@ def arrow(cr, code, cx, cy, color, size=15.0):
 
 def icon(cr, name, cx, cy, color, size=30.0):
     """Icônes au trait, dessinées : la police de la Thor n'a pas de pictogrammes."""
+    if name.startswith("arrow"):
+        arrow(cr, int(name[5:]), cx, cy, color, size * 0.45)
+        return
     u = size / 24.0
     cr.save()
     cr.translate(cx - 12 * u, cy - 12 * u)
@@ -440,6 +443,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._shelf_tid: int | None = None
         self._shelf_seen: tuple = ()  # (présentation, jeux, jeu choisi) déjà montrés
         self._shelf_clock: float | None = None
+        self._lit_keys: set[int] = set()  # touches choisies, sur la page Touches
         self._shelf_down, self._shelf_at = -1, (0.0, 0.0)
         self.art = game_art.Art(lambda: GLib.idle_add(self._redraw))
         self._started = False
@@ -618,7 +622,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self.screen_off = True
 
     def update_mode_bounds(self) -> None:
-        if self.mode == "split" or self.mode == "pads" and self._pad_open is not None:
+        if self.mode == "split" or self.mode == "pads" and self._sheet:
             self.kb_layout.update_bounds(0, 450.0, W, NAV_Y - 450.0)
         else:
             self.kb_layout.update_bounds(0, TOP_H + 4, W, NAV_Y - TOP_H - 4)
@@ -648,8 +652,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
         self.game.show(self.mode == "game" and not self.screen_off and not self.ui_hidden)
         self._watch_map()
-        if self.mode != "pads" or self.screen_off or self.ui_hidden:
-            self.player.release()
+        self._watch_tiles()
+        if not self._pads_on():
+            self._pads_release()
         self._watch_tune()
 
     def set_mode(self, mode: str, restart_hint: bool = True) -> None:
@@ -658,6 +663,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             self._pads_leave()
         super().set_mode(mode, restart_hint)
         self._watch_map()
+        self._watch_tiles()
 
     # -- réglages propres à un jeu ----------------------------------------------------------------------
     def _now_set(self) -> dict:
@@ -733,7 +739,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def cleanup(self) -> None:
         self.receiver.stop()
-        self.player.release()
+        self._pads_release()
+        for live in self._tile_mirrors.values():
+            live.stop()
         self.mirror.stop()
         self.dash.set_active(False)
         self.game.stop()
@@ -2198,7 +2206,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         shift = kb.shift_active or kb.caps_lock
         for row in kb.rows:
             for k in row:
-                on = self.active_key_press == k.code or bool(k.special and mods.active(k.special))
+                on = self.active_key_press == k.code or k.code in self._lit_keys or bool(k.special and mods.active(k.special))
                 rrect(cr, k.x, k.y, k.w, k.h, 14)
                 cr.set_source_rgb(*(self.accent if on else CARD_HI if k.special or len(k.label) > 1 else CARD))
                 cr.fill()
@@ -2221,7 +2229,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
                     text(cr, k.alt_label, k.x + k.w - 8, k.y + k.h - 18, 19, lit, "r")
 
     def _draw_widget(self, cr, w: Widget) -> None:
-        if self._draw_list_widget(cr, w):
+        if self._draw_list_widget(cr, w) or self._draw_pad_widget(cr, w):
             return
         down = w.wid in self._pressed.values()
         on = w.kind in ("tab", "toggle", "switch", "segment") and bool(w.value())

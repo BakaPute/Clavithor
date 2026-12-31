@@ -25,7 +25,7 @@ def test_every_line_has_all_languages_and_keeps_its_blanks():
 def test_texts_drawn_on_the_bottom_screen_are_translated():
     """Toute phrase française avec accent ou de plusieurs mots passée à l'écran doit être dans la table."""
     missing = []
-    for name in ("ui", "page_map", "page_pads", "page_share"):
+    for name in ("ui", "page_map", "page_pads", "page_share", "zonepick"):
         for node in ast.walk(ast.parse((ROOT / f"bin/{name}.py").read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in (
                     "text", "say", "tf", "Widget", "card", "_sure", "_r_note", "_r_select", "_r_switch", "_r_button", "_r_shown"):
@@ -65,3 +65,10 @@ def test_web_page_is_left_alone_in_french():
     assert i18n_web.translate(PAGE, "fr") == PAGE
     english = i18n_web.translate(PAGE, "en")
     assert '<html lang="en">' in english and "Sign in" in english and english.count("</body>") == 1
+
+
+def test_every_action_of_the_keys_page_has_its_translation():
+    import pad_items
+    names = [*pad_items.MOUSE.values(), *pad_items.MOVES.values(), *pad_items.TURNS.values(), *pad_items.STICK.values(), *pad_items.ACTIONS.values(),
+             *(n for n, _ in (*pad_items.MEDIA, *pad_items.READY)), *(t for _, name, note, _ in pad_items.TYPES for t in (name, note))]
+    assert [n for n in names if n not in i18n.T and n != "Alt + Tab"] == []

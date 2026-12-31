@@ -88,12 +88,12 @@ No other plugin to install, no launch options to type.
 
 ## 🗺️ The minimap on the bottom screen
 
-<div align="center"><img src="docs/images/en/map.png" width="860" alt="Left, choosing the area on the game's picture; right, the minimap in large"></div>
+<div align="center"><img src="docs/images/map.jpg" width="860" alt="On a real Thor (interface in French). Left, choosing the area on the game's picture; right, the minimap in large"></div>
 
 **OmniThor copies a piece of the top screen live**: the minimap, the inventory, your health, anything. Nothing to change in the game.
 
 1. Start your game, then **Quick → Map → Choose the area**.
-2. Move the frame with a finger, pull its corners, then **OK**. **Round map** cuts out a circle.
+2. Pick a corner: the picture zooms in on it. Move the frame or pull its corners, **pinch to zoom** up to 8 times, and finish with the arrows, to the pixel. **Round map** cuts out a circle. **OK**.
 3. **Fullscreen** gives it the whole bottom screen; a tap leaves it.
 
 The area is remembered for each game. The capture only runs while the page is shown, in Game Mode.
@@ -102,7 +102,21 @@ The area is remembered for each game. The capture only runs while the page is sh
 
 <div align="center"><img src="docs/images/en/pads.png" width="860" alt="Buttons placed on a grid, and the choice of their keys"></div>
 
-**Quick → Keys**: place your own buttons where you like, one to four cells wide. A key, a shortcut, a click, or a **sequence of keys** played in one go. Held while you press, or locked from one tap to the next. The same for every game, or a game with its own.
+**Quick → Keys → Edit**, then tap where you want a tile. You choose **the type** first, and only then its keys:
+
+- **Keyboard, numpad, mouse**
+- **Controller**: buttons, D-pad, triggers, sticks. The Thor's own controller answers, so the game sees no second player
+- **Gyroscope**: tilt, turn, roll
+- **Touch**: a mini trackpad, a point or an area of the top screen
+- **Map**: a piece of the top screen, live, and touchable if you like
+- **Macro**: tap **Record** and play your sequence, then adjust each step and each delay. Once, while held, or in a loop
+- **Other**: Steam shortcuts, sound, OmniThor pages
+
+Everything combines: `Ctrl + A`, or left stick up + X. On the page, **drag a tile to move it, pull its corner to resize it**, rename or duplicate it. The same tiles for every game, or a game with its own.
+
+<div align="center"><img src="docs/images/en/pads-back.png" width="860" alt="Choosing a background, and tiles placed on an inventory picture"></div>
+
+**A background behind your tiles**: open the game's inventory, **Background and look → Capture the top screen**, and place your tiles on it. A Steam screenshot or a picture sent from the web page works too.
 
 <img src="docs/images/en/history.png" width="430" align="right" alt="Play time, FPS, temperatures and battery per game">
 
