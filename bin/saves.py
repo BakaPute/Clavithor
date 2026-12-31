@@ -16,6 +16,7 @@ import zlib
 import game_info
 
 KEPT = 6
+TRIES, AGAIN_S = 3, 0.5
 MAX_FILE, MAX_TOTAL = 256 << 20, 2 << 30
 PREFIX = "pfx/drive_c/users/steamuser"
 PLACES = ("Documents", "Saved Games", "AppData/Roaming", "AppData/Local", "AppData/LocalLow", "My Documents")
@@ -106,6 +107,24 @@ def _free_name(folder: str, now: float | None, end: str) -> str:
         now += 1
 
 
+def _pack(found: dict[str, str], path: str) -> bool:
+    """Faux si le jeu écrivait dans un fichier pendant qu'on le copiait : il serait à moitié ancien, à moitié neuf."""
+    def state(source: str) -> tuple:
+        stat = os.stat(source)
+        return stat.st_size, stat.st_mtime_ns, stat.st_ino
+
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+        for name, source in sorted(found.items()):
+            try:
+                before = state(source)
+                z.write(source, name)
+                if state(source) != before:
+                    return False
+            except FileNotFoundError:  # remplacé à cet instant
+                return False
+    return True
+
+
 def make(appid: str, home: str, now: float | None = None, before: bool = False, spare: str = "") -> str:
     """Copie les sauvegardes actuelles ; rend l'identifiant de la copie. spare : une copie dont on a encore besoin."""
     if not appid.isdigit():
@@ -120,9 +139,13 @@ def make(appid: str, home: str, now: float | None = None, before: bool = False, 
         os.makedirs(folder, exist_ok=True)
         path = _free_name(folder, now, "-avant" if before else "")
         try:
-            with zipfile.ZipFile(path + ".part", "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
-                for name, source in sorted(found.items()):
-                    z.write(source, name)
+            for _ in range(TRIES):
+                if _pack(found, path + ".part"):
+                    break
+                time.sleep(AGAIN_S)
+                found = files(appid, home)
+            else:
+                raise SavesError("Le jeu est en train d'enregistrer : recommence dans un instant")
             os.replace(path + ".part", path)
         finally:
             if os.path.exists(path + ".part"):

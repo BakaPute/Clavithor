@@ -185,6 +185,28 @@ def test_a_full_disk_while_going_back_changes_nothing(console, monkeypatch):
     assert save.read_text() == cloud.read_text() == "deux" and not list(home.rglob("*.omnithor"))
 
 
+def test_a_save_being_written_is_copied_again(console, monkeypatch):
+    home, user = console
+    save, real, count = user / "Documents/Jeu/partie1.sav", zipfile.ZipFile.write, []
+
+    def busy(self, source, name):
+        real(self, source, name)
+        if source == str(save):
+            count.append(1)
+            if len(count) <= writes[0]:
+                save.write_text("x" * (10 + len(count)))                       # le jeu enregistre à cet instant
+    monkeypatch.setattr(zipfile.ZipFile, "write", busy)
+    monkeypatch.setattr(saves, "AGAIN_S", 0.01, raising=False)
+    writes = [1]
+    made = saves.make("42", str(home))
+    with zipfile.ZipFile(saves.path_of("42", made, str(home))) as z:
+        assert z.read("pc/Documents/Jeu/partie1.sav").decode() == save.read_text() and len(count) == 2
+    writes[0], count[:] = 99, []
+    with pytest.raises(saves.SavesError):
+        saves.make("42", str(home))
+    assert [c["id"] for c in saves.copies("42", str(home))] == [made] and not list(home.rglob("*.part"))
+
+
 # -- entre deux Thor ----------------------------------------------------------------------------------------
 @pytest.fixture
 def receiver(tmp_path):

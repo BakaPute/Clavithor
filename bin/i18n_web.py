@@ -5,6 +5,7 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
+    "Le jeu est en train d'enregistrer : recommence dans un instant": ("The game is saving: try again in a moment", "El juego está guardando: vuelve a intentarlo en un momento", "Das Spiel speichert gerade: gleich nochmal versuchen", "Il gioco sta salvando: riprova tra un istante"),
     "Copie abîmée ou disque plein : rien n'a été changé": ("Damaged copy or full disk: nothing was changed", "Copia dañada o disco lleno: no se ha cambiado nada", "Kopie beschädigt oder Speicher voll: nichts wurde geändert", "Copia danneggiata o disco pieno: non è cambiato nulla"),
     "Ce zip est abîmé": ("This zip is damaged", "Este zip está dañado", "Dieses ZIP ist beschädigt", "Questo zip è danneggiato"),
     "Jeu inconnu": ("Unknown game", "Juego desconocido", "Unbekanntes Spiel", "Gioco sconosciuto"),
