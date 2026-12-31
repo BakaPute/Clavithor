@@ -180,6 +180,8 @@ class State:
     def open_session(self, codec: str, view: str = "both", game: dict | None = None,
                      fast: bool = True, page: str = "", asked: bool = True) -> tuple[str, list]:
         with self.lock:
+            if self.portal:
+                self.portal.start()  # la console peut demander l'accord : ce n'est pas un blocage
             self.busy_since = time.monotonic()
             try:
                 return self._open(codec, view if view in VIEWS else "both", game, fast, page, asked)

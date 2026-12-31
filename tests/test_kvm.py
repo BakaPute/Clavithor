@@ -557,6 +557,17 @@ def test_nothing_is_received_once_the_connection_is_closed():
     assert len(said) == 1
 
 
+def test_waiting_for_the_owner_to_allow_the_desktop_is_not_a_blockage():
+    """KDE asks on the console the first time: answering within a minute must not restart the server."""
+    import threading
+    state = kvm_server.State.__new__(kvm_server.State)
+    seen = []
+    state.lock, state.busy_since, state.session, state.page = threading.Lock(), None, None, ""
+    state.portal = type("Portal", (), {"start": lambda self: seen.append(state.busy_since)})()
+    state._open = lambda *a: (seen.append(state.busy_since is not None), ("sdp", []))[1]
+    assert state.open_session("vp8") == ("sdp", []) and seen == [None, True] and state.busy_since is None
+
+
 def test_the_reason_of_a_refused_upload_reaches_the_page(monkeypatch, tmp_path):
     import http.client
     import os
