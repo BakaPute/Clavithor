@@ -178,3 +178,45 @@ def test_pictures_left_by_a_program_that_died_are_removed(tmp_path, monkeypatch)
         (tmp_path / name).touch()
     mirror.sweep()
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(names[1:])
+
+
+def test_a_long_first_download_is_not_mistaken_for_a_frozen_capture(tmp_path, monkeypatch):
+    script = tmp_path / "fake.py"
+    script.write_text("import json, sys\nprint(json.dumps({'progress': 'téléchargement'}), flush=True)\nsys.stdin.read()\n")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    ahead, real = [0.0], time.monotonic
+    monkeypatch.setattr(mirror.time, "monotonic", lambda: real() + ahead[0])
+    seen = mirror.Mirror(command=[sys.executable, str(script)])
+    want = lambda: seen.want([0, 0, 1, 1], (16, 8))  # noqa: E731
+    want()
+    first, end = seen.proc, real() + 5
+    try:
+        while not seen.message and real() < end:
+            time.sleep(0.02)
+        ahead[0] = 600.0                       # dix minutes de Wi-Fi lent
+        want()
+        time.sleep(0.2)
+        assert first.poll() is None
+        ahead[0] = 1200.0
+        want()
+        assert first.wait(timeout=3)
+    finally:
+        seen.stop()
+        first.kill()
+
+
+def test_a_capture_frozen_before_its_first_word_is_replaced_soon(tmp_path, monkeypatch):
+    script = tmp_path / "fake.py"
+    script.write_text("import sys\nsys.stdin.read()\n")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    ahead, real = [0.0], time.monotonic
+    monkeypatch.setattr(mirror.time, "monotonic", lambda: real() + ahead[0])
+    seen = mirror.Mirror(command=[sys.executable, str(script)])
+    seen.want([0, 0, 1, 1], (16, 8))
+    first, ahead[0] = seen.proc, 50.0
+    try:
+        seen.want([0, 0, 1, 1], (16, 8))
+        assert first.wait(timeout=3)
+    finally:
+        seen.stop()
+        first.kill()

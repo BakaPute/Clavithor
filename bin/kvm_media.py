@@ -30,8 +30,8 @@ PLUGIN_ROOT = os.path.expanduser("~/.local/share/omnithor-gst")
 TOKEN_PATH = os.path.expanduser("~/.config/omnithor/kvm/portal-token")
 
 
-def _run(cmd, **kw) -> str:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=True, **kw).stdout
+def _run(cmd, timeout: float = 180, **kw) -> str:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=True, **kw).stdout
 
 
 PLUGIN_FOLDER = "usr/lib64/gstreamer-1.0"
@@ -168,7 +168,7 @@ def listed_sources() -> dict:
 def screen_sources() -> dict:
     if shutil.which("pw-dump"):
         try:
-            return gamescope_sources(_run(["pw-dump"]))
+            return gamescope_sources(_run(["pw-dump"], timeout=8))
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     return listed_sources()

@@ -21,6 +21,8 @@ FPS = 25
 SLOTS = 2
 SILENT_S = 4.0
 LOST_S = 15.0        # plus aucun signe du programme qui filme : il est figé
+BEGIN_S = 30.0       # le temps de plus qu'on lui laisse pour démarrer
+DOWNLOAD_S = 900.0   # la première fois, il peut avoir un module à télécharger
 EMPTY_S = (8.0, 16.0, 32.0, 60.0)    # sans première image, il repart à neuf
 MIN_PART = 0.05
 SOURCE_SIZE = (1920, 1080)
@@ -326,7 +328,7 @@ class Mirror:
             self._slot = -1
             self.proc = subprocess.Popen([*self.command, self.path, json.dumps([list(box), [width, height]])],
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-            self.heard_at = time.monotonic() + 90  # la première fois, il peut avoir un module à télécharger
+            self.heard_at = time.monotonic() + BEGIN_S
         except OSError as err:
             self.message, self._retry_at = str(err)[:120], time.monotonic() + 10
             return
@@ -342,6 +344,8 @@ class Mirror:
                 break
             if "tick" in said or "note" in said:
                 self.heard_at = time.monotonic()
+            elif "progress" in said:
+                self.heard_at = time.monotonic() + DOWNLOAD_S
             if "frame" in said:
                 self.box = said.get("box") or list(self.wanted[0] if self.wanted else (0, 0, 1, 1))
                 self._slot, self.frame_at, self.message = said["frame"], time.monotonic(), ""
