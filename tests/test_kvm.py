@@ -452,3 +452,36 @@ def test_the_server_leaves_only_once_its_capture_has_stopped(ended):
     assert kvm_server.leave(SimpleNamespace(session=session, input=keys)) is ended
     assert done == ["released", True, "closed"]
     assert kvm_server.leave(SimpleNamespace(session=None, input=None))
+
+
+def test_switching_a_frozen_server_off_does_not_block_the_touch_screen(monkeypatch, tmp_path):
+    import time
+    import kvm_control
+    server = tmp_path / "server.py"
+    server.write_text("import json, os, time\nprint(json.dumps({'code': '1', 'pid': os.getpid()}), flush=True)\ntime.sleep(30)\n")
+    asked = []
+    monkeypatch.setattr(kvm_control, "SERVER", str(server))
+    monkeypatch.setattr(kvm_control, "FLAG", str(tmp_path / "flag"))
+    monkeypatch.setattr(kvm_control, "PATIENCE_S", 0.6, raising=False)
+    monkeypatch.setattr(kvm_control.capture_stall, "ask", lambda: asked.append(True))
+    monkeypatch.setattr(kvm_control.top_feed, "forget", lambda: None)
+    control = kvm_control.KvmControl()
+    control.start()
+    assert wait_for(lambda: control.info.get("pid"))
+    first, pid = control.proc, control.info["pid"]
+    began = time.monotonic()
+    control.stop()
+    assert time.monotonic() - began < 0.3 and not control.running
+    control.start()                                                # remis aussitôt : il attend que le port soit libre
+    assert control.running and first.poll() is None
+    assert wait_for(lambda: control.info.get("pid") not in (None, pid)) and first.poll() is not None and asked
+    control.stop()
+    control.start()
+    control.stop()                                                 # le dernier mot l'emporte
+    time.sleep(1.0)
+    assert not control.running and control.proc is None and not kvm_control.wanted()
+    control.start()
+    assert wait_for(lambda: control.info.get("pid"))
+    last = control.proc
+    control.stop(forget=False)                                     # l'écran du bas s'arrête : lui attend
+    assert last.poll() is not None and kvm_control.wanted()

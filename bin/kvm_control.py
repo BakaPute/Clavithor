@@ -19,6 +19,7 @@ def wanted() -> bool:
     return os.path.exists(FLAG)
 
 
+PATIENCE_S = 3.0  # le temps laissé au serveur pour rendre gamescope
 RESTART = 75  # le serveur s'est arrêté lui-même pour repartir de zéro (vidéo bloquée)
 CALM_S = 600.0
 
@@ -31,19 +32,39 @@ class KvmControl:
         self.proc: subprocess.Popen | None = None
         self.info: dict = {}
         self._restarts: list[float] = []
+        self._ending: threading.Thread | None = None  # l'ancien serveur s'arrête : le port n'est pas encore libre
+        self._queued = False                          # remis en marche pendant ce temps
+        self._lock = threading.RLock()
 
     @property
     def running(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        proc = self.proc
+        return self._queued or proc is not None and proc.poll() is None
 
     def start(self) -> None:
-        if self.running:
-            return
-        self.info = {}
-        try:
-            os.close(os.open(FLAG, os.O_WRONLY | os.O_CREAT, 0o600))
-        except OSError:
-            pass  # sans ce fichier, il faudra réactiver après un changement de mode
+        with self._lock:
+            if self.running:
+                return
+            self.info = {}
+            try:
+                os.close(os.open(FLAG, os.O_WRONLY | os.O_CREAT, 0o600))
+            except OSError:
+                pass  # sans ce fichier, il faudra réactiver après un changement de mode
+            if self._ending and self._ending.is_alive():
+                self._queued = True
+                threading.Thread(target=self._start_after, args=(self._ending,), daemon=True).start()
+            else:
+                self._launch()
+
+    def _start_after(self, ending: threading.Thread) -> None:
+        ending.join()
+        with self._lock:
+            if self._queued and ending is self._ending:
+                self._queued = False
+                self._launch()
+        self.changed()
+
+    def _launch(self) -> None:
         try:
             now = time.monotonic()
             self._restarts = [at for at in self._restarts if now - at < CALM_S]
@@ -87,14 +108,23 @@ class KvmControl:
         """forget=False : le clavier s'arrête (changement de mode), le prochain relancera le serveur."""
         if forget and os.path.exists(FLAG):
             os.remove(FLAG)
-        proc, self.proc, self.info = self.proc, None, {}
-        if not proc:
-            return
+        with self._lock:
+            self._queued = False
+            proc, self.proc, self.info = self.proc, None, {}
+            if proc:  # dans son propre fil : figé, il bloquerait l'écran tactile trois secondes
+                self._ending = threading.Thread(target=self._end, args=(proc,), daemon=True)
+                self._ending.start()
+            ending = self._ending
+        if ending and not forget:
+            ending.join(PATIENCE_S + 1)
+
+    def _end(self, proc) -> None:
         try:
             proc.stdin.close()
-            proc.wait(timeout=3)
+            proc.wait(timeout=PATIENCE_S)
         except (OSError, subprocess.TimeoutExpired):
             proc.kill()
+            proc.wait()
             capture_stall.ask()  # tué net, il emporte des tampons de gamescope
         top_feed.forget()
         self.changed()
