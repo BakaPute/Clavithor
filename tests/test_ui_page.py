@@ -53,3 +53,33 @@ def test_a_damaged_settings_file_never_stops_the_screen_from_starting(tmp_path):
     path.write_text("[1]")
     assert ui.read_prefs(str(path), usual) == usual
     assert ui.read_prefs(str(tmp_path / "absent"), usual) == usual
+
+
+def test_the_sharing_page_never_reads_the_disk_while_drawing(tmp_path, monkeypatch):
+    import threading
+    share, files = ui.page_share, ui.page_share.kvm_files
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    (shots / "perdu.jpg").symlink_to(tmp_path / "absent")                      # un lien cassé arrêtait le dessin de la page
+    (shots / "bon.jpg").write_bytes(b"x")
+    main, seen = threading.current_thread(), []
+
+    def note(answer):
+        def ask(*_):
+            seen.append(threading.current_thread() is main)
+            return answer
+        return ask
+    monkeypatch.setattr(files, "screenshot_dirs", note([str(shots)]))
+    monkeypatch.setattr(files, "listing", note({"entries": [{"path": "/x/a.zip", "name": "a.zip", "dir": False}]}))
+    monkeypatch.setattr(files, "download_dir", note(str(tmp_path)))
+    monkeypatch.setattr(share.settings_backup, "listing", lambda folder: [])
+    app = modern_app.make(tmp_path, "settings")
+    app._share_init()
+    app._others, app._other = [{"address": "a", "name": "b"}], "a"
+    app._page_share()
+    end = time.monotonic() + 3
+    while len(app._parcels()) < 4 and time.monotonic() < end:
+        time.sleep(0.01)
+    app._page_share()
+    assert [p[0] for p in app._parcels()] == ["settings", "text", str(shots / "bon.jpg"), "/x/a.zip"]
+    assert seen and not any(seen)

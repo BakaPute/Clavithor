@@ -24,6 +24,7 @@ class SharePage:
         self._backups: list[str] = []
         self._backup: str | None = None      # celle choisie dans la liste
         self._backups_at = 0.0
+        self._files: list[tuple[str, str]] = []  # ce qu'on peut envoyer, cherché à côté : le disque peut être lent
         self._others: list[dict] = []        # les Thor trouvées
         self._other: str | None = None
         self._typed = ""                     # le code en cours de saisie
@@ -73,10 +74,19 @@ class SharePage:
         return [[U.Widget(wid, 0, 0, 0, 80, "choice", label, lambda: None, lambda: value)]]
 
     def _parcels(self) -> list[tuple[str, str]]:
-        found = [("settings", "Mes réglages"), ("text", "Mon presse-papiers")]
-        shots = sorted((p for d in kvm_files.screenshot_dirs() for p in glob.glob(os.path.join(glob.escape(d), "*.jpg"))), key=os.path.getmtime)
+        return [("settings", "Mes réglages"), ("text", "Mon presse-papiers"), *self._files]
+
+    @staticmethod
+    def _look_files() -> list[tuple[str, str]]:
+        """La dernière capture d'écran et les derniers fichiers reçus."""
+        shots, found = [], []
+        for path in (p for d in kvm_files.screenshot_dirs() for p in glob.glob(os.path.join(glob.escape(d), "*.jpg"))):
+            try:
+                shots.append((os.path.getmtime(path), path))
+            except OSError:  # effacée entre-temps, lien cassé
+                pass
         if shots:
-            found.append((shots[-1], "Ma dernière capture d'écran"))
+            found.append((max(shots)[1], "Ma dernière capture d'écran"))
         try:
             entries = [e for e in kvm_files.listing("")["entries"] if not e["dir"]][:12]
         except OSError:
@@ -89,8 +99,9 @@ class SharePage:
             found = settings_backup.listing(kvm_files.download_dir())
         except OSError:
             found = []
-        if found != self._backups:
-            self._backups = found
+        files = self._look_files()
+        if (found, files) != (self._backups, self._files):
+            self._backups, self._files = found, files
             U.GLib.idle_add(self._redraw)
 
     def _backup_make(self) -> None:
