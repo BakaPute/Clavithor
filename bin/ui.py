@@ -578,13 +578,28 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self.lights["owner"] = owner
         self._save_lights()
 
+    _lights_at, _lights_due = 0.0, False
+
     def _save_lights(self) -> None:
+        """Pendant un glissement, cinq fois par seconde suffisent : chaque écriture attend le disque."""
         self.lights = rgb.clean(self.lights)
+        if self._lights_due:
+            return
+        wait = self._lights_at + 0.2 - time.monotonic()
+        if wait <= 0:
+            self._save_lights_now()
+        else:
+            self._lights_due = True
+            GLib.timeout_add(max(1, int(wait * 1000)), self._save_lights_now)
+
+    def _save_lights_now(self) -> bool:
+        self._lights_at, self._lights_due = time.monotonic(), False
         try:
             os.makedirs(os.path.dirname(RGB_PATH), exist_ok=True)
             atomic_json.write_json_atomic(RGB_PATH, self.lights)  # la partie administrateur le relit aussitôt
         except OSError:
             self.say("Réglage non enregistré")
+        return False
 
     def setting(self, **kw) -> None:
         self.gesture.set_settings(**kw)
@@ -750,6 +765,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def cleanup(self) -> None:
         self.receiver.stop()
+        if self._lights_due:
+            self._save_lights_now()
         self._pads_release()
         with self._captures:
             for live in self._tile_mirrors.values():
