@@ -5,6 +5,7 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
+    "Jeu inconnu": ("Unknown game", "Juego desconocido", "Unbekanntes Spiel", "Gioco sconosciuto"),
     "Parties": ("Saves", "Partidas", "Spielstände", "Salvataggi"),
     "Copie les sauvegardes d'un jeu, garde-les sur ce PC, ou reviens en arrière": ("Copy a game's saves, keep them on this PC, or go back", "Copia las partidas de un juego, guárdalas en este PC o vuelve atrás", "Spielstände kopieren, auf diesem PC sichern oder zurückgehen", "Copia i salvataggi di un gioco, tienili su questo PC o torna indietro"),
     "Jeu": ("Game", "Juego", "Spiel", "Gioco"),
@@ -154,6 +155,13 @@ TEXTS = {
 }
 # morceaux de phrases composées (mesures et messages)
 PARTS = {
+    "capture refusée": ("capture refused", "captura rechazada", "Aufnahme abgelehnt", "cattura rifiutata"),
+    "Aucun écran à capturer pour le moment": ("No screen to capture right now", "Ninguna pantalla que capturar por ahora", "Zurzeit kein Bildschirm aufzunehmen", "Nessuno schermo da catturare al momento"),
+    "Canal de saisie impossible à créer": ("Could not create the input channel", "No se pudo crear el canal de entrada", "Eingabekanal konnte nicht erstellt werden", "Impossibile creare il canale di input"),
+    "La connexion vidéo ne répond pas": ("The video connection does not answer", "La conexión de vídeo no responde", "Die Videoverbindung antwortet nicht", "La connessione video non risponde"),
+    "Offre WebRTC impossible": ("WebRTC offer failed", "Oferta WebRTC imposible", "WebRTC-Angebot fehlgeschlagen", "Offerta WebRTC impossibile"),
+    "Partage d'écran refusé ou sans réponse sur la Thor": ("Screen sharing refused or not answered on the Thor", "Pantalla compartida rechazada o sin respuesta en la Thor", "Bildschirmfreigabe auf der Thor abgelehnt oder ohne Antwort", "Condivisione schermo rifiutata o senza risposta sulla Thor"),
+    "réponse SDP illisible": ("unreadable SDP answer", "respuesta SDP ilegible", "unlesbare SDP-Antwort", "risposta SDP illeggibile"),
     " · son : coupé": (" · sound: off", " · sonido: apagado", " · Ton: aus", " · audio: spento"),
     "Le navigateur bloque le son : ": ("The browser blocks the sound: ", "El navegador bloquea el sonido: ", "Der Browser blockiert den Ton: ", "Il browser blocca l'audio: "),
     "Conseillé et appliqué : ": ("Recommended and applied: ", "Recomendado y aplicado: ", "Empfohlen und übernommen: ", "Consigliato e applicato: "),

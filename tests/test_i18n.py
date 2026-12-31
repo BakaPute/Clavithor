@@ -72,3 +72,33 @@ def test_every_action_of_the_keys_page_has_its_translation():
     names = [*pad_items.MOUSE.values(), *pad_items.MOVES.values(), *pad_items.TURNS.values(), *pad_items.STICK.values(), *pad_items.ACTIONS.values(),
              *(n for n, _ in (*pad_items.MEDIA, *pad_items.READY)), *(t for _, name, note, _ in pad_items.TYPES for t in (name, note))]
     assert [n for n in names if n not in i18n.T and n != "Alt + Tab"] == []
+
+
+def _messages(name):
+    """Les phrases des erreurs d'un module, telles qu'elles arrivent à l'écran."""
+    found = set()
+    for node in ast.walk(ast.parse((ROOT / f"bin/{name}.py").read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+            for arg in node.exc.args:
+                arg = arg.values[-1] if isinstance(arg, ast.BoolOp) else arg      # « erreur reçue, ou phrase »
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    found.add(arg.value)
+    return found
+
+
+def test_errors_shown_on_the_bottom_screen_are_translated():
+    for name in ("peer", "settings_backup", "tuning", "framegen", "mirror", "kvm_media"):
+        assert [m for m in _messages(name) if m not in i18n.T] == [], name
+
+
+def test_errors_shown_on_the_web_page_are_translated():
+    for name in ("saves", "kvm_media"):
+        assert [m for m in _messages(name) if m not in i18n_web.TEXTS and m not in i18n_web.PARTS] == [], name
+
+
+def test_errors_with_a_detail_are_translated_too():
+    said = "Module de capture introuvable pour PipeWire 1.6.2-1.fc45. Internet est-il actif ? No match"
+    assert i18n.tr(said, "en") == "Capture module not found for PipeWire 1.6.2-1.fc45. Is the Internet on? No match"
+    assert i18n.tr("manette introuvable parmi : a, b", "de").startswith("Controller nicht gefunden") and i18n.tr(said, "fr") == said
+    assert i18n.tr("Module vidéo « x » introuvable. Internet est-il actif ? ", "es").startswith("Módulo de vídeo «x»")
+    assert i18n.tr("Un jeu {} quelconque", "en") == "Un jeu {} quelconque"

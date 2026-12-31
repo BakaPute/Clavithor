@@ -759,7 +759,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         result = self.tune.answer()
         if result:
             if not result.get("ok"):
-                self.say(i18n.tf("Refusé : {}", result.get("error", "?")), 6.0)
+                self.say(i18n.tf("Refusé : {}", i18n.tr(str(result.get("error", "?")))), 6.0)
             self.game.poke()
         elif time.monotonic() - self._tune_asked > 8:
             self.tune.sent = None

@@ -4,6 +4,7 @@ La langue « automatique » est celle de Steam (ce que l'on voit à l'écran en 
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -562,13 +563,50 @@ T = {
     "Dernier test : échec, la limite ne marche pas sur ce noyau.": ("Last test failed: the limit does not work on this kernel.", "Última prueba fallida: el límite no funciona con este núcleo.", "Letzter Test fehlgeschlagen: geht mit diesem Kernel nicht.", "Ultimo test fallito: il limite non funziona con questo kernel."),
     "Dernier test interrompu (chargeur débranché ?).": ("Last test interrupted (charger unplugged?).", "Última prueba interrumpida (¿cargador desconectado?).", "Letzter Test abgebrochen (Ladegerät getrennt?).", "Ultimo test interrotto (caricatore scollegato?)."),
     "Test refusé : vérifie que ça charge, entre 10 et 90 %.": ("Test refused: make sure it is charging, between 10 and 90 %.", "Prueba rechazada: comprueba que carga, entre 10 y 90 %.", "Test abgelehnt: muss laden, zwischen 10 und 90 %.", "Test rifiutato: deve essere in carica, tra 10 e 90 %."),
+    "refusé": ("refused", "rechazado", "abgelehnt", "rifiutato"),
+    "ce n'est plus la même Thor": ("this is no longer the same Thor", "ya no es la misma Thor", "das ist nicht mehr dieselbe Thor", "non è più la stessa Thor"),
+    "envoi interrompu": ("transfer interrupted", "envío interrumpido", "Übertragung unterbrochen", "invio interrotto"),
+    "fichier trop grand": ("file too large", "archivo demasiado grande", "Datei zu groß", "file troppo grande"),
+    "version inconnue": ("unknown version", "versión desconocida", "unbekannte Version", "versione sconosciuta"),
+    "action inconnue": ("unknown action", "acción desconocida", "unbekannte Aktion", "azione sconosciuta"),
+    "courbe invalide": ("invalid curve", "curva no válida", "ungültige Kurve", "curva non valida"),
+    "demande invalide": ("invalid request", "solicitud no válida", "ungültige Anfrage", "richiesta non valida"),
+    "demande trop longue": ("request too long", "solicitud demasiado larga", "Anfrage zu lang", "richiesta troppo lunga"),
+    "limite invalide": ("invalid limit", "límite no válido", "ungültige Grenze", "limite non valido"),
+    "profil invalide": ("invalid profile", "perfil no válido", "ungültiges Profil", "profilo non valido"),
+    "capture arrêtée": ("capture stopped", "captura detenida", "Aufnahme beendet", "cattura interrotta"),
+    "manette introuvable parmi : {}": ("controller not found among: {}", "mando no encontrado entre: {}", "Controller nicht gefunden unter: {}", "controller non trovato tra: {}"),
+    "Module de capture introuvable pour PipeWire {}. Internet est-il actif ? {}": ("Capture module not found for PipeWire {}. Is the Internet on? {}", "Módulo de captura no encontrado para PipeWire {}. ¿Hay conexión a Internet? {}", "Aufnahmemodul für PipeWire {} nicht gefunden. Internet aktiv? {}", "Modulo di cattura non trovato per PipeWire {}. Internet è attivo? {}"),
+    "Module vidéo « {} » introuvable. Internet est-il actif ? {}": ("Video module “{}” not found. Is the Internet on? {}", "Módulo de vídeo «{}» no encontrado. ¿Hay conexión a Internet? {}", "Videomodul „{}“ nicht gefunden. Internet aktiv? {}", "Modulo video «{}» non trovato. Internet è attivo? {}"),
+    "capture refusée": ("capture refused", "captura rechazada", "Aufnahme abgelehnt", "cattura rifiutata"),
+    "Aucun écran à capturer pour le moment": ("No screen to capture right now", "Ninguna pantalla que capturar por ahora", "Zurzeit kein Bildschirm aufzunehmen", "Nessuno schermo da catturare al momento"),
+    "Canal de saisie impossible à créer": ("Could not create the input channel", "No se pudo crear el canal de entrada", "Eingabekanal konnte nicht erstellt werden", "Impossibile creare il canale di input"),
+    "La connexion vidéo ne répond pas": ("The video connection does not answer", "La conexión de vídeo no responde", "Die Videoverbindung antwortet nicht", "La connessione video non risponde"),
+    "Offre WebRTC impossible": ("WebRTC offer failed", "Oferta WebRTC imposible", "WebRTC-Angebot fehlgeschlagen", "Offerta WebRTC impossibile"),
+    "Partage d'écran refusé ou sans réponse sur la Thor": ("Screen sharing refused or not answered on the Thor", "Pantalla compartida rechazada o sin respuesta en la Thor", "Bildschirmfreigabe auf der Thor abgelehnt oder ohne Antwort", "Condivisione schermo rifiutata o senza risposta sulla Thor"),
+    "réponse SDP illisible": ("unreadable SDP answer", "respuesta SDP ilegible", "unlesbare SDP-Antwort", "risposta SDP illeggibile"),
 }
+
+# Les phrases qui portent un détail (une version, un nom) : reconnues avec lui
+_FILLED = [(re.compile(re.escape(french).replace(re.escape("{}"), "(.*)"), re.S), french) for french in (
+    "manette introuvable parmi : {}", "Module de capture introuvable pour PipeWire {}. Internet est-il actif ? {}",
+    "Module vidéo « {} » introuvable. Internet est-il actif ? {}")]
 
 
 def tr(text: str, lang: str | None = None) -> str:
     column = _COLUMN.get(lang or current)
-    found = T.get(text) if column is not None else None
-    return found[column] if found else text
+    if column is None:
+        return text
+    found = T.get(text)
+    return found[column] if found else _with_detail(text, column)
+
+
+@functools.lru_cache(maxsize=512)
+def _with_detail(text: str, column: int) -> str:
+    for known, french in _FILLED:
+        if found := known.fullmatch(text):
+            return T[french][column].format(*found.groups())
+    return text
 
 
 def tf(template: str, *values) -> str:
