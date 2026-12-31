@@ -479,9 +479,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.reply(404, {"error": "introuvable"})
         except Exception as err:  # la page doit recevoir la cause
-            self.state.error = str(err)[:200]
+            error = str(err)[:200]
+            if url.path != "/api/login":  # n'importe qui peut l'appeler : rien à montrer sur la console
+                self.state.error = error
             try:
-                self.reply(500, {"error": self.state.error})
+                self.reply(500, {"error": error})
             except OSError:
                 pass
 
@@ -500,14 +502,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(409, {"error": str(err)})
         self.reply(200, saves.overview(home, game_info.running_appid()))
 
+    def refuse(self, status: int, error: str, length: int) -> None:
+        """Refuse un envoi, en laissant au navigateur le temps de lire pourquoi."""
+        self.reply(status, {"error": error})
+        lan.drain(self, length)
+
     def save_upload(self, appid: str) -> None:
         length, home = int(self.headers.get("Content-Length", "-1")), os.path.expanduser("~")
         if not appid.isdigit() or not 0 < length <= saves.MAX_TOTAL:
-            return self.reply(413, {"error": "Ce zip n'est pas une copie de sauvegardes"})
+            return self.refuse(413, "Ce zip n'est pas une copie de sauvegardes", length)
         folder = os.path.join(home, ".local/share")
         stat = os.statvfs(folder)
         if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
-            return self.reply(413, {"error": "pas assez de place sur la Thor"})
+            return self.refuse(413, "pas assez de place sur la Thor", length)
         fd, path = tempfile.mkstemp(prefix=".omnithor-", suffix=".zip", dir=folder)
         try:
             with os.fdopen(fd, "wb") as f:
@@ -532,17 +539,17 @@ class Handler(BaseHTTPRequestHandler):
     def upload(self, name: str, asked: str = "") -> None:
         length = int(self.headers.get("Content-Length", "-1"))
         if not 0 <= length <= MAX_UPLOAD:
-            return self.reply(413, {"error": "fichier trop grand (4 Go au plus)"})
+            return self.refuse(413, "fichier trop grand (4 Go au plus)", length)
         folder = kvm_files.download_dir()  # recréé s'il a été supprimé
         if asked and asked != folder:
             folder = kvm_files.allowed(asked)
             if not folder or not os.path.isdir(folder):
-                return self.reply(404, {"error": "Dossier introuvable"})
+                return self.refuse(404, "Dossier introuvable", length)
             if not os.access(folder, os.W_OK | os.X_OK):
-                return self.reply(403, {"error": "Dossier protégé"})
+                return self.refuse(403, "Dossier protégé", length)
         stat = os.statvfs(folder)
         if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
-            return self.reply(413, {"error": "pas assez de place sur la Thor"})
+            return self.refuse(413, "pas assez de place sur la Thor", length)
         path = kvm_files.arrive(folder, kvm_files.safe_name(name), lambda f: self.receive(f, length))
         self.reply(200, {"ok": True, "name": os.path.basename(path)})
 

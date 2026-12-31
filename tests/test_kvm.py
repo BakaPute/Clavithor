@@ -555,3 +555,32 @@ def test_nothing_is_received_once_the_connection_is_closed():
     session.closed = True
     kvm_media.Session._receive(session, None, '{"t":"k"}')
     assert len(said) == 1
+
+
+def test_the_reason_of_a_refused_upload_reaches_the_page(monkeypatch, tmp_path):
+    import http.client
+    import os
+    import threading
+    from types import SimpleNamespace
+    state = SimpleNamespace(auth=SimpleNamespace(check=lambda *a: True), last_active=0, heard=0, error="")
+    monkeypatch.setattr(kvm_server.Handler, "state", state, raising=False)
+    monkeypatch.setattr(kvm_server.Handler, "setup", kvm_server.BaseHTTPRequestHandler.setup)
+    monkeypatch.setattr(kvm_server.kvm_files, "download_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(kvm_server.os, "statvfs", lambda path: os.statvfs_result((4096, 4096, 10, 1, 1, 1, 1, 1, 0, 255)))
+    server = kvm_server.ThreadingHTTPServer(("127.0.0.1", 0), kvm_server.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for path in ("/api/upload?name=x", "/api/save-upload?appid=42"):
+            (tmp_path / ".local/share").mkdir(parents=True, exist_ok=True)
+            monkeypatch.setenv("HOME", str(tmp_path))
+            link = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+            link.request("POST", path, body=bytes(30 << 20), headers={"X-KVM": "1", "Cookie": "kvm=x"})
+            answer = link.getresponse()
+            assert answer.status == 413 and "pas assez de place" in json.loads(answer.read())["error"]
+            link.close()
+        link = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        link.request("POST", "/api/login", body=b"pas du json", headers={"X-KVM": "1"})
+        assert link.getresponse().status == 500 and state.error == ""          # personne n'est entré : rien à dire sur la console
+    finally:
+        server.shutdown()
+        server.server_close()
