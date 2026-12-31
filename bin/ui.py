@@ -617,11 +617,14 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         if not self._update_screen_off_allowed():
             return  # le code doit rester lisible pendant qu'on le tape sur le PC
         if limit and not self.screen_off and not self._touch_owner and now - self.last_event_time >= limit:
-            self.screen_off = True
+            self.blank_now()
             GLib.idle_add(self.drawing_area.queue_draw)
 
     def blank_now(self) -> None:
-        self.screen_off = True
+        with self.input_lock:
+            self.screen_off = True
+            self._end_key_press()
+            self._send_keys(self.mods.release_all())  # comme « Masquer » : plus rien ne montrerait un Ctrl resté enfoncé
 
     def update_mode_bounds(self) -> None:
         if self.mode == "split" or self.mode == "pads" and self._sheet:

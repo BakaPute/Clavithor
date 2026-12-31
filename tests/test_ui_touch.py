@@ -181,3 +181,17 @@ def test_remote_touches_wait_for_the_real_ones(tmp_path):
         assert other.is_alive() and not app._touch_owner
     other.join(2)
     assert app._touch_owner
+
+
+@pytest.mark.parametrize("how", ["button", "idle"])
+def test_a_modifier_does_not_stay_down_behind_a_black_screen(tmp_path, how):
+    app = M.make(tmp_path, "keyboard")
+    key = next(k for row in app.kb_layout.rows for k in row if k.special == "ctrl")
+    app._handle_touch_down(5, key.x + 5, key.y + 5, 0)
+    app._handle_touch_up(5, 0)
+    assert app.bridge.down == {CTRL}
+    if how == "button":
+        app.blank_now()
+    else:
+        app._update_screen_off(time.time() + 60)
+    assert app.screen_off and app.bridge.down == set()
