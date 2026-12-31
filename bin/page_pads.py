@@ -585,9 +585,10 @@ class PadsPage:
 
     def _keep_hearing(self) -> bool:
         """L'écoute s'arrête toute seule si elle n'est plus redemandée : la manette revient toujours au jeu."""
-        if not (self._recording and self._recording["pad"] and self._pads_on()):
+        if not (self._recording and self._recording["pad"]):
             return False
-        self.gamepad.bus.listen("shared" if self.prefs["rec_shared"] else "alone")
+        if self._pads_on():  # page masquée ou écran éteint : la manette revient au jeu, et on réécoute ensuite
+            self.gamepad.bus.listen("shared" if self.prefs["rec_shared"] else "alone")
         return True
 
     def _pad_deaf(self) -> None:

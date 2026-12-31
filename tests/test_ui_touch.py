@@ -195,3 +195,17 @@ def test_a_modifier_does_not_stay_down_behind_a_black_screen(tmp_path, how):
     else:
         app._update_screen_off(time.time() + 60)
     assert app.screen_off and app.bridge.down == set()
+
+
+def test_recording_hears_the_controller_again_after_the_screen_was_off(tmp_path):
+    app = M.make(tmp_path)
+    app._draft = {"tile": dict(M.tile(app, kind="macro"), steps=[]), "to": None}
+    app._recording, app._sheet = {"events": [], "held": {}, "pad": True}, "items"
+    heard = app.gamepad.bus.listened
+    assert app._keep_hearing() and heard == ["alone"]
+    app.screen_off = True
+    assert app._keep_hearing() and heard == ["alone"]   # the timer stays, the controller goes back to the game
+    app.screen_off = False
+    assert app._keep_hearing() and heard == ["alone", "alone"]
+    app._recording = None
+    assert not app._keep_hearing()
