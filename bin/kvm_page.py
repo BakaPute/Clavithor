@@ -517,6 +517,8 @@ function rawMove(e) {
 if (raw) top_.addEventListener("pointerrawupdate", rawMove);
 for (const type of ["mousedown", "mouseup"]) top_.addEventListener(type, e => e.button > 2 && e.preventDefault());  /* boutons latéraux */
 top_.addEventListener("pointermove", e => {
+  /* un bouton de plus, ou de moins, pendant qu'un autre est tenu : le navigateur en fait un mouvement */
+  if (e.button >= 0) return onButton(e, e.buttons & ([1, 4, 2, 8, 16][e.button] || 0) ? 1 : 0);
   if (playing && freed) return;
   if (playing && relative()) { if (!raw) rawMove(e); return; }
   if (relative()) return send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
@@ -527,7 +529,9 @@ top_.addEventListener("pointermove", e => {
   if (fingering) finger("move"); else send({t: "a", ...spot});
   drawCursor();
 });
-for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventListener(type, e => {
+top_.addEventListener("pointerdown", e => onButton(e, 1));
+top_.addEventListener("pointerup", e => onButton(e, 0));
+function onButton(e, d) {
   e.preventDefault();
   document.activeElement.blur();
   if (playing && freed) {  /* ce clic ne fait que reprendre la main */
@@ -544,7 +548,7 @@ for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventLis
   }
   if (abs) send({t: "a", ...spot});
   send({t: "b", b: e.button, d, abs});
-});
+}
 addEventListener("contextmenu", e => e.target.tagName === "VIDEO" && e.preventDefault());
 addEventListener("wheel", e => {
   if (e.target.tagName !== "VIDEO") return;

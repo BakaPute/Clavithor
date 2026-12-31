@@ -1,0 +1,49 @@
+"""The web page's own keyboard and mouse code, run by node with a pretend browser."""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
+from kvm_page import PAGE  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="node absent")
+
+BROWSER = """
+const all = {}, timers = [], sent = [];
+const listen = on => (type, f) => (on[type] = on[type] || []).push(f);
+function make(id) {
+  const on = {};
+  return {id, on, addEventListener: listen(on), classList: {toggle() {}, contains: () => false}, style: {}, hidden: false, checked: true, value: "auto",
+          tagName: "VIDEO", videoWidth: 100, videoHeight: 100, setPointerCapture() {}, getBoundingClientRect: () => ({left: 0, top: 0, width: 100, height: 100})};
+}
+const $ = id => all[id] = all[id] || make(id);
+const win = {}, docOn = {};
+const window = {}, navigator = {platform: "PLATFORM"}, toast = () => {}, status = () => {}, followAim = () => {}, grabMouse = () => {}, saveGame = () => {}, stopGame = () => {};
+const document = {activeElement: {tagName: "BODY", blur() {}}, addEventListener: listen(docOn), querySelectorAll: () => [], pointerLockElement: null, hasFocus: () => true};
+const addEventListener = listen(win);
+const setInterval = f => timers.push(f);
+const fire = (on, type, e) => (on[type] || []).forEach(f => f({preventDefault() {}, pointerId: 1, clientX: 50, clientY: 50, button: -1, buttons: 0, key: "", target: $("top"), ...e}));
+"""
+
+
+def run(script, platform="Win32"):
+    """What the page sends for these gestures."""
+    keys = PAGE[PAGE.index("const KEYS = {"):PAGE.index("const pings = new Map()")]
+    typing = PAGE[PAGE.index("/* Clavier */"):PAGE.index("/* Boutons */")]
+    code = (BROWSER.replace("PLATFORM", platform) + keys + typing
+            + '\nchannel = {readyState: "open", send: s => sent.push(JSON.parse(s))};\n' + script + "\nconsole.log(JSON.stringify(sent));")
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=20)
+    assert out.returncode == 0, out.stderr[-1500:]
+    return json.loads(out.stdout)
+
+
+def test_a_second_mouse_button_is_pressed_and_released():
+    """While one button is down, the browser tells about the others as moves of the pointer."""
+    said = run("""const t = $("top").on; $("drag").checked = false; direct = true;
+      fire(t, "pointerdown", {button: 0, buttons: 1}); fire(t, "pointermove", {button: 2, buttons: 3});
+      fire(t, "pointermove", {button: 0, buttons: 2}); fire(t, "pointerup", {button: 2, buttons: 0});""")
+    assert [(m["b"], m["d"]) for m in said if m["t"] == "b"] == [(0, 1), (2, 1), (0, 0), (2, 0)]
