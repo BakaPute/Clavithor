@@ -141,7 +141,10 @@ class PadsPage:
 
     def _pads_release(self) -> None:
         self.player.release()
+        follows = any(held[0]["kind"] in ("area", "map") for held in self._pad_fingers.values())
         self._pad_fingers.clear()
+        if follows and self._pad_finger():  # une zone ou une carte tactile : l'écran du haut resterait touché
+            self._pad_finger().lift()
         self.gamepad.release()
 
     def _pads_on(self) -> bool:

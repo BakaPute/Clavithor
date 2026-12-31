@@ -31,3 +31,19 @@ def test_two_fingers_on_the_same_mouse_button_release_it_with_the_last_one(tmp_p
     assert app.bridge.down == {LEFT}
     app._handle_touch_up(2, 1)
     assert app.bridge.down == set()
+
+
+@pytest.mark.parametrize("what", [dict(kind="area", box=[0, 0, 1, 1]), dict(kind="map", box=[0, 0, 1, 1], touch=True)])
+@pytest.mark.parametrize("how", ["page", "off"])
+def test_the_virtual_finger_lifts_when_the_page_goes(tmp_path, what, how):
+    app = M.make(tmp_path)
+    app._handle_touch_down(1, *M.middle(app, M.tile(app, **what)), 0)
+    assert app.finger_drag.finger.down
+    if how == "page":
+        app._pads_leave()
+    else:
+        app.blank_now()
+        app._watch_dash()
+    assert not app.finger_drag.finger.down
+    app._handle_touch_up(1, 1)
+    assert not app.finger_drag.finger.down
