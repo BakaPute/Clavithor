@@ -112,9 +112,14 @@ def allowed(path: str) -> str | None:
     return None
 
 
+def _readable(name: str) -> str:
+    """Un nom écrit dans un vieil encodage : ses lettres illisibles sont remplacées."""
+    return os.fsencode(name).decode("utf-8", "replace")
+
+
 def _entry(e: os.DirEntry) -> dict | None:
     try:
-        if e.name.startswith(".") or not (e.is_dir() or e.is_file()):
+        if e.name.startswith(".") or not (e.is_dir() or e.is_file()) or _readable(e.name) != e.name:
             return None
         if e.is_symlink() and not allowed(e.path):
             return None
@@ -177,7 +182,7 @@ def write_zip(folder: str, out) -> None:
                 except OSError:  # illisible : le reste part quand même
                     continue
                 with source:
-                    info = zipfile.ZipInfo.from_file(path, os.path.join(top, os.path.relpath(path, folder)), strict_timestamps=False)
+                    info = zipfile.ZipInfo.from_file(path, _readable(os.path.join(top, os.path.relpath(path, folder))), strict_timestamps=False)
                     with z.open(info, "w", force_zip64=True) as target:
                         while chunk := source.read(1 << 18):
                             target.write(chunk)

@@ -129,3 +129,16 @@ def test_what_an_interrupted_transfer_left_is_removed(home):
         os.utime(path, (time.time() - 7200,) * 2)
     kvm_files.sweep()
     assert not old.exists() and new.exists() and mine.exists() and not (copies / ".omnithor-c.zip").exists()
+
+
+def test_a_name_in_another_encoding_does_not_block_its_folder(home):
+    folder = home / "Downloads/OmniThor"
+    folder.mkdir()
+    (folder / "bon.txt").write_text("ok")
+    with open(os.fsencode(str(folder)) + b"/caf\xe9.txt", "w") as f:
+        f.write("ancien")
+    assert [e["name"] for e in kvm_files.listing("")["entries"]] == ["bon.txt"]   # la page ne saurait pas demander l'autre
+    out = io.BytesIO()
+    kvm_files.write_zip(str(folder), out)
+    with zipfile.ZipFile(io.BytesIO(out.getvalue())) as z:
+        assert sorted(z.namelist()) == ["OmniThor/bon.txt", "OmniThor/caf\ufffd.txt"]
