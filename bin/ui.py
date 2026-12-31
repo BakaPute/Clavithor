@@ -766,19 +766,26 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             self.say("Le module Decky ne répond pas : redémarre la console", 6.0)
 
     def cleanup(self) -> None:
-        self.receiver.stop()
+        """Chaque étape est protégée : une erreur ne doit pas laisser un bouton tenu ou une capture oubliée."""
+        def step(name: str, action) -> None:
+            try:
+                action()
+            except Exception as err:
+                self.logger.log(core.DebugCode.ERR_SERVICE_STOP, f"cleanup step '{name}' failed: {type(err).__name__}: {err}")
+
+        step("receiver", self.receiver.stop)
         if self._lights_due:
-            self._save_lights_now()
-        self._pads_release()
+            step("lights", self._save_lights_now)
+        step("tiles", self._pads_release)
         with self._captures:
             for live in self._tile_mirrors.values():
-                live.stop()
-            self.mirror.stop()
-        self.dash.set_active(False)
-        self.game.stop()
+                step("tile capture", live.stop)
+            step("map capture", self.mirror.stop)
+        step("dashboard", lambda: self.dash.set_active(False))
+        step("game watch", self.game.stop)
         if self.finger_drag:
-            self.finger_drag.finger.close()
-        self.kvm.stop(forget=False)
+            step("finger", self.finger_drag.finger.close)
+        step("remote control", lambda: self.kvm.stop(forget=False))
         super().cleanup()
 
     # -- actions ----------------------------------------------------------------------------------------

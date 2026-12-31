@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -116,3 +117,22 @@ def test_a_transparent_picture_is_prepared_quickly():
     pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 3, 2)
     pixbuf.fill(0x80402000)
     assert bytes(game_art._surface(pixbuf).get_data()[:4]) == b"\x20\x40\x80\xff"
+
+
+def test_one_failure_while_stopping_does_not_skip_the_rest(tmp_path, monkeypatch):
+    """The captures, remote control and held buttons must be let go whatever fails before them."""
+    app, done = modern_app.make(tmp_path), []
+
+    def broken(*_, **__):
+        raise RuntimeError("cassé")
+    app._captures, app._lights_due = threading.RLock(), False
+    app.receiver = SimpleNamespace(stop=broken)
+    app._pads_release = broken
+    app._tile_mirrors = {1: SimpleNamespace(stop=broken), 2: SimpleNamespace(stop=lambda: done.append("case"))}
+    app.mirror = SimpleNamespace(stop=lambda: done.append("carte"))
+    app.dash, app.game = SimpleNamespace(set_active=broken), SimpleNamespace(stop=broken)
+    app.finger_drag = SimpleNamespace(finger=SimpleNamespace(close=broken))
+    app.kvm = SimpleNamespace(stop=lambda forget: done.append("ipkvm"))
+    monkeypatch.setattr(core.ThorApp, "cleanup", lambda self: done.append("base"))
+    app.cleanup()
+    assert done == ["case", "carte", "ipkvm", "base"] and len(app.log) == 6
