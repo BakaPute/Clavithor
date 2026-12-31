@@ -10,6 +10,7 @@ pytest.importorskip("gi")
 import kvm_input  # noqa: E402
 
 kvm_server = pytest.importorskip("kvm_server", exc_type=(ImportError, ValueError))
+import kvm_files  # noqa: E402
 import kvm_media  # noqa: E402
 
 
@@ -41,7 +42,7 @@ def test_domain_names_are_refused():
 
 @pytest.mark.parametrize("name", ["../../etc/passwd", "..\\..\\x", "/abs/olu", ".bashrc", ""])
 def test_file_names_cannot_leave_the_folder(name):
-    safe = kvm_server.safe_name(name)
+    safe = kvm_files.safe_name(name)
     assert safe and "/" not in safe and "\\" not in safe and not safe.startswith(".")
 
 

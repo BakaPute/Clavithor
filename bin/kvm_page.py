@@ -70,6 +70,7 @@ main{flex:1;display:flex;min-height:0;min-width:0}
 #play .primary:hover{background:#63d8ee}#play p{margin:0;padding:4px 12px;color:var(--sub);font-size:12.5px}
 #speedResult b{display:block;color:var(--txt);font-size:14px;margin-bottom:2px}
 #app.playing [data-view=bottom]{display:none}
+#app.aim #top{cursor:none}
 #app.playing:fullscreen header,#app.playing:fullscreen #panel,#app.playing:fullscreen #stats{display:none}
 #app.playing:fullscreen #screens.single{padding:0;background:#000}
 #hud{position:absolute;left:10px;top:10px;padding:5px 11px;border-radius:8px;background:#000b;color:#dfe6f3;font:12px ui-monospace,Consolas,monospace;pointer-events:none;z-index:5}
@@ -82,8 +83,13 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
 #drop{display:grid;justify-items:center;gap:6px;border:1.5px dashed var(--line);border-radius:12px;padding:22px 12px;text-align:center;color:var(--sub);cursor:pointer}
 #drop .i{width:26px;height:26px}#drop:hover,#drop.over{border-color:var(--acc);color:var(--txt)}
 #progress{color:var(--sub);font-size:12.5px}#progress:empty{display:none}
-#files a{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:8px;color:inherit;text-decoration:none;word-break:break-all}
-#files a:hover{background:var(--hover)}#files a span{color:var(--sub);white-space:nowrap;word-break:normal}
+.bar{display:flex;gap:8px}.bar select{flex:1;min-width:0}
+#where{color:var(--sub);font-size:12.5px;word-break:break-word}#where:empty{display:none}
+#files .row{flex:1;min-width:0;width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;text-decoration:none}
+#files .row:hover,#files .get:hover{background:var(--hover)}
+#files .i{width:18px;height:18px;flex:none;color:var(--sub)}
+#files b{flex:1;min-width:0;font-weight:400;overflow-wrap:anywhere}#files span{color:var(--sub);white-space:nowrap}
+#files .pair{display:flex}#files .get{display:grid;place-items:center;padding:0 10px;border-radius:8px}
 
 @media(max-width:1150px){.tools .label{display:none}.brand b{display:none}}
 @media(max-width:720px){
@@ -92,7 +98,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
   main{flex-direction:column}#stage{height:70vh;flex:none}#panel{width:auto;border-left:0}
 }
 </style></head><body>
-<svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol><symbol id="i-pad" viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 0 1 4.9 6l-.8 3.6a2.6 2.6 0 0 1-4.6.9L14.6 15H9.4l-1.9 2.5a2.6 2.6 0 0 1-4.6-.9L2.1 13A5 5 0 0 1 7 7zM7 10v3M5.5 11.5h3M15.5 10.5h.01M17.5 12.5h.01"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol></svg>
+<svg hidden xmlns="http://www.w3.org/2000/svg"><symbol id="i-logo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="6" y="15" width="12" height="6" rx="1.5"/></symbol><symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol><symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol><symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol><symbol id="i-pad" viewBox="0 0 24 24"><path d="M7 7h10a5 5 0 0 1 4.9 6l-.8 3.6a2.6 2.6 0 0 1-4.6.9L14.6 15H9.4l-1.9 2.5a2.6 2.6 0 0 1-4.6-.9L2.1 13A5 5 0 0 1 7 7zM7 10v3M5.5 11.5h3M15.5 10.5h.01M17.5 12.5h.01"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4 12h16"/></symbol></svg>
 <form id="login"><div class="card">
   <svg class="i"><use href="#i-logo"/></svg>
   <h1>OmniThor KVM</h1>
@@ -121,6 +127,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
           <button id="speed">Tester le débit<kbd>4 s</kbd></button>
           <p id="speedResult" hidden><b></b><span></span></p>
           <button id="launch" class="primary">Lancer le mode jeu</button>
+          <p>Échap va au jeu ; deux fois de suite, il libère la souris.</p>
           <p>Quitter : Ctrl+Alt+Maj+Q. Curseur ou visée : Ctrl+Alt+Maj+M.</p>
         </div>
       </div>
@@ -183,8 +190,11 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
         <div id="drop"><svg class="i"><use href="#i-up"/></svg><div>Glisse des fichiers ici<br>ou clique pour choisir</div></div>
         <input id="pick" type="file" multiple hidden>
         <div id="progress"></div>
+        <p class="hint" id="dropWhere" hidden>Les envois iront dans Téléchargements/OmniThor</p>
+        <div class="bar"><select id="place" aria-label="Dossier de la Thor"></select><button id="reload" title="Actualiser">↻</button></div>
+        <div id="where" translate="no"></div>
         <div id="files"></div>
-        <p class="hint">Dossier Téléchargements/OmniThor de la Thor</p>
+        <p class="hint">Clique sur un fichier pour le télécharger sur ce PC</p>
       </section>
     </aside>
   </main>
@@ -218,7 +228,8 @@ let pc = null, channel = null, desktop = false, direct = false, canFinger = fals
 const send = m => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(m)); };
 /* mode jeu : la souris a son propre canal, où un message perdu ne retarde pas les suivants */
 let playing = false, gameView = "top", hides = null, fast = null, tuned = null;
-const aiming = () => playing && ($("gMouse").value === "aim" || ($("gMouse").value === "auto" && hides === true));
+let freed = false;  /* souris rendue au PC par un double Échap, jusqu'au prochain clic dans l'image */
+const aiming = () => playing && !freed && ($("gMouse").value === "aim" || ($("gMouse").value === "auto" && hides === true));
 const sendMouse = m => { if (fast && fast.readyState === "open") fast.send(JSON.stringify(m)); else send(m); };
 const pings = new Map();
 let pingId = 0;
@@ -387,6 +398,8 @@ function onKey(e, down) {
     return;
   }
   if (e.repeat && playing) return;
+  if (code === 1 && playing && escapeKey(down)) return;
+  if (down && aiming() && !locked()) grabMouse();
   if (down) { held.add(code); } else { held.delete(code); }
   send({t: "k", c: code, d: down ? 1 : 0});
 }
@@ -415,7 +428,8 @@ function inside(video, e) {
    « Souris de jeu » : mouvements relatifs, pour viser dans un jeu. */
 const top_ = $("top");
 const locked = () => document.pointerLockElement === top_;
-const relative = () => !direct || (locked() && (playing ? aiming() : $("relative").checked));
+/* pour viser, la souris commande le jeu dès qu'elle est sur l'image, même quand le navigateur ne veut pas (encore) la capturer */
+const relative = () => !direct || (playing ? aiming() : locked() && $("relative").checked);
 const spot = {x: 0.5, y: 0.5};
 const clamp = v => Math.min(1, Math.max(0, v));
 function box(video) {  /* le rectangle réellement occupé par l'image */
@@ -424,6 +438,7 @@ function box(video) {  /* le rectangle réellement occupé par l'image */
   return {x: r.left + (r.width - vw * s) / 2, y: r.top + (r.height - vh * s) / 2, w: vw * s, h: vh * s};
 }
 function drawCursor() {
+  $("app").classList.toggle("aim", aiming());
   const show = locked() && !relative(), c = $("cursor");
   c.hidden = !show;
   if (!show) return;
@@ -434,9 +449,36 @@ $("capture").onclick = () => top_.requestPointerLock();
 document.addEventListener("pointerlockchange", () => {
   $("capture").classList.toggle("on", locked());
   if (locked() && !playing) toast("Souris capturée · maintiens Échap pour la libérer");
-  if (!locked()) releaseAll();
+  if (!locked()) {
+    const asked = lettingGo; lettingGo = false;
+    if (!asked && aiming() && document.hasFocus()) held.has(1) ? freeMouse() : browserEscape();
+    else releaseAll();
+  }
   drawCursor();
 });
+/* Mode jeu : un Échap va au jeu, deux de suite rendent la souris. En fenêtre, le navigateur garde Échap pour lui et
+   lâche la souris sans rien dire d'autre : c'est à cela qu'on le reconnaît. */
+let lettingGo = false, escapedAt = 0, escapeSwallowed = false;
+const DOUBLE_MS = 400;
+function unlock() { if (document.pointerLockElement) { lettingGo = true; document.exitPointerLock(); } }
+function browserEscape() {
+  escapedAt = performance.now();
+  send({t: "k", c: 1, d: 1}); setTimeout(() => send({t: "k", c: 1, d: 0}), 50);
+  setTimeout(() => { if (aiming() && !locked() && document.hasFocus()) grabMouse(); }, 1400);  /* refusé avant, par le navigateur */
+}
+function escapeKey(down) {  /* vrai : la touche ne va pas au jeu */
+  if (!down) { const swallowed = escapeSwallowed; escapeSwallowed = false; return swallowed; }
+  const now = performance.now();
+  if (now - escapedAt < DOUBLE_MS) { escapedAt = 0; escapeSwallowed = true; freeMouse(); return true; }
+  /* sans visée ni plein écran il n'y a rien à quitter : deux Échap restent deux Échap */
+  escapedAt = aiming() || document.fullscreenElement ? now : 0;
+  return false;
+}
+function freeMouse() {
+  freed = true; releaseAll(); unlock();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  drawCursor(); toast("Souris libérée · clique dans l'image pour reprendre");
+}
 let wheelX = 0, wheelY = 0, fingering = false;
 /* Steam ne fait défiler qu'au doigt : en mode jeu, le bouton gauche pose un doigt */
 const asFinger = () => canFinger && !desktop && !relative() && $("drag").checked;
@@ -454,7 +496,7 @@ function flushMove() {
   sendMouse({t: "m", dx, dy});
 }
 function rawMove(e) {
-  if (!playing || !relative()) return;
+  if (!playing || freed || !relative()) return;
   moveX += e.movementX; moveY += e.movementY;
   const wait = 2 - (performance.now() - movedAt);
   if (wait <= 0) flushMove(); else if (!moveTimer) moveTimer = setTimeout(flushMove, wait);
@@ -462,6 +504,7 @@ function rawMove(e) {
 if (raw) top_.addEventListener("pointerrawupdate", rawMove);
 for (const type of ["mousedown", "mouseup"]) top_.addEventListener(type, e => e.button > 2 && e.preventDefault());  /* boutons latéraux */
 top_.addEventListener("pointermove", e => {
+  if (playing && freed) return;
   if (playing && relative()) { if (!raw) rawMove(e); return; }
   if (relative()) return send({t: "m", dx: Math.round(e.movementX), dy: Math.round(e.movementY)});
   if (locked()) {
@@ -474,7 +517,11 @@ top_.addEventListener("pointermove", e => {
 for (const [type, d] of [["pointerdown", 1], ["pointerup", 0]]) top_.addEventListener(type, e => {
   e.preventDefault();
   document.activeElement.blur();
-  if (aiming() && d && !locked()) return grabMouse();
+  if (playing && freed) {  /* ce clic ne fait que reprendre la main */
+    if (d) { freed = false; followAim(); }
+    return;
+  }
+  if (aiming() && d && !locked()) grabMouse();
   if (playing) flushMove();  /* le clic part après le mouvement qui le précède */
   if (d && !locked()) { top_.setPointerCapture(e.pointerId); Object.assign(spot, inside(top_, e)); }
   const abs = !relative();
@@ -489,6 +536,7 @@ addEventListener("contextmenu", e => e.target.tagName === "VIDEO" && e.preventDe
 addEventListener("wheel", e => {
   if (e.target.tagName !== "VIDEO") return;
   e.preventDefault();
+  if (playing && freed) return;
   wheelX += e.deltaX; wheelY += e.deltaY;
   const dx = Math.trunc(wheelX / 80), dy = Math.trunc(wheelY / 80);
   if (dx || dy) { send({t: "w", dx, dy}); wheelX -= dx * 80; wheelY -= dy * 80; }
@@ -709,13 +757,13 @@ async function grabMouse() {
   catch { try { await top_.requestPointerLock(); } catch {} }
 }
 /* Le curseur du PC reste visible ; la souris n'est capturée que pour viser */
-let grabbed = false;
+let grabbed = false, aimTold = false;
 async function followAim() {
   if (aiming() && !locked()) {
     await grabMouse();
     grabbed = true;
-    toast(locked() ? "Visée · Ctrl+Alt+Maj+M pour revoir le curseur" : "Clique dans l'image pour viser");
-  } else if (!aiming() && locked() && grabbed) { grabbed = false; document.exitPointerLock(); }
+    if (!aimTold) { aimTold = true; toast("Visée · deux fois Échap pour libérer la souris"); }
+  } else if (!aiming() && locked() && grabbed) { grabbed = false; unlock(); }
   drawCursor();
 }
 function showPlaying() {
@@ -728,7 +776,7 @@ function showPlaying() {
 $("launch").onclick = () => {
   closeMenus(); releaseAll();
   if (playing) return stopGame();
-  playing = true; hides = null;
+  playing = true; hides = null; freed = aimTold = false;
   showPlaying(); setSound(true);
   show();  /* sans attendre le plein écran : le navigateur peut le refuser */
   if ($("gFull").checked && !document.fullscreenElement) $("full").onclick().catch(() => {});
@@ -736,12 +784,18 @@ $("launch").onclick = () => {
 };
 function stopGame() {
   if (!playing) return;
-  playing = grabbed = false; releaseAll(); showPlaying();
-  if (document.pointerLockElement) document.exitPointerLock();
+  playing = grabbed = freed = false; releaseAll(); showPlaying();
+  unlock();
   if (document.fullscreenElement && $("gFull").checked) document.exitFullscreen().catch(() => {});
   show();
 }
-document.addEventListener("fullscreenchange", drawCursor);
+let wasFull = false;
+document.addEventListener("fullscreenchange", () => {
+  /* Échap maintenu en plein écran : le navigateur le quitte, et la souris est rendue avec */
+  if (wasFull && !document.fullscreenElement && playing && !freed && held.has(1)) freeMouse();
+  wasFull = !!document.fullscreenElement;
+  drawCursor();
+});
 
 /* Chaque seconde : le retard affiché, et le débit ajusté à ce que le réseau supporte */
 let thorDelay = null, before = null, rateNow = 0, calm = 0, bestTrip = Infinity;
@@ -821,22 +875,49 @@ $("fetch").onclick = () => api("/api/clipboard").then(async r => {
   catch { toast("Texte récupéré"); }
 }, fail);
 
-/* Fichiers */
-async function refreshFiles() {
-  const list = await api("/api/files");
-  $("files").replaceChildren(...list.map(f => {
-    const a = document.createElement("a");
-    a.href = "/files/" + encodeURIComponent(f.name);
-    const size = document.createElement("span");
-    size.textContent = f.size < 1e6 ? Math.ceil(f.size / 1e3) + " Ko" : (f.size / 1e6).toFixed(1) + " Mo";
-    a.append(f.name, size);
-    return a;
-  }));
+/* Fichiers : on parcourt les dossiers de la Thor, on y prend et on y dépose */
+const PLACES = {omnithor: "Échanges OmniThor", downloads: "Téléchargements", pictures: "Images", videos: "Vidéos",
+                steam: "Captures d'écran Steam", home: "Dossier personnel", card: "Carte ou disque"};
+let folder = null;  /* le dossier affiché */
+const sizeText = n => n < 1e6 ? Math.ceil(n / 1e3) + " Ko" : n < 1e9 ? (n / 1e6).toFixed(1) + " Mo" : (n / 1e9).toFixed(2) + " Go";
+const icon = id => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  s.setAttribute("class", "i"); u.setAttribute("href", "#" + id); s.append(u); return s;
+};
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const fileLink = f => "/file?path=" + encodeURIComponent(f.path);
+async function refreshFiles(dir) {
+  let list;
+  try { list = await api("/api/files?dir=" + encodeURIComponent(dir ?? (folder ? folder.path : ""))); }
+  catch (e) {
+    if (dir !== undefined || !folder) return toast(e.message);
+    folder = null; return refreshFiles();  /* le dossier affiché n'existe plus */
+  }
+  folder = list;
+  const inside = p => list.path === p.path || list.path.startsWith(p.path + "/");
+  const here = list.places.filter(inside).sort((a, b) => b.path.length - a.path.length)[0];
+  $("place").replaceChildren(...list.places.map(p => make("option", {value: p.path, selected: p === here,
+    textContent: PLACES[p.id]}, ...(p.name ? [" " + p.name] : []))));
+  $("where").textContent = here && list.path !== here.path ? list.path.slice(here.path.length + 1).split("/").join(" › ") : "";
+  $("dropWhere").hidden = list.writable;
+  const rows = list.entries.map(f => {
+    if (!f.dir) return make("a", {className: "row", href: fileLink(f), download: f.name, title: f.name, translate: false}, icon("i-file"),
+                            make("b", {textContent: f.name}), make("span", {textContent: sizeText(f.size)}));
+    const open = make("button", {className: "row", title: f.name, translate: false, onclick: () => refreshFiles(f.path)}, icon("i-folder"), make("b", {textContent: f.name}));
+    const all = make("a", {className: "get", href: fileLink(f), download: f.name + ".zip", title: "Télécharger tout le dossier"}, icon("i-down"));
+    return make("div", {className: "pair"}, open, all);
+  });
+  if (list.parent && here && list.path !== here.path) rows.unshift(make("button", {className: "row", onclick: () => refreshFiles(list.parent)}, icon("i-back"), make("b", {textContent: "Dossier précédent"})));
+  if (!list.entries.length) rows.push(make("p", {className: "hint", textContent: "Aucun fichier ici"}));
+  $("files").replaceChildren(...rows);
 }
+$("place").onchange = () => { $("place").blur(); refreshFiles($("place").value); };
+$("reload").onclick = () => refreshFiles();
 function upload(file) {
   return new Promise((ok, no) => {
     const x = new XMLHttpRequest();
-    x.open("POST", "/api/upload?name=" + encodeURIComponent(file.name));
+    const dir = folder && folder.writable ? "&dir=" + encodeURIComponent(folder.path) : "";
+    x.open("POST", "/api/upload?name=" + encodeURIComponent(file.name) + dir);
     x.setRequestHeader("X-KVM", "1");
     x.upload.onprogress = e => { $("progress").textContent = file.name + " : " + Math.round(100 * e.loaded / e.total) + " %"; };
     x.onload = () => x.status === 200 ? ok() : no(new Error(JSON.parse(x.responseText).error));
@@ -848,12 +929,13 @@ async function uploadAll(files) {
   showPanel(true); showTab("fileTab");
   try {
     for (const f of files) await upload(f);
-    $("progress").textContent = "Envoyé dans Téléchargements/OmniThor";
+    if (folder && !folder.writable) folder = null;  /* parti dans le dossier d'échange : on le montre */
+    $("progress").textContent = "Envoyé sur la Thor";
   } catch (e) { $("progress").textContent = e.message; }
   refreshFiles();
 }
 $("drop").onclick = () => $("pick").click();
-$("pick").onchange = () => uploadAll($("pick").files);
+$("pick").onchange = () => { const files = [...$("pick").files]; $("pick").value = ""; uploadAll(files); };  /* vidé : le même fichier peut repartir */
 addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
 addEventListener("dragleave", e => e.relatedTarget || $("drop").classList.remove("over"));
 addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); uploadAll(e.dataTransfer.files); });

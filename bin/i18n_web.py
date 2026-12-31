@@ -5,6 +5,26 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
+    "Visée · deux fois Échap pour libérer la souris": ("Aiming · press Esc twice to release the mouse", "Puntería · pulsa Esc dos veces para soltar el ratón", "Zielen · zweimal Esc gibt die Maus frei", "Mira · premi Esc due volte per liberare il mouse"),
+    "Souris libérée · clique dans l'image pour reprendre": ("Mouse released · click the picture to resume", "Ratón suelto · haz clic en la imagen para seguir", "Maus frei · zum Weiterspielen ins Bild klicken", "Mouse liberato · fai clic nell'immagine per riprendere"),
+    "Échap va au jeu ; deux fois de suite, il libère la souris.": ("Esc goes to the game; pressed twice, it releases the mouse.", "Esc va al juego; pulsado dos veces, suelta el ratón.", "Esc geht ans Spiel; zweimal gedrückt gibt es die Maus frei.", "Esc va al gioco; premuto due volte libera il mouse."),
+    "Échanges OmniThor": ("OmniThor exchange", "Intercambio OmniThor", "OmniThor-Austausch", "Scambio OmniThor"),
+    "Téléchargements": ("Downloads", "Descargas", "Downloads", "Download"),
+    "Images": ("Pictures", "Imágenes", "Bilder", "Immagini"),
+    "Vidéos": ("Videos", "Vídeos", "Videos", "Video"),
+    "Captures d'écran Steam": ("Steam screenshots", "Capturas de Steam", "Steam-Screenshots", "Screenshot di Steam"),
+    "Dossier personnel": ("Home folder", "Carpeta personal", "Persönlicher Ordner", "Cartella personale"),
+    "Carte ou disque": ("Card or drive", "Tarjeta o disco", "Karte oder Laufwerk", "Scheda o disco"),
+    "Télécharger tout le dossier": ("Download the whole folder", "Descargar toda la carpeta", "Ganzen Ordner herunterladen", "Scarica tutta la cartella"),
+    "Dossier précédent": ("Previous folder", "Carpeta anterior", "Vorheriger Ordner", "Cartella precedente"),
+    "Aucun fichier ici": ("No files here", "No hay archivos aquí", "Keine Dateien hier", "Nessun file qui"),
+    "Envoyé sur la Thor": ("Sent to the Thor", "Enviado a la Thor", "An die Thor gesendet", "Inviato alla Thor"),
+    "Les envois iront dans Téléchargements/OmniThor": ("Files you send will go to Downloads/OmniThor", "Los envíos irán a Descargas/OmniThor", "Gesendete Dateien landen in Downloads/OmniThor", "Gli invii andranno in Download/OmniThor"),
+    "Dossier de la Thor": ("Thor folder", "Carpeta de la Thor", "Ordner der Thor", "Cartella della Thor"),
+    "Actualiser": ("Refresh", "Actualizar", "Aktualisieren", "Aggiorna"),
+    "Clique sur un fichier pour le télécharger sur ce PC": ("Click a file to download it to this PC", "Haz clic en un archivo para descargarlo en este PC", "Datei anklicken, um sie auf diesen PC zu laden", "Fai clic su un file per scaricarlo su questo PC"),
+    "Dossier introuvable": ("Folder not found", "Carpeta no encontrada", "Ordner nicht gefunden", "Cartella non trovata"),
+    "Dossier protégé": ("Protected folder", "Carpeta protegida", "Geschützter Ordner", "Cartella protetta"),
     "Image arrêtée : je la relance": ("Picture stopped: restarting it", "Imagen detenida: la reinicio", "Bild steht: wird neu gestartet", "Immagine ferma: la riavvio"),
     "L'écran de la Thor est immobile : clique dessus pour réveiller l'image": ("The Thor's screen is still: click on it to wake the picture", "La pantalla de la Thor está inmóvil: haz clic en ella para despertar la imagen", "Der Bildschirm der Thor steht still: anklicken, um das Bild zu wecken", "Lo schermo della Thor è fermo: fai clic per risvegliare l'immagine"),
     "Ouvert ailleurs": ("Open elsewhere", "Abierto en otra parte", "Woanders geöffnet", "Aperto altrove"),
@@ -17,8 +37,6 @@ TEXTS = {
     "Visée": ("Aiming", "Puntería", "Zielen", "Mira"),
     "Automatique : le curseur se voit, et la visée s'active quand le jeu cache le sien": ("Automatic: the cursor is visible, and aiming turns on when the game hides its own", "Automático: el cursor se ve, y la puntería se activa cuando el juego oculta el suyo", "Automatisch: der Zeiger ist sichtbar, Zielen beginnt, wenn das Spiel seinen ausblendet", "Automatico: il cursore è visibile, e la mira si attiva quando il gioco nasconde il suo"),
     "Plein écran au lancement": ("Fullscreen at start", "Pantalla completa al iniciar", "Beim Start Vollbild", "Schermo intero all'avvio"),
-    "Visée · Ctrl+Alt+Maj+M pour revoir le curseur": ("Aiming · Ctrl+Alt+Shift+M to see the cursor again", "Puntería · Ctrl+Alt+Mayús+M para volver a ver el cursor", "Zielen · Strg+Alt+Umschalt+M zeigt den Zeiger wieder", "Mira · Ctrl+Alt+Maiusc+M per rivedere il cursore"),
-    "Clique dans l'image pour viser": ("Click the picture to aim", "Haz clic en la imagen para apuntar", "Zum Zielen ins Bild klicken", "Fai clic nell'immagine per mirare"),
     "Jouer": ("Play", "Jugar", "Spielen", "Gioca"),
     "Jouer au clavier et à la souris, avec le moins de retard possible": ("Play with keyboard and mouse, with as little delay as possible", "Jugar con teclado y ratón, con el menor retraso posible", "Mit Tastatur und Maus spielen, mit möglichst wenig Verzögerung", "Gioca con tastiera e mouse, con il minimo ritardo"),
     "Définition": ("Resolution", "Resolución", "Auflösung", "Risoluzione"),
@@ -95,7 +113,6 @@ TEXTS = {
     "Récupérer depuis la Thor": ("Fetch from the Thor", "Traer desde la Thor", "Von der Thor holen", "Prendi dalla Thor"),
     "Glisse des fichiers ici": ("Drop files here", "Suelta archivos aquí", "Dateien hier ablegen", "Trascina qui i file"),
     "ou clique pour choisir": ("or click to choose", "o haz clic para elegir", "oder klicken zum Wählen", "o clicca per scegliere"),
-    "Dossier Téléchargements/OmniThor de la Thor": ("Thor folder Downloads/OmniThor", "Carpeta Descargas/OmniThor de la Thor", "Ordner Downloads/OmniThor der Thor", "Cartella Download/OmniThor della Thor"),
     "Souris capturée · maintiens Échap pour la libérer": ("Mouse captured · hold Esc to release it", "Ratón capturado · mantén Esc para soltarlo", "Maus eingefangen · Esc halten zum Lösen", "Mouse catturato · tieni Esc per liberarlo"),
     "Arrêter le contrôle à distance ? Il faudra le réactiver sur la Thor.": ("Stop remote control? You will have to turn it on again on the Thor.", "¿Parar el control remoto? Habrá que activarlo de nuevo en la Thor.", "Fernsteuerung beenden? Danach auf der Thor neu einschalten.", "Fermare il controllo remoto? Andrà riattivato sulla Thor."),
     "IPKVM arrêté": ("IPKVM stopped", "IPKVM detenido", "IPKVM beendet", "IPKVM fermato"),
@@ -107,7 +124,6 @@ TEXTS = {
     "Copié aussi sur ce PC": ("Also copied to this PC", "Copiado también en este PC", "Auch auf diesen PC kopiert", "Copiato anche su questo PC"),
     "Texte récupéré": ("Text fetched", "Texto recuperado", "Text geholt", "Testo recuperato"),
     "Envoi interrompu": ("Upload interrupted", "Envío interrumpido", "Übertragung abgebrochen", "Invio interrotto"),
-    "Envoyé dans Téléchargements/OmniThor": ("Sent to Downloads/OmniThor", "Enviado a Descargas/OmniThor", "Nach Downloads/OmniThor gesendet", "Inviato in Download/OmniThor"),
     "Code incorrect": ("Wrong code", "Código incorrecto", "Falscher Code", "Codice errato"),
     "Accès réservé au réseau local": ("Local network only", "Solo red local", "Nur im lokalen Netz", "Solo rete locale"),
     "fichier trop grand (4 Go au plus)": ("file too large (4 GB at most)", "archivo demasiado grande (máx. 4 GB)", "Datei zu groß (höchstens 4 GB)", "file troppo grande (max 4 GB)"),
@@ -150,13 +166,13 @@ SCRIPT = """<script>
     for (const [from, to] of parts) if (s.includes(from)) s = s.split(from).join(to);
     return s;
   };
-  const skip = n => n.parentElement && n.parentElement.closest("textarea, script, style, #files");
+  const skip = n => n.parentElement && n.parentElement.closest("textarea, script, style, [translate=no]");
   const walk = node => {
     if (node.nodeType === 3) {
       if (!skip(node)) { const t = T(node.data); if (t !== node.data) node.data = t; }
       return;
     }
-    if (node.nodeType !== 1 || node.matches("script, style, #files")) return;
+    if (node.nodeType !== 1 || node.matches("script, style, [translate=no]")) return;
     for (const a of ["title", "placeholder", "aria-label"]) {
       const v = node.getAttribute(a);
       if (v && T(v) !== v) node.setAttribute(a, T(v));

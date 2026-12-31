@@ -20,11 +20,12 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import boost
 import finger
 import kvm_control
+import kvm_files
 import kvm_gamescope
 import kvm_input
 import kvm_media
@@ -139,38 +140,6 @@ def certificate() -> tuple[str, str]:
     return cert, key
 
 
-def download_dir() -> str:
-    try:
-        base = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=3).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        base = ""
-    if not base or base == os.path.expanduser("~"):
-        base = os.path.expanduser("~/Downloads")
-    folder = os.path.join(base, "OmniThor")
-    old = os.path.join(base, "Clavithor")  # l'ancien nom du projet : ses fichiers suivent
-    if os.path.isdir(old) and not os.path.lexists(folder):
-        try:
-            os.rename(old, folder)
-        except OSError:
-            pass
-    os.makedirs(folder, exist_ok=True)
-    return folder
-
-
-def safe_name(name: str) -> str:
-    name = os.path.basename(name.replace("\\", "/")).strip().lstrip(".")
-    return "".join(c for c in name if c.isprintable())[:150] or "fichier"
-
-
-def free_path(folder: str, name: str) -> str:
-    stem, ext = os.path.splitext(name)
-    path, n = os.path.join(folder, name), 1
-    while os.path.lexists(path):
-        n += 1
-        path = os.path.join(folder, f"{stem} ({n}){ext}")
-    return path
-
-
 class Taken(Exception):
     """Une autre page est déjà connectée : celle-ci ne doit pas lui reprendre la main sans qu'on le demande."""
 
@@ -182,7 +151,6 @@ class State:
     def __init__(self) -> None:
         self.auth = Auth()
         self.url = f"https://{lan_address()}:{PORT}"
-        self.folder = download_dir()
         self.session: kvm_media.Session | None = None
         self.portal = kvm_media.Portal() if kvm_input.desktop_mode() else None
         self.input = None
@@ -398,11 +366,14 @@ class Handler(BaseHTTPRequestHandler):
         elif not self.signed_in():
             return
         elif url.path == "/api/files":
-            entries = [e for e in os.scandir(self.state.folder) if e.is_file(follow_symlinks=False)]
-            entries.sort(key=lambda e: -e.stat().st_mtime)
-            self.reply(200, [{"name": e.name, "size": e.stat().st_size} for e in entries[:200]])
-        elif url.path.startswith("/files/"):
-            self.send_file(safe_name(unquote(url.path[7:])))
+            try:
+                self.reply(200, kvm_files.listing(parse_qs(url.query).get("dir", [""])[0]))
+            except PermissionError:
+                self.reply(403, {"error": "Dossier protégé"})
+            except OSError:
+                self.reply(404, {"error": "Dossier introuvable"})
+        elif url.path == "/file":
+            self.send_path(parse_qs(url.query).get("path", [""])[0])
         elif url.path == "/api/stats":
             session, inp = self.state.session, self.state.input
             self.reply(200, {"rates": session.rates() if session else {}, "sound": session.sound.describe() if session else {},
@@ -431,20 +402,52 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # page fermée pendant le test
 
-    def send_file(self, name: str) -> None:
-        path = os.path.join(self.state.folder, name)
-        if os.path.islink(path) or not os.path.isfile(path):
+    def send_path(self, asked: str) -> None:
+        path = kvm_files.allowed(asked)
+        if path and os.path.isdir(path):
+            return self.send_folder(path)
+        try:
+            f = open(path, "rb") if path and os.path.isfile(path) else None
+        except OSError:
+            f = None
+        if not f:
             return self.reply(404, {"error": "introuvable"})
-        with open(path, "rb") as f:
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
-            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            while chunk := f.read(1 << 16):
+        with f:
+            left = os.fstat(f.fileno()).st_size
+            self.download_headers(os.path.basename(path), left)
+            while left and (chunk := f.read(min(left, 1 << 16))):  # un fichier qui grandit ne dépasse pas la taille annoncée
                 self.wfile.write(chunk)
+                left -= len(chunk)
                 self.state.last_active = time.monotonic()
+            if left:
+                self.close_connection = True
+
+    def send_folder(self, path: str) -> None:
+        self.close_connection = True  # taille inconnue d'avance : la fin de la connexion marque la fin du fichier
+        self.download_headers(os.path.basename(path) + ".zip", None)
+        handler = self
+
+        class Out:
+            def write(self, data) -> int:
+                handler.wfile.write(data)
+                handler.state.last_active = time.monotonic()
+                return len(data)
+
+            def flush(self) -> None:
+                pass
+        try:
+            kvm_files.write_zip(path, Out())
+        except OSError:
+            pass  # téléchargement annulé
+
+    def download_headers(self, name: str, size: int | None) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(*(("Connection", "close") if size is None else ("Content-Length", str(size))))
+        self.end_headers()
 
     def do_POST(self) -> None:
         if not self.allowed():
@@ -463,7 +466,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.signed_in():
                 return
             if url.path == "/api/upload":
-                return self.upload(parse_qs(url.query).get("name", ["fichier"])[0])
+                query = parse_qs(url.query)
+                return self.upload(query.get("name", ["fichier"])[0], query.get("dir", [""])[0])
             data = self.body()
             if url.path == "/api/offer":
                 codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
@@ -504,14 +508,21 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
-    def upload(self, name: str) -> None:
+    def upload(self, name: str, asked: str = "") -> None:
         length = int(self.headers.get("Content-Length", "-1"))
         if not 0 <= length <= MAX_UPLOAD:
             return self.reply(413, {"error": "fichier trop grand (4 Go au plus)"})
-        stat = os.statvfs(self.state.folder)
+        folder = kvm_files.download_dir()  # recréé s'il a été supprimé
+        if asked and asked != folder:
+            folder = kvm_files.allowed(asked)
+            if not folder or not os.path.isdir(folder):
+                return self.reply(404, {"error": "Dossier introuvable"})
+            if not os.access(folder, os.W_OK | os.X_OK):
+                return self.reply(403, {"error": "Dossier protégé"})
+        stat = os.statvfs(folder)
         if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
             return self.reply(413, {"error": "pas assez de place sur la Thor"})
-        path = free_path(self.state.folder, safe_name(name))
+        path = kvm_files.free_path(folder, kvm_files.safe_name(name))
         part = path + ".part"
         try:
             with open(part, "xb") as f:
