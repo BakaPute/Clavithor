@@ -25,6 +25,7 @@ PROFILE_NAMES = {"eco": "Éco", "balanced": "Équilibré", "performance": "Perfo
 CURVE_NAMES = {"relaxed": "silencieuse", "moderate": "modérée", "aggressive": "énergique"}
 POWER_CONFIGS = ("/usr/share/armada/power-profiles.conf", "/etc/armada/power-profiles.conf")
 MIN_SESSION_S = 60
+ASLEEP_S = 300.0  # aucune mesure pendant ce temps : la console dormait
 BATTERY_LOW, BATTERY_CRITICAL, HOT, COOL = 15, 5, 90, 80
 
 
@@ -188,11 +189,13 @@ class Session:
             report = self._report()
             self.appid = appid
             if appid:
-                self.name, self.start, self.last = name, now, now
+                self.name, self.start, self.last, self.asleep = name, now, now, 0.0
                 self.fps, self.cpu, self.gpu, self.watts, self.used = [], 0, 0, [], 0
                 self.battery = None
         if not appid:
             return report
+        if now - self.last > ASLEEP_S:  # la console a dormi, le jeu ouvert
+            self.asleep += now - self.last
         self.last = now
         if sample.get("fps"):
             self.fps.append(sample["fps"])
@@ -210,10 +213,11 @@ class Session:
         return report
 
     def _report(self) -> dict | None:
-        if not self.appid or self.last - self.start < MIN_SESSION_S:
+        played = self.last - self.start - self.asleep if self.appid else 0.0
+        if played < MIN_SESSION_S:
             return None
         ordered = sorted(self.fps)
-        return {"appid": self.appid, "name": self.name, "seconds": int(self.last - self.start), "ended": int(self.last),
+        return {"appid": self.appid, "name": self.name, "seconds": int(played), "ended": int(self.last),
                 "fps_avg": round(sum(ordered) / len(ordered)) if ordered else None,
                 "fps_low": round(ordered[len(ordered) // 20]) if ordered else None,
                 "cpu_max": round(self.cpu), "gpu_max": round(self.gpu), "battery_used": self.used,

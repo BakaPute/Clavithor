@@ -130,3 +130,13 @@ def test_start_time_of_the_running_game(tmp_path):
     ticks = os.sysconf("SC_CLK_TCK")
     (process / "stat").write_text("77 (rea) per) S " + " ".join(["0"] * 18) + f" {50 * ticks} 0\n")
     assert G.started_at("42", str(tmp_path)) == 1050 and G.started_at("4", str(tmp_path)) is None
+
+
+def test_the_time_asleep_is_not_play_time():
+    session = G.Session()
+    for now in range(0, 1200, 5):
+        session.feed("42", "Jeu", {"fps": 60}, now)
+    for now in range(30_000, 30_600, 5):                                       # la console a dormi huit heures
+        session.feed("42", "Jeu", {"fps": 60}, now)
+    report = session.feed(None, None, {}, 30_605)
+    assert 1790 <= report["seconds"] <= 1800 and report["ended"] == 30_595
