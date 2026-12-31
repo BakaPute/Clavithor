@@ -62,6 +62,42 @@ def test_lsfg_profiles_are_rewritten_for_this_console(tmp_path):
     assert not here.adopt("n'importe quoi") and here.all() == {"42": 3}
 
 
+def test_settings_are_put_back_all_together_or_not_at_all(tmp_path, monkeypatch):
+    here, there = tmp_path / "ici", tmp_path / "la-bas"
+    for folder, accent in ((here, "Rose"), (there, "Vert")):
+        folder.mkdir()
+        (folder / "config.json").write_text(json.dumps({"mode": accent}))
+        (folder / "ui.json").write_text(json.dumps({"accent": accent}))
+    (here / "maps.json").write_text("{}")
+    path, real = sb.make(str(here), str(tmp_path / "echange"), 0), sb.atomic_json.write_json_atomic
+
+    def full(target, data, *more):
+        if target.endswith("maps.json"):
+            raise OSError(28, "No space left on device")
+        real(target, data, *more)
+    monkeypatch.setattr(sb.atomic_json, "write_json_atomic", full)
+    with pytest.raises((ValueError, OSError)):
+        sb.restore(path, str(there))
+    assert json.loads((there / "config.json").read_text()) == {"mode": "Vert"} and json.loads((there / "ui.json").read_text()) == {"accent": "Vert"}
+    assert not (there / "maps.json").exists()
+
+
+@pytest.mark.parametrize("harm", ["bits", "infini"])
+def test_a_damaged_backup_is_refused_in_plain_words(tmp_path, harm):
+    path = tmp_path / "x.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(sb.MARK, '{"omnithor": 1}')
+        z.writestr("ui.json", json.dumps({"a": float("inf")} if harm == "infini" else {str(i): i * 7919 for i in range(400)}))
+    if harm == "bits":
+        with zipfile.ZipFile(path) as z:
+            at = z.getinfo("ui.json").header_offset + 60
+        data = bytearray(path.read_bytes())
+        data[at:at + 40] = b"\xff" * 40
+        path.write_bytes(data)
+    with pytest.raises(ValueError, match="Ce fichier n'est pas une sauvegarde d'OmniThor"):
+        sb.restore(str(path), str(tmp_path / "la"))
+
+
 # -- parties ------------------------------------------------------------------------------------------------
 @pytest.fixture
 def console(tmp_path):

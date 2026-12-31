@@ -9,6 +9,7 @@ import os
 import re
 import time
 import zipfile
+import zlib
 
 import atomic_json
 
@@ -38,6 +39,10 @@ def make(settings: str, folder: str, now: float | None = None) -> str:
     return path
 
 
+def _no_constant(name: str):
+    raise UnicodeError(f"nombre impossible : {name}")  # « Infinity » : aucun réglage ne peut valoir cela
+
+
 def read(path: str) -> dict[str, bytes]:
     """Le contenu d'une sauvegarde, seulement ce qu'on attend. ValueError si ce n'en est pas une."""
     try:
@@ -55,9 +60,10 @@ def read(path: str) -> dict[str, bytes]:
                     raise ValueError("fichier trop grand")
                 data = found[name] = z.read(name)
                 if name.endswith(".json"):
-                    json.loads(data)
+                    json.loads(data, parse_constant=_no_constant)
             return found
-    except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError, AttributeError, RuntimeError, NotImplementedError) as err:
+    except (OSError, KeyError, zipfile.BadZipFile, zlib.error, EOFError, UnicodeError, json.JSONDecodeError, AttributeError,
+            RuntimeError, NotImplementedError) as err:
         raise ValueError("Ce fichier n'est pas une sauvegarde d'OmniThor") from err
 
 
@@ -78,6 +84,37 @@ def restore(path: str, settings: str, lsfg=None) -> None:
     """lsfg : le Framegen de la console, qui réécrit lui-même les profils avec les chemins d'ici."""
     found = read(path)
     os.makedirs(settings, exist_ok=True)
+    before: dict[str, bytes | None] = {}
+    for name in found:
+        if name != PROFILES:
+            try:
+                with open(os.path.join(settings, name), "rb") as f:
+                    before[name] = f.read()
+            except FileNotFoundError:
+                before[name] = None
+    try:
+        _put(found, settings)
+    except OSError:  # disque plein : revenir à ce qu'il y avait, plutôt qu'un mélange
+        for name, data in before.items():
+            target = os.path.join(settings, name)
+            try:
+                if data is None:
+                    if os.path.exists(target):
+                        os.unlink(target)
+                else:
+                    with open(target, "rb") as f:
+                        same = f.read() == data
+                    if not same:
+                        with open(target, "wb") as f:
+                            f.write(data)
+            except OSError:
+                continue
+        raise
+    if PROFILES in found and lsfg is not None:
+        lsfg.adopt(found[PROFILES].decode("utf-8", "replace"))
+
+
+def _put(found: dict[str, bytes], settings: str) -> None:
     for name, data in found.items():
         if name == PROFILES:
             continue
@@ -91,8 +128,6 @@ def restore(path: str, settings: str, lsfg=None) -> None:
         if name == "per-game.json" and isinstance(content, dict):
             content.update(usual=None, active=None)  # la partie en cours là-bas n'est pas celle d'ici
         atomic_json.write_json_atomic(os.path.join(settings, name), content)
-    if PROFILES in found and lsfg is not None:
-        lsfg.adopt(found[PROFILES].decode("utf-8", "replace"))
 
 
 def label(path: str) -> str:
