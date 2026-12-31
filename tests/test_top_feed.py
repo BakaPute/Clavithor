@@ -49,6 +49,21 @@ def test_a_program_that_dies_does_not_keep_the_screen(runtime):
     assert not top_feed.claimed() and top_feed.Lock().take(fcntl.LOCK_SH)
 
 
+def test_a_frozen_remote_control_loses_the_screen(runtime):
+    """Il garde le verrou, mais ne reçoit plus d'images : sa demande vieillit."""
+    import os
+    writer = top_feed.Writer()
+    assert writer.claim() and top_feed.claimed()
+    old = time.time() - top_feed.CLAIM_S - 1
+    os.utime(runtime / "omnithor-top-claim", (old, old))
+    assert not top_feed.claimed() and not top_feed.Lock().take(fcntl.LOCK_SH)
+    writer._beat_at = 0.0
+    writer.beat()                                                                 # les images reviennent
+    assert top_feed.claimed()
+    top_feed.forget()
+    assert not top_feed.claimed()
+
+
 def test_the_pictures_travel_whole_and_once(runtime):
     writer, reader = top_feed.Writer(), top_feed.Reader()
     assert reader.get() is None and not writer.due(False)                         # aucune case : rien à déposer

@@ -2,7 +2,10 @@
 
 gamescope partage quatre tampons entre tous ceux qui le filment : à plusieurs, l'image pouvait s'arrêter pour tout le
 monde. Quand le contrôle à distance filme, les cases « Carte » et « Écran du haut » lâchent donc gamescope et lisent les
-images qu'il dépose ici, en mémoire partagée. Un verrou dit qui filme ; il tombe tout seul si un programme s'arrête.
+images qu'il dépose ici, en mémoire partagée.
+
+Il doit le prouver sans cesse : à chaque image reçue, il rafraîchit sa demande (« claim »). S'il se fige, même en gardant
+le verrou, elle vieillit et les cases filment de nouveau elles-mêmes.
 """
 from __future__ import annotations
 
@@ -16,7 +19,8 @@ import time
 HEAD = struct.Struct("=QII16sIII4Q4iQ")  # numéro, emplacement, version, format, largeur, hauteur, plans, débuts, lignes, taille
 START = 4096
 FPS = 25
-CLAIM_S = 5.0        # une demande plus vieille, sans verrou derrière, a été abandonnée
+CLAIM_S = 4.0        # une demande plus vieille ne compte plus
+STARTING_S = 10.0    # le temps laissé à la première image
 
 
 def _file(name: str) -> str:
@@ -56,6 +60,14 @@ def claimed() -> bool:
         return False
 
 
+def forget() -> None:
+    """Le contrôle à distance est arrêté, ou figé : les cases peuvent filmer tout de suite."""
+    try:
+        os.unlink(_file("omnithor-top-claim"))
+    except OSError:
+        pass
+
+
 class Writer:
     """Côté contrôle à distance."""
 
@@ -66,14 +78,24 @@ class Writer:
         self._size = self._number = 0
         self._served: list[str] = []
         self._mirrors: list[str] = []
-        self._look_at = self._due = 0.0
+        self._look_at = self._due = self._beat_at = 0.0
+
+    def beat(self) -> None:
+        """La capture vit : une image vient d'arriver, ou elle démarre."""
+        now = time.monotonic()
+        if now - self._beat_at > 0.5:
+            self._beat_at = now
+            with open(_file("omnithor-top-claim"), "w"):
+                pass
+            os.utime(_file("omnithor-top-claim"))
 
     def claim(self, patience: float = 3.0) -> bool:
         """Attend que les cases aient lâché gamescope."""
         end = time.monotonic() + patience
+        self._beat_at = 0.0
+        self.beat()
         while not self.owned:
-            with open(_file("omnithor-top-claim"), "w"):
-                pass
+            self.beat()
             self.owned = self.lock.take(fcntl.LOCK_EX)
             if time.monotonic() > end:
                 break
@@ -83,10 +105,7 @@ class Writer:
 
     def release(self) -> None:
         self.owned = False
-        try:
-            os.unlink(_file("omnithor-top-claim"))
-        except OSError:
-            pass
+        forget()
         self.lock.drop()
         self._served = []
 

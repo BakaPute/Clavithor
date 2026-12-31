@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gc
+import fcntl
 import glob
 import json
 import os
@@ -598,8 +599,11 @@ class Capture:
                 continue
             if wanted is None or self.gave_up and now < again_at:
                 continue
-            if self._feed and not self._feed.owned and not self.gave_up:  # une ancienne connexion finissait de s'arrêter
-                self._feed.claim(0.0)
+            if self._feed and not self.gave_up:
+                if not self._complete() and now - began < top_feed.STARTING_S:
+                    self._feed.beat()  # la suite dépend des images : voir _limiter
+                if not self._feed.owned and top_feed.claimed():  # une case finissait de lâcher
+                    self._feed.owned = self._feed.lock.take(fcntl.LOCK_EX)
             if self.gave_up:
                 self._claim()
                 self._guard(self._start, wanted, 0)
@@ -804,6 +808,8 @@ class Capture:
             last = buffer.offset
             if self._watch and not repeated:
                 self._watch.saw()
+            if self._feed:
+                self._feed.beat()
             if self._feed and self._feed.due(repeated):
                 self._share(pad, buffer)
             if repeated:

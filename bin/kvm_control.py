@@ -9,6 +9,7 @@ import threading
 import time
 
 import capture_stall
+import top_feed
 
 # Présent tant que l'utilisateur n'a pas désactivé. En mémoire vive : effacé au redémarrage de la console.
 FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-kvm.json")
@@ -70,6 +71,7 @@ class KvmControl:
             self.changed()
         if proc.wait():  # parti brusquement, il a pu garder des tampons de gamescope
             capture_stall.ask()
+            top_feed.forget()
         if proc is self.proc and proc.returncode == RESTART and wanted() and len(self._restarts) < 5:
             self._restarts.append(time.monotonic())
             time.sleep(1.0)
@@ -94,4 +96,5 @@ class KvmControl:
         except (OSError, subprocess.TimeoutExpired):
             proc.kill()
             capture_stall.ask()  # tué net, il emporte des tampons de gamescope
+        top_feed.forget()
         self.changed()

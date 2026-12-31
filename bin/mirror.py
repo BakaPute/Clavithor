@@ -20,6 +20,8 @@ import top_feed
 FPS = 25
 SLOTS = 2
 SILENT_S = 4.0
+LOST_S = 15.0        # plus aucun signe du programme qui filme : il est figé
+EMPTY_S = (8.0, 16.0, 32.0, 60.0)    # sans première image, il repart à neuf
 MIN_PART = 0.05
 SOURCE_SIZE = (1920, 1080)
 MAX_SIZE = (1240, 1080)
@@ -77,6 +79,16 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
              "fed": None, "shape": None}
     watch, lock, reader = capture_stall.Watch(capture_stall.poker()), top_feed.Lock(), top_feed.Reader()
     loop, waker = GLib.MainLoop(), None
+    tries = int(os.environ.get("OMNITHOR_MIRROR_TRIES", "0"))
+    empty_at = time.monotonic() + EMPTY_S[min(tries, len(EMPTY_S) - 1)]
+
+    def anew(why: str, more: int = 0) -> None:
+        """Repartir à neuf, dans un programme tout frais, sans que l'écran du bas perde la dernière image."""
+        tell(note=why)
+        stop()
+        lock.drop()
+        os.environ["OMNITHOR_MIRROR_TRIES"] = str(more)
+        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:-1], json.dumps([list(state["wanted"]), list(size)])])
 
     def limited(_pad, _info):
         watch.saw()
@@ -141,6 +153,7 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         pipe.get_bus().add_signal_watch()
         pipe.get_bus().connect("message", failed, pipe)
         state.update(seen=0, size=None, done=None, pipe=pipe, fed=fed, shape=None)
+        tell(note="images du contrôle à distance" if fed else "filme l'écran du haut")
         if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             raise RuntimeError("capture refusée")
         if not fed:
@@ -160,10 +173,14 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
                     stop()
                     lock.drop()
                     start(True)
-            elif not top_feed.claimed() and lock.take(fcntl.LOCK_SH):
-                start(False)
             elif state["fed"] is None:
-                start(True)
+                if not top_feed.claimed():
+                    lock.take(fcntl.LOCK_SH)  # refusé si un contrôle à distance figé le garde : tant pis pour lui
+                start(top_feed.claimed())
+            elif not top_feed.claimed():
+                anew("contrôle à distance arrêté")
+            if not state["seen"] and not state["fed"] and time.monotonic() > empty_at:
+                anew("aucune image", tries + 1)
         except Exception as err:
             tell(error=str(err))
             loop.quit()
@@ -195,8 +212,13 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
             pass
         return True
 
+    def tick() -> bool:
+        tell(tick=True)
+        return True
+
     def look() -> bool:
         if state["fed"] is False and state["pipe"] and watch.step():  # bloquée : tout le monde lâche gamescope un instant, puis reprend
+            tell(note="image bloquée")
             stop()
             state["seen"] = 0
             GLib.timeout_add(int(watch.pause() * 1000), again)
@@ -208,7 +230,11 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
 
     def again() -> bool:
         if state["fed"] is False and not state["pipe"]:
-            start(False)
+            try:
+                start(False)
+            except Exception as err:
+                tell(error=str(err))
+                loop.quit()  # l'écran du bas en relance un autre
         return False
 
     def orders() -> None:
@@ -226,6 +252,7 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
             GLib.timeout_add(100, turn)
             GLib.timeout_add(15, feed)
             GLib.timeout_add(250, look)
+            GLib.timeout_add(2000, tick)
             loop.run()
     finally:
         stop()
@@ -237,6 +264,7 @@ class Mirror:
     """want(zone, taille) ou want(None). picture() rend la dernière image reçue, prête à dessiner."""
 
     made = 0
+    log = staticmethod(lambda text: None)  # le journal de l'écran du bas
 
     def __init__(self, on_frame=lambda: None, command=(sys.executable, os.path.abspath(__file__))) -> None:
         self.on_frame, self.command = on_frame, list(command)
@@ -244,7 +272,7 @@ class Mirror:
         self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), f"omnithor-mirror-{os.getpid()}-{Mirror.made}")
         self.wanted: tuple | None = None
         self.proc: subprocess.Popen | None = None
-        self.message, self.frame_at, self._retry_at = "", 0.0, 0.0
+        self.message, self.frame_at, self._retry_at, self.heard_at = "", 0.0, 0.0, 0.0
         self._surfaces: list = []
         self._slot = -1
         self.box: list[float] | None = None  # la zone que montre la dernière image
@@ -261,6 +289,11 @@ class Mirror:
         if wanted != self.wanted:
             self.stop()
             self.wanted, self.message, self._retry_at = wanted, "", 0.0
+        if self.proc and time.monotonic() - max(self.frame_at, self.heard_at) > LOST_S:
+            Mirror.log(f"mirror {self.proc.pid}: figé")
+            self.proc.kill()
+            capture_stall.ask()
+            self.heard_at = time.monotonic()  # _read s'en aperçoit et fait place à un autre
         if wanted and self.proc is None and time.monotonic() >= self._retry_at:
             self._start()
 
@@ -278,6 +311,7 @@ class Mirror:
             self._slot = -1
             self.proc = subprocess.Popen([*self.command, self.path, json.dumps([list(box), [width, height]])],
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.heard_at = time.monotonic() + 90  # la première fois, il peut avoir un module à télécharger
         except OSError as err:
             self.message, self._retry_at = str(err)[:120], time.monotonic() + 10
             return
@@ -291,11 +325,18 @@ class Mirror:
                 continue
             if proc is not self.proc:
                 break
+            if "tick" in said or "note" in said:
+                self.heard_at = time.monotonic()
             if "frame" in said:
                 self.box = said.get("box") or list(self.wanted[0] if self.wanted else (0, 0, 1, 1))
                 self._slot, self.frame_at, self.message = said["frame"], time.monotonic(), ""
             elif said.get("alive"):
                 self.frame_at = time.monotonic()
+                continue
+            elif "tick" in said:
+                continue
+            elif "note" in said:
+                Mirror.log(f"mirror {proc.pid}: {said['note']}")
                 continue
             else:
                 self.message = str(said.get("error") or said.get("progress") or "")[:160]

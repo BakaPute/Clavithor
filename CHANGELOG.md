@@ -4,6 +4,9 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.6.1 (2026-12-31)
+- **Fixed:** Map and Top screen tiles could stay without a picture after remote control was turned off. A remote control that froze while stopping kept the screen for itself. It now has to prove that pictures still arrive; otherwise the tiles take over after four seconds. They restart in a fresh program at each change, and also by themselves when no picture comes or their program stops answering. Each change is written to the log.
+
 ## 1.6.0 (2026-12-31)
 - **Added:** macros can be recorded with the Thor's own buttons, sticks and triggers, with their real timing. The screen keys stay usable meanwhile, to mix both. By default the game does not get the buttons while recording; a switch lets it. The controller always goes back to the game: when recording stops, when the page is left, or four seconds after the bottom screen stops answering.
 
