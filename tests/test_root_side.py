@@ -282,3 +282,24 @@ def test_new_files_are_always_loaded_after_an_update(tmp_path, module, monkeypat
     actions.clear()
     asyncio.run(one._main())                                                   # rien de neuf
     assert ("restart", "omnithor.service") not in actions
+
+
+def test_a_second_stop_request_does_not_cut_the_cleanup(tmp_path):
+    """Decky may ask twice: the controller, the Wi-Fi and the lights must all be given back."""
+    code = f"""
+import os, signal, sys, time
+sys.path.insert(0, {str(ROOT / "bin")!r})
+import root_service as r
+class Part:
+    def __init__(self, *a): pass
+    refresh = resume = start = step = do = lambda self, *a: None
+    def close(self): os.kill(os.getpid(), signal.SIGTERM); time.sleep(0.05); print("manette", flush=True)
+    def stop(self): print("rendu", flush=True)
+r.charge.Charge = r.rgb.Lights = r.boost.Boost = r.gamepad.Relay = Part
+r.lend_brightness = lambda *a: None
+r.time.sleep = lambda s: os.kill(os.getpid(), signal.SIGTERM) if s == 1.0 else None
+r.main({str(tmp_path)!r}, {str(tmp_path)!r})
+"""
+    with subprocess.Popen([sys.executable, "-B", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as one:
+        out, err = one.communicate(timeout=20)
+    assert out.split() == ["manette", "rendu", "rendu"], err

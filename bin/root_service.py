@@ -84,6 +84,7 @@ def main(home: str, plugin: str) -> None:
                 print(f"omnithor: {error}", file=sys.stderr, flush=True)
             time.sleep(1.0)
     finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # une deuxième demande d'arrêt couperait ce qui suit
         if pad:
             pad.close()
         if remote:
