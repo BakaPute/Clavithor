@@ -167,3 +167,30 @@ def test_turning_the_charge_limit_off_waits_for_the_battery_to_be_released(tmp_p
         return subprocess.CompletedProcess(cmd, 0, "", "")
     charge.Charge(ROOT / "gleipnir", run=run, binary=tmp_path / "g", units=tmp_path, state=tmp_path).disable()
     assert waits["systemctl disable --now gleipnir.service"] >= 100
+
+
+def test_the_administrator_part_leaves_when_decky_died_during_its_start(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import root_service
+    parent, turns = [100], []
+
+    class Slow:
+        def __init__(self, *a): pass
+        def refresh(self): parent[0] = 1                                       # Decky s'arrête pendant ce temps
+        def resume(self): pass
+        def do(self, *a): pass
+        def start(self): pass
+        def stop(self): pass
+        def step(self): pass
+        def close(self): pass
+    monkeypatch.setattr(root_service, "os", SimpleNamespace(getppid=lambda: parent[0], path=os.path, stat=os.stat))
+    for module, name in ((root_service.charge, "Charge"), (root_service.rgb, "Lights"), (root_service.boost, "Boost"), (root_service.gamepad, "Relay")):
+        monkeypatch.setattr(module, name, Slow)
+    monkeypatch.setattr(root_service, "lend_brightness", lambda *a: None)
+    monkeypatch.setattr(root_service.signal, "signal", lambda *a: None)
+
+    def sleep(_):
+        turns.append(1)
+        assert len(turns) < 3, "still running without Decky"
+    monkeypatch.setattr(root_service.time, "sleep", sleep)
+    root_service.main(str(tmp_path), str(tmp_path))

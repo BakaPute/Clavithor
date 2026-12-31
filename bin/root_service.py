@@ -51,6 +51,7 @@ def lend_brightness(owner: int, path: str = "/etc/armada/bottom-screen-brightnes
 
 
 def main(home: str, plugin: str) -> None:
+    parent, turn = os.getppid(), 0  # avant tout le reste : Decky peut s'arrêter pendant la préparation
     limiter = charge.Charge(os.path.join(plugin, "gleipnir"))
     try:
         limiter.refresh()
@@ -68,7 +69,6 @@ def main(home: str, plugin: str) -> None:
     except OSError as error:
         pad = None
         print(f"omnithor: {error}", file=sys.stderr, flush=True)
-    parent, turn = os.getppid(), 0
     try:
         while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
             try:
