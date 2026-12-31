@@ -5,6 +5,8 @@ import json
 
 ORDER = ("en", "es", "de", "it")
 TEXTS = {
+    "Copie abîmée ou disque plein : rien n'a été changé": ("Damaged copy or full disk: nothing was changed", "Copia dañada o disco lleno: no se ha cambiado nada", "Kopie beschädigt oder Speicher voll: nichts wurde geändert", "Copia danneggiata o disco pieno: non è cambiato nulla"),
+    "Ce zip est abîmé": ("This zip is damaged", "Este zip está dañado", "Dieses ZIP ist beschädigt", "Questo zip è danneggiato"),
     "Jeu inconnu": ("Unknown game", "Juego desconocido", "Unbekanntes Spiel", "Gioco sconosciuto"),
     "Parties": ("Saves", "Partidas", "Spielstände", "Salvataggi"),
     "Copie les sauvegardes d'un jeu, garde-les sur ce PC, ou reviens en arrière": ("Copy a game's saves, keep them on this PC, or go back", "Copia las partidas de un juego, guárdalas en este PC o vuelve atrás", "Spielstände kopieren, auf diesem PC sichern oder zurückgehen", "Copia i salvataggi di un gioco, tienili su questo PC o torna indietro"),

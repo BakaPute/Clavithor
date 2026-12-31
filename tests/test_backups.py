@@ -145,6 +145,46 @@ def test_going_back_to_the_oldest_copy_does_not_delete_it(console):
     assert save.read_text() == "avant 0" and saves.path_of("42", kept, str(home)) and saves.path_of("42", made[0], str(home))
 
 
+def test_a_damaged_copy_changes_nothing(console):
+    home, user = console
+    first = saves.make("42", str(home))
+    path = saves.path_of("42", first, str(home))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("cloud/7/nuage.dat", "ancien nuage")
+        z.writestr("pc/Documents/Jeu/partie1.sav", "ancienne partie")
+    data = Path(path).read_bytes()
+    Path(path).write_bytes(data.replace(b"ancienne partie", b"ancienne parXXe"))
+    with pytest.raises(saves.SavesError):
+        saves.restore("42", first, str(home), None)
+    assert (home / ".local/share/Steam/userdata/7/42/remote/nuage.dat").read_text() == "n"
+    assert (user / "Documents/Jeu/partie1.sav").read_text() == "un"
+    assert not list(home.rglob("*.omnithor"))
+    received = home / "recu.zip"
+    received.write_bytes(Path(path).read_bytes())
+    with pytest.raises(saves.SavesError):                                      # refusé dès son arrivée du PC
+        saves.adopt("42", str(received), str(home))
+
+
+def test_a_full_disk_while_going_back_changes_nothing(console, monkeypatch):
+    home, user = console
+    first = saves.make("42", str(home))
+    save, cloud = user / "Documents/Jeu/partie1.sav", home / ".local/share/Steam/userdata/7/42/remote/nuage.dat"
+    save.write_text("deux")
+    cloud.write_text("deux")
+    real, count = saves.shutil.copyfileobj, []
+
+    def full(source, target, *size):
+        count.append(1)
+        if len(count) == 3:
+            raise OSError(28, "No space left on device")
+        real(source, target, *size)
+    monkeypatch.setattr(saves.shutil, "copyfileobj", full)
+    monkeypatch.setattr(saves, "make", lambda *a, **k: "copie")                # la copie de sécurité, elle, est passée
+    with pytest.raises(saves.SavesError):
+        saves.restore("42", first, str(home), None)
+    assert save.read_text() == cloud.read_text() == "deux" and not list(home.rglob("*.omnithor"))
+
+
 # -- entre deux Thor ----------------------------------------------------------------------------------------
 @pytest.fixture
 def receiver(tmp_path):

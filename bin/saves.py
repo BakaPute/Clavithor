@@ -11,6 +11,7 @@ import shutil
 import threading
 import time
 import zipfile
+import zlib
 
 import game_info
 
@@ -132,6 +133,10 @@ def make(appid: str, home: str, now: float | None = None, before: bool = False, 
         return os.path.basename(path)[:-4]
 
 
+# Ce que lève un zip abîmé, chiffré ou d'une sorte inconnue
+DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError)
+
+
 def check(path: str) -> list[zipfile.ZipInfo]:
     """Un zip reçu du PC : seulement des chemins attendus, et pas de bombe."""
     try:
@@ -153,6 +158,13 @@ def adopt(appid: str, path: str, home: str) -> str:
     if not appid.isdigit():
         raise SavesError("Jeu inconnu")
     check(path)
+    try:
+        with zipfile.ZipFile(path) as z:
+            whole = z.testzip() is None
+    except (*DAMAGED, OSError):
+        whole = False
+    if not whole:
+        raise SavesError("Ce zip est abîmé")
     folder = _store(home, appid)
     os.makedirs(folder, exist_ok=True)
     target = _free_name(folder, None, "-pc")
@@ -181,13 +193,23 @@ def restore(appid: str, ident: str, home: str, running: str | None) -> str | Non
         raise SavesError("Lance le jeu une fois sur cette Thor, puis recommence")
     now = files(appid, home)
     kept = make(appid, home, before=True, spare=ident) if now else None
-    with _lock, zipfile.ZipFile(path) as z:
-        for name, target in targets.items():
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with z.open(name) as source, open(target + ".omnithor", "wb") as f:
-                shutil.copyfileobj(source, f, 1 << 18)
-            saved = time.mktime((*z.getinfo(name).date_time, 0, 0, -1))
-            os.utime(target + ".omnithor", (saved, saved))  # certains jeux, et Steam, comparent les dates
+    with _lock:
+        try:  # tout est prêt à côté avant de toucher au premier fichier : jamais un mélange de deux parties
+            with zipfile.ZipFile(path) as z:
+                for name, target in targets.items():
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with z.open(name) as source, open(target + ".omnithor", "wb") as f:
+                        shutil.copyfileobj(source, f, 1 << 18)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    saved = time.mktime((*z.getinfo(name).date_time, 0, 0, -1))
+                    os.utime(target + ".omnithor", (saved, saved))  # certains jeux, et Steam, comparent les dates
+        except (*DAMAGED, OSError, ValueError, OverflowError) as err:
+            for target in targets.values():
+                if os.path.lexists(target + ".omnithor"):
+                    os.remove(target + ".omnithor")
+            raise SavesError("Copie abîmée ou disque plein : rien n'a été changé") from err
+        for target in targets.values():
             os.replace(target + ".omnithor", target)
         # Retrouver l'état exact : ce qui a été créé depuis part aussi. Tout est dans la copie de sécurité.
         covered = {next(r for r in sorted(where, key=len, reverse=True) if n.startswith(r + "/")) for n in targets}
