@@ -116,6 +116,7 @@ class RealPad:
         self.range: dict[int, tuple[int, ...]] = {}
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
+        self.closed = False                       # ce programme s'arrête : ne plus rien prendre au jeu
 
     def find(self) -> bool:
         with self._lock:
@@ -176,6 +177,8 @@ class RealPad:
     def send(self, event: str, value) -> bool:
         name = event.rsplit(":", 1)[1]
         with self._lock:
+            if self.closed:
+                return False
             if event in AXES:
                 return self._place(AXES[event], value if isinstance(value, (list, tuple)) else (value,))
             if name in KEYS:
@@ -231,6 +234,12 @@ class RealPad:
                 if keys:
                     self._write(keys)
                 self._let_go(list(self.held))
+
+    def close(self) -> None:
+        """Rend tout, et refuse la suite : l'écran du bas redemande un stick tenu dix fois par seconde."""
+        with self._lock:
+            self.release()
+            self.closed = True
 
 
 def chord(event: str) -> bool:
@@ -400,7 +409,7 @@ class Relay:
                 self.pad.release()  # l'écran du bas s'est arrêté : rien ne reste appuyé
 
     def close(self) -> None:
-        self.pad.release()
+        self.pad.close()
         self.server.close()
         try:
             os.unlink(self.path)

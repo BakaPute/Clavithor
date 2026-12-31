@@ -255,6 +255,9 @@ class Kernel:
         self.sent.append((event, value))
         return self.ok
 
+    def close(self):
+        self.release()
+
     def release(self):
         self.released += 1
 
@@ -349,6 +352,35 @@ def test_a_held_stick_is_kept_by_the_kernel_and_always_given_back(tmp_path, monk
     pad.send("Gamepad:Button:West", True)
     pad.release()
     assert wrote[-2:] == [(1, 0x133, 1), (1, 0x133, 0)]
+
+
+def _pad_kernel(monkeypatch, gone=()):
+    """A controller whose fuzz is remembered; descriptors listed in `gone` answer as a device that went away."""
+    import struct
+    fuzz = {}
+
+    def ioctl(fd, request, data):
+        if fd in gone:
+            raise OSError(19, "No such device")
+        if request >> 30 == 2:
+            return struct.pack("6i", 0, -1408, 1408, 0, 0, 0)
+        fuzz[request & 0x3F] = struct.unpack("6i", data)[3]
+        return data
+    monkeypatch.setattr(gamepad.fcntl, "ioctl", ioctl)
+    monkeypatch.setattr(gamepad.os, "write", lambda _fd, data: len(data))
+    return fuzz
+
+
+def test_a_closed_relay_does_not_take_the_stick_again(tmp_path, monkeypatch):
+    fuzz = _pad_kernel(monkeypatch)
+    (tmp_path / "event4").touch()
+    pad = gamepad.RealPad(lambda: (str(tmp_path / "event4"), "x"))
+    relay = gamepad.Relay(gamepad.os.getuid(), str(tmp_path / "pad.sock"), pad)
+    assert pad.send("Gamepad:Axis:LeftStick", [1, 0]) and fuzz[0] > 0
+    relay.close()
+    assert fuzz[0] == 0
+    assert not pad.send("Gamepad:Axis:LeftStick", [1, 0])                      # l'écran du bas le redemande dix fois par seconde
+    assert fuzz[0] == 0 and not pad.held
 
 
 def test_the_real_buttons_become_the_actions_of_a_macro():
