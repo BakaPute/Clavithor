@@ -135,6 +135,8 @@ def gamescope_sources(dump: str) -> dict:
         props = info.get("props") or {}
         if props.get("media.class") != "Video/Source" or props.get("node.name") != "gamescope":
             continue
+        if not obj.get("type", "Node").endswith("Node"):  # le programme peut porter les mêmes noms que son flux
+            continue
         formats = (info.get("params") or {}).get("EnumFormat") or [{}]
         size = formats[0].get("size") or {}
         found.append((size.get("width", 0), obj["id"]))

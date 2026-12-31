@@ -75,6 +75,13 @@ def test_the_bottom_screen_alone_is_never_taken_for_the_top_one():
     assert kvm_media.gamescope_sources(json.dumps([node(83, 1920)])) == {"top": {"path": "83"}}
 
 
+def test_only_video_streams_count_as_screens():
+    props = {"media.class": "Video/Source", "node.name": "gamescope"}
+    dump = [{"id": 42, "type": "PipeWire:Interface:Client", "info": {"props": props}},                # le programme lui-même
+            {"id": 43, "type": "PipeWire:Interface:Node", "info": {"props": props, "params": {"EnumFormat": [{"size": {"width": 1240}}]}}}]
+    assert kvm_media.gamescope_sources(json.dumps(dump)) == {"bottom": {"path": "43"}}
+
+
 def test_a_single_image_of_the_whole_desktop_is_cut_into_two_screens():
     outputs = kvm_media.desktop_outputs(REPORT)
     assert outputs == [("DSI-1", 226, 720, 827, 720), ("DSI-2", 0, 0, 1280, 720)]
