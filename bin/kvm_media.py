@@ -21,8 +21,8 @@ from gi.repository import Gio, GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 import kvm_audio  # noqa: E402
 import rtp_delay  # noqa: E402
 
-PLUGIN_ROOT = os.path.expanduser("~/.local/share/clavithor/gst")
-TOKEN_PATH = os.path.expanduser("~/.config/thor-input/kvm/portal-token")
+PLUGIN_ROOT = os.path.expanduser("~/.local/share/omnithor-gst")
+TOKEN_PATH = os.path.expanduser("~/.config/omnithor/kvm/portal-token")
 
 
 def _run(cmd, **kw) -> str:
@@ -224,7 +224,7 @@ class Portal:
 
     def _call(self, method: str, signature: str, args: tuple, options: dict, wait: float = 60.0) -> dict:
         self._n += 1
-        token = f"clavithor{os.getpid()}_{self._n}"
+        token = f"omnithor{os.getpid()}_{self._n}"
         sender = self.bus.get_unique_name()[1:].replace(".", "_")
         request = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
         done, result, context = threading.Event(), {}, GLib.MainContext.new()
@@ -260,7 +260,7 @@ class Portal:
         if self.session:
             return
         made = self._call("CreateSession", "(a{sv})", (),
-                          {"session_handle_token": GLib.Variant("s", f"clavithor{os.getpid()}_{self._n}")})
+                          {"session_handle_token": GLib.Variant("s", f"omnithor{os.getpid()}_{self._n}")})
         session = made["session_handle"]
         options = {"types": GLib.Variant("u", 1), "multiple": GLib.Variant("b", True),
                    "cursor_mode": GLib.Variant("u", 2), "persist_mode": GLib.Variant("u", 2)}
@@ -317,12 +317,12 @@ class Portal:
 
 def sources(portal: Portal | None) -> dict:
     """Où lire chaque image et le son : {"top": {...}, "bottom": {...}, "audio": "..."}."""
-    if os.environ.get("CLAVITHOR_KVM_TEST") == "workspace":
+    if os.environ.get("OMNITHOR_KVM_TEST") == "workspace":
         split = split_workspace((1280, 1440), [("DSI-2", 0, 0, 1280, 720), ("DSI-1", 226, 720, 827, 720)])
         return {"top": {"desc": "videotestsrc is-live=true pattern=smpte ! video/x-raw,width=1920,height=2160",
                         "crop": split["crops"]["top"]}, "bottom": {"crop": split["crops"]["bottom"]},
                 "workspace": split["size"], "audio": "audiotestsrc is-live=true wave=ticks volume=0.2"}
-    if os.environ.get("CLAVITHOR_KVM_TEST"):
+    if os.environ.get("OMNITHOR_KVM_TEST"):
         return {"top": {"desc": "videotestsrc is-live=true pattern=smpte", "size": (1920, 1080)},
                 "bottom": {"desc": "videotestsrc is-live=true pattern=ball", "size": (1240, 1080)},
                 "audio": "audiotestsrc is-live=true wave=ticks volume=0.2"}
@@ -382,7 +382,7 @@ H264_CAPS: dict[str, str] = {}  # niveau -> ce que l'encodeur de la console anno
 
 def hardware_h264_works(width: int = 1280, height: int = 720, level: str = "4") -> bool:
     Gst.init(None)
-    if os.environ.get("CLAVITHOR_KVM_TEST") or not Gst.ElementFactory.find("v4l2h264enc"):
+    if os.environ.get("OMNITHOR_KVM_TEST") or not Gst.ElementFactory.find("v4l2h264enc"):
         return False
     try:
         pipe = Gst.parse_launch(f"videotestsrc num-buffers=10 ! video/x-raw,format=NV12,width={width},height={height} ! "

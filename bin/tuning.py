@@ -23,8 +23,8 @@ GPU_STEPS = (60, 70, 80, 90, 100)
 MAX_CURVES, MAX_PROFILES = 3, 4
 FACTORY = "/usr/share/armada/power-profiles.conf"
 CONFIG = "/etc/armada/power-profiles.conf"
-SAVED = "/etc/armada/power-profiles.clavithor.json"  # les valeurs d'avant
-CURVE_SECTION = "fan_curve.clavithor"
+SAVED = "/etc/armada/power-profiles.omnithor.json"  # les valeurs d'avant
+CURVE_SECTION = "fan_curve.omnithor"
 CHARGE_ACTIONS = ("install", "test", "enable", "disable", "target", "sleep")
 TARGET_MIN, TARGET_MAX = 60, 100  # limite de charge ; 100 : pas de limite
 BUILTIN = {"relaxed": "Silencieuse", "moderate": "Modérée", "aggressive": "Énergique"}
@@ -105,7 +105,7 @@ def apply_to(config_text: str, saved: dict, request: dict) -> tuple[str, dict]:
         parser.set(CURVE_SECTION, "curve", curve_text(request["fan"]))
         parser.set(CURVE_SECTION, "min_pwm", "0")  # sinon Armada remonte tout à 20 %
         for slot in SLOTS:
-            change(f"profile.{slot}", "fan_curve", "clavithor")
+            change(f"profile.{slot}", "fan_curve", "omnithor")
     custom = request["custom"]
     if custom is not None:
         section = f"profile.{CUSTOM_SLOT}"
@@ -122,7 +122,7 @@ def apply_to(config_text: str, saved: dict, request: dict) -> tuple[str, dict]:
 
 
 def _write(path: str, text: str, mode: int = 0o644, owner: tuple | None = None) -> None:
-    fd, temp = tempfile.mkstemp(prefix=".clavithor.", dir=os.path.dirname(path))
+    fd, temp = tempfile.mkstemp(prefix=".omnithor.", dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)

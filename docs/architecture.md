@@ -6,14 +6,14 @@
  │ Decky panel          │  Decky call   │ thor_app.py  (GTK 3 + cairo, DISPLAY :2)   │
  │ dist/index.js        │──────────────▶│  • touch reader thread (grabs the digitizer)│
  └──────────┬───────────┘               │  • gesture engine → UInputBridge            │
-            │                           │  • IPC server  /run/user/<uid>/thor-input.sock
+            │                           │  • IPC server  /run/user/<uid>/omnithor.sock
  ┌──────────▼───────────┐  JSON / UNIX  │  • stats sampler, idle tracker, dim mirror │
  │ Decky backend        │──────────────▶│                                            │
  │ main.py              │  socket       └───────────────┬────────────────────────────┘
  └──────────┬───────────┘                               │ /dev/uinput
             │ systemctl --user                          ▼
             ▼                              virtual mouse, keyboard, PS touch → game on the top screen
-   touch-master.service  ──runs──▶  armada-run-bottom -- python3 thor_app.py
+   omnithor.service  ──runs──▶  armada-run-bottom -- python3 thor_app.py
 ```
 
 ## Pieces
@@ -29,7 +29,7 @@
 - Every touch is owned by the area it landed in (header, ribbon, Quick Controls, keyboard, trackpad or the PS pad) until it lifts, so a drag that crosses the split line stays a trackpad drag. One re-entrant lock (`input_lock`) keeps touch frames and IPC setting or mode changes from interleaving. After `SYN_DROPPED` the driver reads the slot table back (`EVIOCGMTSLOTS`) so fingers already down are not lost.
 - **`bin/system_stats.py`** reads battery, CPU, GPU, RAM, backlights and volume (PipeWire through `wpctl`), and writes volume and brightness. A background thread samples once a second, so drawing and IPC never wait on a sample (a sample took about 29 ms on the Thor, 2026-10-08). Slider writes go through `request_*`: the requested value is drawn at once and a writer thread per control writes only the newest value (each `sudo tee` write took about 25 ms, and the bottom slider needs two).
 - **`bin/dim_mirror.py`** is the optional idle-dim follower ([dim-mirror.md](dim-mirror.md)).
-- **`bin/touch_master_manager.py`** is the standalone GTK window and CLI.
+- **`bin/omnithor_manager.py`** is the standalone GTK window and CLI.
 - **`main.py`** is the Decky backend; **`dist/index.js`** is the panel (plain JavaScript written for Decky's `DFL` and `SP_REACT` globals, no build step).
 - **`debug_codes.py`** is the diagnostic code registry and logger shared by all of them.
 
@@ -37,10 +37,10 @@
 The digitizer node is the input device whose name contains "bottom" and "touchscreen" (fallback `/dev/input/event5`). Raw coordinates are mapped to the 1240 by 1080 drawing space with `raw_to_screen` (the panel is mounted rotated, so `x = raw_y`, `y = height - 1 - raw_x`). Because the node is grabbed, nothing else can read it: the idle tracker is told about touches by the app instead.
 
 ## Virtual devices
-Three uinput devices on the virtual bus: **Thor Virtual Trackpad** (vendor `0x1234`, product `0x5678`), **Thor Virtual Keyboard** (`0x5679`) and **Ratatoskr PS Touch** (`0x567A`). The PS touch device is a one-slot direct touchscreen (`INPUT_PROP_DIRECT`, `BTN_TOUCH`, multi-touch slot 0 and plain `ABS_X`/`ABS_Y`, 0 to 32767) used only in PS mode. If it cannot be created the driver logs `DBG-102` and runs without it.
+Three uinput devices on the virtual bus: **Thor Virtual Trackpad** (vendor `0x1234`, product `0x5678`), **Thor Virtual Keyboard** (`0x5679`) and **OmniThor PS Touch** (`0x567A`). The PS touch device is a one-slot direct touchscreen (`INPUT_PROP_DIRECT`, `BTN_TOUCH`, multi-touch slot 0 and plain `ABS_X`/`ABS_Y`, 0 to 32767) used only in PS mode. If it cannot be created the driver logs `DBG-102` and runs without it.
 
 ## IPC protocol
-One request per connection on the stream socket `/run/user/<uid>/thor-input.sock`: the client sends one JSON object (at most 64 KiB, in as many pieces as it likes, complete within 2 s) and reads one JSON reply, `{"ok": true, "code": 0, ...}`, until the driver closes the connection. A bad request, a failing handler or an unknown action gets `{"ok": false, "code": 303, "error": ...}` and is logged (`DBG-303`). Helpers for both sides are in `bin/ipc_util.py`; the Decky backend carries its own small copy of the read loop because only `main.py` is installed in the plugin folder.
+One request per connection on the stream socket `/run/user/<uid>/omnithor.sock`: the client sends one JSON object (at most 64 KiB, in as many pieces as it likes, complete within 2 s) and reads one JSON reply, `{"ok": true, "code": 0, ...}`, until the driver closes the connection. A bad request, a failing handler or an unknown action gets `{"ok": false, "code": 303, "error": ...}` and is logged (`DBG-303`). Helpers for both sides are in `bin/ipc_util.py`; the Decky backend carries its own small copy of the read loop because only `main.py` is installed in the plugin folder.
 
 | `action` | Request fields | Reply adds |
 |---|---|---|
@@ -63,4 +63,4 @@ The Decky backend wraps these as `get_status`, `set_enabled`, `set_mode`, `set_s
 GTK main thread (drawing, 1 s ribbon refresh), touch reader (`select` on the grabbed node), IPC server (0.5 s accept timeout, 2 s per request), key repeat, momentum glide, idle tracker, dim mirror, Chiaki-NG focus watcher (every 1 s), haptics (one pulse at a time). Hardware stats are sampled with a 0.4 s cache.
 
 ## Logging
-Every component logs `[time] [DBG-nnn] [context] description - details` to stdout (the service journal) and to `/tmp/thor-input-debug.log`. The codes are listed in the README and defined in `debug_codes.py`; `DBG-610` is the dim mirror.
+Every component logs `[time] [DBG-nnn] [context] description - details` to stdout (the service journal) and to `/tmp/omnithor-debug.log`. The codes are listed in the README and defined in `debug_codes.py`; `DBG-610` is the dim mirror.

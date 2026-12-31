@@ -50,7 +50,7 @@ def test_install_makes_a_layer_that_stays_off_elsewhere(tmp_path):
     engine.install()
     assert engine.installed() and os.access(engine.cli, os.X_OK) and os.access(engine.wrapper, os.X_OK)
     layer = json.loads(Path(engine.manifest).read_text())["layer"]
-    assert layer["enable_environment"] == {"CLAVITHOR_LSFG": "1"} and layer["library_path"] == engine.lib
+    assert layer["enable_environment"] == {"OMNITHOR_LSFG": "1"} and layer["library_path"] == engine.lib
     assert tomllib.loads(Path(engine.config).read_text())["profile"] == [{"name": "OmniThor", "multiplier": 1}]
 
 
@@ -71,7 +71,7 @@ def test_profiles_drive_the_config_and_the_game_environment(tmp_path):
     assert config["global"]["dll"].endswith("Lossless Scaling/lsfg-vk.dll")
     assert [p["active_in"] for p in config["profile"]] == [["42"], ["43"]] and len({p["name"] for p in config["profile"]}) == 2
     env = Path(engine.folder, "games/42.env").read_text()
-    for line in ("export CLAVITHOR_LSFG=1", "export DISABLE_LSFGVK=1", "export SteamAppId=42", "export ENABLE_GAMESCOPE_WSI=0"):
+    for line in ("export OMNITHOR_LSFG=1", "export DISABLE_LSFGVK=1", "export SteamAppId=42", "export ENABLE_GAMESCOPE_WSI=0"):
         assert line in env
     # rien n'a changé : le fichier n'est pas réécrit (le moteur recharge le jeu à chaque écriture)
     before = os.stat(engine.config).st_ino
@@ -147,7 +147,7 @@ def test_the_wrapper_gives_the_settings_to_that_game_only(tmp_path):
 
     def launch(**env):
         clean = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], **env}
-        process = subprocess.Popen([engine.wrapper, "sh", "-c", 'echo "$CLAVITHOR_LSFG|$SteamAppId|$0|$1"', "a b", "c"],
+        process = subprocess.Popen([engine.wrapper, "sh", "-c", 'echo "$OMNITHOR_LSFG|$SteamAppId|$0|$1"', "a b", "c"],
                                    env=clean, stdout=subprocess.PIPE, text=True)
         return process.communicate(timeout=10)[0].strip()
 

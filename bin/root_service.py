@@ -21,7 +21,7 @@ import tuning  # noqa: E402
 
 
 def step(home: str, limiter) -> bool:
-    folder = os.path.join(home, ".config/thor-input")
+    folder = os.path.join(home, ".config/omnithor")
     try:
         st = os.stat(home)
     except OSError:
@@ -54,8 +54,8 @@ def main(home: str, plugin: str) -> None:
     try:
         limiter.refresh()
     except Exception as error:
-        print(f"clavithor: {error}", file=sys.stderr, flush=True)
-    lights = rgb.Lights(os.path.join(home, ".config/thor-input/rgb.json"))
+        print(f"omnithor: {error}", file=sys.stderr, flush=True)
+    lights = rgb.Lights(os.path.join(home, ".config/omnithor/rgb.json"))
     lights.start()
     signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))  # pour rendre les lumières à Armada avant de partir
     try:
@@ -73,7 +73,7 @@ def main(home: str, plugin: str) -> None:
                 if remote:
                     remote.step()
             except Exception as error:
-                print(f"clavithor: {error}", file=sys.stderr, flush=True)
+                print(f"omnithor: {error}", file=sys.stderr, flush=True)
             time.sleep(1.0)
     finally:
         if remote:

@@ -1,9 +1,9 @@
-# Using Ratatoskr
+# Using OmniThor
 
-The bottom screen is a 3.92" AMOLED panel. Ratatoskr draws on it with pure black (unlit pixels use no power) and turns your touches into a virtual mouse and keyboard that the game on the top screen sees.
+The bottom screen is a 3.92" AMOLED panel. OmniThor draws on it with pure black (unlit pixels use no power) and turns your touches into a virtual mouse and keyboard that the game on the top screen sees.
 
 ## The four modes
-Switch with the buttons along the top of the bottom screen, from the Decky panel, or with `touch_master_manager.py --mode`.
+Switch with the buttons along the top of the bottom screen, from the Decky panel, or with `omnithor_manager.py --mode`.
 
 | Mode | What the bottom screen is |
 |---|---|
@@ -45,7 +45,7 @@ For a stylus. Tap the orange **Pen** button in the header (each tap goes Off, Pe
 
 Two-finger scroll, right-click taps, three-finger swipes and glide are off while Pen mode is on. A touch that starts in a strip stays a scroll wherever the pen drifts.
 
-**Pen +** is Pen plus Game Mode's pointer-visible setting. Game Mode's gamescope hides the pointer 3 s after it last moved, and a scroll or a button press does not count as moving it (`refs/upstream/gamescope` `steamcompmgr.cpp` `checkSuspension`, `wlserver.cpp`). Plain Pen deals with that by nudging the pointer one pixel out and back before a scroll or press that follows 2 s of stillness. Pen + removes the cause instead: it writes `~/.config/environment.d/50-ratatoskr-cursor.conf` (`HIDE_CURSOR_DELAY_MS=3600000`), which the Thor's `gamescope-session-plus` passes to gamescope as `--hide-cursor-delay`. That is a launch argument with no run-time setter, so it takes effect the next time Game Mode starts (a reboot is the sure way). Until then the nudges stay on and the pen hint says so. Leaving Pen + deletes the file.
+**Pen +** is Pen plus Game Mode's pointer-visible setting. Game Mode's gamescope hides the pointer 3 s after it last moved, and a scroll or a button press does not count as moving it (`refs/upstream/gamescope` `steamcompmgr.cpp` `checkSuspension`, `wlserver.cpp`). Plain Pen deals with that by nudging the pointer one pixel out and back before a scroll or press that follows 2 s of stillness. Pen + removes the cause instead: it writes `~/.config/environment.d/50-omnithor-cursor.conf` (`HIDE_CURSOR_DELAY_MS=3600000`), which the Thor's `gamescope-session-plus` passes to gamescope as `--hide-cursor-delay`. That is a launch argument with no run-time setter, so it takes effect the next time Game Mode starts (a reboot is the sure way). Until then the nudges stay on and the pen hint says so. Leaving Pen + deletes the file.
 
 ## PS mode (Chiaki-NG)
 While [Chiaki-NG](https://github.com/streetpea/chiaki-ng) (PS5 Remote Play, the Flatpak `io.github.streetpea.Chiaki4deck`) has focus in Game Mode, the bottom screen becomes the PS5 touchpad with a row of PS buttons under it. When Chiaki-NG loses focus, the bottom screen goes back to the mode it was in. The switch is **PS touchpad while Chiaki-NG has focus** in the Decky panel's **Screens** section (`ps_mode_auto`, on by default); PS mode can also be picked from the panel's mode list.
@@ -54,7 +54,7 @@ While Chiaki-NG has focus the header shows a **PS** button after Keyboard, lit w
 
 | Area | Sends | What Chiaki-NG does with it |
 |---|---|---|
-| the pad (16:9 outline) | a touch on **Ratatoskr PS Touch**, a virtual touchscreen that gamescope hands to the focused window | a touchpad touch at the same spot; swipes follow the finger |
+| the pad (16:9 outline) | a touch on **OmniThor PS Touch**, a virtual touchscreen that gamescope hands to the focused window | a touchpad touch at the same spot; swipes follow the finger |
 | a short still tap on the pad | the touch, then T for 50 ms before the touch lifts | a touchpad click where the finger is |
 | press and hold on the pad | T from the long-press delay until the finger lifts; the pad outline lights up | the touchpad click held; moving the finger drags with it held |
 | **Create** | holds F | Create (Share) |
@@ -75,7 +75,7 @@ Things to know:
 The Thor's vibration motor gives a short buzz (15 ms) when a touch does something: a tap click (one-, two- or three-finger tap, the pen double tap, a long press), a keyboard key, a header button, the status ribbon, the Open button, a Quick Controls button, a PS button or a PS pad click. Moving the pointer, scrolling, dragging a slider and key repeat do not buzz. Turn it off with **Haptic feedback** at the top of the Decky panel (`haptics`). If the motor is busy with something else, that buzz is skipped.
 
 ## Settings
-In the Decky panel (Steam menu, Decky, Ratatoskr): sensitivity, glide and friction, scroll speed, tap to click, long-press right click and its delay, two- and three-finger taps, navigation swipes, the **Pen** section (Pen mode and Pen +), and the **Screens** toggles: dim the bottom screen with Steam's idle dim ([details](dim-mirror.md)) and [PS mode](#ps-mode-chiaki-ng). All keys and ranges are in [configuration.md](configuration.md).
+In the Decky panel (Steam menu, Decky, OmniThor): sensitivity, glide and friction, scroll speed, tap to click, long-press right click and its delay, two- and three-finger taps, navigation swipes, the **Pen** section (Pen mode and Pen +), and the **Screens** toggles: dim the bottom screen with Steam's idle dim ([details](dim-mirror.md)) and [PS mode](#ps-mode-chiaki-ng). All keys and ranges are in [configuration.md](configuration.md).
 
 The panel also shows service state, hardware stats, input telemetry (moves, scrolls, clicks, keys) and a **Run Diagnostics** button.
 
@@ -83,10 +83,10 @@ The panel also shows service state, hardware stats, input telemetry (moves, scro
 The **Hide** button at the right end of the header blanks the whole bottom screen except an **Open** button in the same corner. While it is hidden the whole screen works as a trackpad (the keyboard and Quick Controls are not usable). Tap within about 2 cm of the Open button (24 px around it) to bring the UI back in the mode it was in. The Open button is outline only, moves with the burn-in orbit and dims with the idle veil; it never fades out. The state is not saved: restarting the service shows the UI.
 
 ## The standalone manager
-`touch_master_manager.py` opens a small window with a start/stop button, mode buttons, sensitivity, tap and two-finger switches, brightness sliders and the dim switch. Some of its controls do not take effect live yet; see [Known issues](troubleshooting.md#known-issues-not-yet-fixed). The Decky panel is the complete interface.
+`omnithor_manager.py` opens a small window with a start/stop button, mode buttons, sensitivity, tap and two-finger switches, brightness sliders and the dim switch. Some of its controls do not take effect live yet; see [Known issues](troubleshooting.md#known-issues-not-yet-fixed). The Decky panel is the complete interface.
 
 ## Waking the screens and restarting the sleep timer
-`touch_master_manager.py --wake` sends a harmless key tap (F24) through Ratatoskr's virtual keyboard. Steam sees it as input, so a dimmed top screen lights up and the idle timers start over. It is meant for scripts and SSH sessions that should keep the Thor awake while they work. It cannot help once the Thor has actually suspended (Armada's fake suspend freezes user processes, SSH included, until the power button is pressed).
+`omnithor_manager.py --wake` sends a harmless key tap (F24) through OmniThor's virtual keyboard. Steam sees it as input, so a dimmed top screen lights up and the idle timers start over. It is meant for scripts and SSH sessions that should keep the Thor awake while they work. It cannot help once the Thor has actually suspended (Armada's fake suspend freezes user processes, SSH included, until the power button is pressed).
 
 ## Stopping it
-Turn off "Enable Bottom Screen" in the Decky panel, or `touch_master_manager.py --stop`. This stops and disables the Ratatoskr service and re-enables and starts Armada's own bottom-screen session (`armada-bottom-screen.service`). Turning it back on does the reverse.
+Turn off "Enable Bottom Screen" in the Decky panel, or `omnithor_manager.py --stop`. This stops and disables the OmniThor service and re-enables and starts Armada's own bottom-screen session (`armada-bottom-screen.service`). Turning it back on does the reverse.

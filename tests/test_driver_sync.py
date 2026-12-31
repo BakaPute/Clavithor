@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 
 def load(home: Path, plugin_dir: Path):
-    os.environ["RATATOSKR_HOME"] = str(home)
+    os.environ["OMNITHOR_HOME"] = str(home)
     sys.modules.pop("main", None)
     m = importlib.import_module("main")
     m.PLUGIN_DIR = plugin_dir
@@ -23,11 +23,11 @@ def build_plugin(plugin: Path) -> None:
     (plugin / "driver/systemd").mkdir()
     (plugin / "driver/share").mkdir()
     (plugin / "driver/bin/thor_app.py").write_text("print('app')\n")
-    (plugin / "driver/bin/touch_master_manager.py").write_text("print('mgr')\n")
+    (plugin / "driver/bin/omnithor_manager.py").write_text("print('mgr')\n")
     (plugin / "driver/bin/engine.py").write_text("X = 1\n")
     (plugin / "debug_codes.py").write_text("Y = 2\n")
-    (plugin / "driver/systemd/touch-master.service").write_text("[Service]\n")
-    for n in ("touch-master.desktop", "touch-master-stop.desktop", "touch-master.svg"):
+    (plugin / "driver/systemd/omnithor.service").write_text("[Service]\n")
+    for n in ("omnithor.desktop", "omnithor-stop.desktop", "omnithor.svg"):
         (plugin / "driver/share" / n).write_text(n)
 
 
@@ -47,14 +47,14 @@ def test_first_install_copies_everything_and_sets_modes():
         m = load(home, plugin)
         r = m._sync_driver()
         assert r["bin"] and r["unit"] and r["any"] and not r["errors"], r
-        app = home / ".local/share/thor-input"
+        app = home / ".local/share/omnithor"
         assert (app / "bin/thor_app.py").read_text() == "print('app')\n"
         assert (app / "bin/engine.py").is_file() and (app / "debug_codes.py").read_text() == "Y = 2\n"
         assert oct((app / "bin/thor_app.py").stat().st_mode & 0o777) == "0o755"
         assert oct((app / "bin/engine.py").stat().st_mode & 0o777) == "0o644"
-        assert (home / ".config/systemd/user/touch-master.service").is_file()
-        assert (home / ".local/share/applications/touch-master.desktop").is_file()
-        assert (home / ".local/share/icons/hicolor/scalable/apps/touch-master.svg").is_file()
+        assert (home / ".config/systemd/user/omnithor.service").is_file()
+        assert (home / ".local/share/applications/omnithor.desktop").is_file()
+        assert (home / ".local/share/icons/hicolor/scalable/apps/omnithor.svg").is_file()
         assert not list(home.rglob("*.tmp"))
 
 
@@ -68,7 +68,7 @@ def test_second_run_is_a_no_op_and_an_update_reports_what_changed():
         (plugin / "driver/bin/engine.py").write_text("X = 2\n")
         r = m._sync_driver()
         assert r["bin"] is True and r["unit"] is False, r
-        (plugin / "driver/systemd/touch-master.service").write_text("[Service]\nRestart=always\n")
+        (plugin / "driver/systemd/omnithor.service").write_text("[Service]\nRestart=always\n")
         r = m._sync_driver()
         assert r["unit"] is True and r["bin"] is False, r
 
@@ -81,7 +81,7 @@ def test_a_bad_file_is_reported_and_does_not_stop_the_rest():
         m = load(home, plugin)
         r = m._sync_driver()
         assert r["errors"], r
-        assert (home / ".local/share/thor-input/bin/thor_app.py").is_file()
+        assert (home / ".local/share/omnithor/bin/thor_app.py").is_file()
 
 
 if __name__ == "__main__":

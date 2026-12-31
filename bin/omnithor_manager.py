@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Ratatoskr Standalone Manager & Control App for Plasma Mobile & Desktop.
+"""OmniThor Standalone Manager & Control App for Plasma Mobile & Desktop.
 
 Provides a standalone GUI control panel and CLI interface to monitor,
-start, stop, and configure the Ratatoskr bottom-screen input driver
+start, stop, and configure the OmniThor bottom-screen input driver
 independent of Decky Loader.
 """
 from __future__ import annotations
@@ -25,9 +25,9 @@ if "DBUS_SESSION_BUS_ADDRESS" not in os.environ:
     if os.path.exists(bus_path):
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus_path}"
 
-SOCKET_PATH = f"/run/user/{os.getuid()}/thor-input.sock"
-CONFIG_PATH = Path(os.path.expanduser("~/.config/thor-input/config.json"))
-SERVICE_NAME = "touch-master.service"
+SOCKET_PATH = f"/run/user/{os.getuid()}/omnithor.sock"
+CONFIG_PATH = Path(os.path.expanduser("~/.config/omnithor/config.json"))
+SERVICE_NAME = "omnithor.service"
 STOCK_BOTTOM_SERVICE = "armada-bottom-screen.service"
 
 DEFAULT_CONFIG = {
@@ -134,7 +134,7 @@ def launch_gui() -> None:
 
     class TouchMasterWindow(Gtk.Window):
         def __init__(self):
-            super().__init__(title="Ratatoskr")
+            super().__init__(title="OmniThor")
             self.set_default_size(520, 680)
             self.set_position(Gtk.WindowPosition.CENTER)
             self.set_border_width(16)
@@ -157,7 +157,7 @@ def launch_gui() -> None:
 
             title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             title_lbl = Gtk.Label()
-            title_lbl.set_markup("<span size='x-large' weight='bold'>Ratatoskr</span>")
+            title_lbl.set_markup("<span size='x-large' weight='bold'>OmniThor</span>")
             title_lbl.set_xalign(0)
             title_box.pack_start(title_lbl, False, False, 0)
 
@@ -406,10 +406,10 @@ def launch_gui() -> None:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Ratatoskr Standalone Driver Manager")
-    parser.add_argument("--start", action="store_true", help="Start and enable Ratatoskr service")
-    parser.add_argument("--stop", action="store_true", help="Stop and disable Ratatoskr service")
-    parser.add_argument("--toggle", action="store_true", help="Toggle Ratatoskr service on/off")
+    parser = argparse.ArgumentParser(description="OmniThor Standalone Driver Manager")
+    parser.add_argument("--start", action="store_true", help="Start and enable OmniThor service")
+    parser.add_argument("--stop", action="store_true", help="Stop and disable OmniThor service")
+    parser.add_argument("--toggle", action="store_true", help="Toggle OmniThor service on/off")
     parser.add_argument("--status", action="store_true", help="Query service and driver status")
     parser.add_argument("--wake", action="store_true", help="Send a harmless key tap so the Thor's sleep and dim timers restart")
     parser.add_argument("--mode", choices=["trackpad", "keyboard", "settings"], help="Switch input mode")

@@ -74,8 +74,8 @@ import tray_actions
 import theme
 from burn_in import BurnInProtector
 
-SOCKET_PATH = f"/run/user/{os.getuid()}/thor-input.sock"
-CONFIG_PATH = os.path.expanduser("~/.config/thor-input/config.json")
+SOCKET_PATH = f"/run/user/{os.getuid()}/omnithor.sock"
+CONFIG_PATH = os.path.expanduser("~/.config/omnithor/config.json")
 # The bottom panel is 3.92" at 1240x1080, about 16.5 px per mm: the old 48 px header (36 px buttons, 15 px text) was
 # about 2 mm tall. 80 / 64 px buttons are about 4 mm, still leaving most of the screen to the trackpad and keyboard.
 HEADER_BUTTONS_H = 80.0
@@ -241,7 +241,7 @@ class ThorApp:
         self.window.set_decorated(False)
         self.window.set_resizable(False)
         self.window.set_default_size(SCREEN_WIDTH, SCREEN_HEIGHT)
-        self.desktop = os.environ.get("RATATOSKR_DESKTOP") == "1"
+        self.desktop = os.environ.get("OMNITHOR_DESKTOP") == "1"
         if self.desktop:
             self._place_on_bottom_screen()
         else:
@@ -463,8 +463,8 @@ class ThorApp:
             return
         try:
             self.indicator = AppIndicator3.Indicator.new(
-                "touch-master",
-                "touch-master",
+                "omnithor",
+                "omnithor",
                 AppIndicator3.IndicatorCategory.APPLICATION_STATUS,
             )
             self.indicator.set_status(AppIndicator3.IndicatorStatus.ACTIVE)
@@ -507,9 +507,9 @@ class ThorApp:
         try:
             import subprocess
 
-            mgr_script = str(SCRIPT_DIR / "touch_master_manager.py")
+            mgr_script = str(SCRIPT_DIR / "omnithor_manager.py")
             env = os.environ.copy()
-            if env.get("RATATOSKR_DESKTOP") != "1":
+            if env.get("OMNITHOR_DESKTOP") != "1":
                 env["DISPLAY"] = displays.top()
             subprocess.Popen([sys.executable, mgr_script], env=env)
         except Exception as err:
@@ -522,7 +522,7 @@ class ThorApp:
             import subprocess
 
             subprocess.Popen(
-                tray_actions.stop_command(str(SCRIPT_DIR / "touch_master_manager.py"), sys.executable),
+                tray_actions.stop_command(str(SCRIPT_DIR / "omnithor_manager.py"), sys.executable),
                 start_new_session=True,
             )
         except Exception as err:

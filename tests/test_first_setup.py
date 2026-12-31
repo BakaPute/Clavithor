@@ -14,7 +14,7 @@ from test_driver_sync import build_plugin, load  # noqa: E402
 
 @pytest.fixture
 def console(tmp_path):
-    home, plugin = tmp_path / "home", tmp_path / "plugins/thor-input"
+    home, plugin = tmp_path / "home", tmp_path / "plugins/omnithor"
     home.mkdir()
     build_plugin(plugin)
     module = load(home, plugin)
@@ -26,10 +26,10 @@ def console(tmp_path):
 def test_start_files_are_created_once_and_never_replaced(console):
     module, home, _ = console
     assert module._first_setup() == {"unit": True, "errors": []}
-    wake = home / ".config/systemd/user/touch-master.service.d/reveil.conf"
-    desktop = home / ".config/autostart/ratatoskr-bureau.desktop"
+    wake = home / ".config/systemd/user/omnithor.service.d/reveil.conf"
+    desktop = home / ".config/autostart/omnithor-bureau.desktop"
     assert "drm_sleep_internal_screen 0" in wake.read_text()
-    assert f"Exec=/usr/bin/python3 {home}/.local/share/thor-input/bin/desktop_start.py" in desktop.read_text()
+    assert f"Exec=/usr/bin/python3 {home}/.local/share/omnithor/bin/desktop_start.py" in desktop.read_text()
     desktop.write_text("à moi")
     assert module._first_setup() == {"unit": False, "errors": []} and desktop.read_text() == "à moi"
 
@@ -47,7 +47,7 @@ def run_installer(tmp_path, model="AYN Thor", active=True, decky=True, archive=T
         (tools / name).write_text("#!/bin/bash\n" + text.replace("LOG", str(log)) + "\n")
         (tools / name).chmod(0o755)
     (tmp_path / "model").write_bytes(model.encode() + b"\0")
-    env = dict(os.environ, HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", CLAVITHOR_MODEL=str(tmp_path / "model"))
+    env = dict(os.environ, HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", OMNITHOR_MODEL=str(tmp_path / "model"))
     if archive:
         listing = subprocess.Popen(["git", "ls-files", "-co", "--exclude-standard"], cwd=root, text=True, stdout=subprocess.PIPE)
         files = listing.communicate()[0].split("\n")
@@ -55,11 +55,11 @@ def run_installer(tmp_path, model="AYN Thor", active=True, decky=True, archive=T
             for name in files:
                 if name and (root / name).is_file() and not name.startswith(("docs/", "tests/")):
                     tar.add(root / name, "OmniThor-main/" + name)
-        env["CLAVITHOR_ARCHIVE"] = str(tmp_path / "src.tar.gz")
+        env["OMNITHOR_ARCHIVE"] = str(tmp_path / "src.tar.gz")
     out = tmp_path / "out"
     with open(out, "w") as f:
         code = subprocess.call(["setsid", "bash", str(root / "install.sh")], env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=f)
-    return code, out.read_text(encoding="utf-8"), log.read_text() if log.exists() else "", home / "homebrew/plugins/thor-input"
+    return code, out.read_text(encoding="utf-8"), log.read_text() if log.exists() else "", home / "homebrew/plugins/omnithor"
 
 
 def test_the_installer_puts_the_plugin_in_place(tmp_path):
@@ -110,7 +110,7 @@ def test_a_reinstall_removes_nothing(console, tmp_path):
     module, home, plugin = console
     module._sync_driver()
     assert run_cleanup(module, home, plugin.parent, tmp_path) == ""
-    assert (home / ".local/share/thor-input/bin/thor_app.py").exists()
+    assert (home / ".local/share/omnithor/bin/thor_app.py").exists()
 
 
 def test_a_removal_gives_the_bottom_screen_back_and_keeps_settings(console, tmp_path):
@@ -118,14 +118,14 @@ def test_a_removal_gives_the_bottom_screen_back_and_keeps_settings(console, tmp_
     module, home, plugin = console
     module._sync_driver()
     module._first_setup()
-    settings = home / ".config/thor-input/ui.json"
+    settings = home / ".config/omnithor/ui.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text("{}")
     shutil.rmtree(plugin)
     log = run_cleanup(module, home, plugin.parent, tmp_path)
-    assert "disable --now touch-master.service" in log and "enable --now armada-bottom-screen.service" in log
+    assert "disable --now omnithor.service" in log and "enable --now armada-bottom-screen.service" in log
     left = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
-    assert left == [".config/thor-input/ui.json"]
+    assert left == [".config/omnithor/ui.json"]
 
 
 def test_a_folder_removed_behind_deckys_back_is_noticed(console, monkeypatch):

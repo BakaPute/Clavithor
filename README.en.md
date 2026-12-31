@@ -73,6 +73,20 @@ No other plugin to install, no launch options to type.
 
 <br clear="both">
 
+<img src="docs/images/en/anim-games.gif" width="430" align="left" alt="The game list as a list, a carousel and a grid">
+
+**Your game list, your way** 🆕
+
+With the pictures from your Steam library, and everything slides under your finger:
+
+- **List**, up and down
+- **Carousel**: the game in the middle is the one selected
+- **Grid**, on 2 or 3 rows
+
+Choose it in **Settings → Appearance → Game list (LSFG)**.
+
+<br clear="both">
+
 <details>
 <summary>Good to know about LSFG</summary>
 
@@ -124,6 +138,8 @@ The **Play** button switches the page to a link tuned for the shortest delay, wi
 | 900p, 60 fps | 14 Mb/s | 28 Mb/s |
 | 1080p, 60 fps | 20 to 30 Mb/s | 40 Mb/s |
 
+**Esc goes to the game**, in a window as well as in fullscreen. Pressed twice, it releases the mouse and leaves fullscreen; a click in the picture resumes. In fullscreen, holding it works too.
+
 `Ctrl+Alt+Shift+Q` to leave, `+M` to switch between cursor and aiming, `+S` for the delay readout. Chrome or Edge recommended. Available when the Thor is in Game Mode, not in Desktop Mode.
 
 ### Remote control (IPKVM)
@@ -136,7 +152,7 @@ The **Play** button switches the page to a link tuned for the shortest delay, wi
 
 <br clear="both">
 
-From the page you control both screens, hear the sound, resize the views, send text and files, and take screenshots or videos. Files sent to the console arrive in `Downloads/OmniThor`. In Desktop Mode, KDE asks on the Thor to share the screen: **pick both screens**.
+From the page you control both screens, hear the sound, resize the views, send text and files, and take screenshots or videos. Files sent to the console arrive in the folder shown, `Downloads/OmniThor` at first; click a file of the Thor to download it, or a folder's arrow to get it as a zip. In Desktop Mode, KDE asks on the Thor to share the screen: **pick both screens**.
 
 > **Security.** Off by default. Local network only, encrypted, a new code at each start, one person at a time. It blocks after 5 wrong codes, stops after 20, or after 5 minutes with nobody connected. Whoever gets in controls the whole console, so do not use it on public Wi-Fi and do not forward the port on your router.
 
@@ -331,7 +347,7 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh |
 
 ## Update
 
-From the console: Steam quick menu → Decky → OmniThor → **Check for updates**, then **Update**, and restart. Or run the install line again. Your settings are kept, including when coming from Clavithor.
+From the console: Steam quick menu → Decky → OmniThor → **Check for updates**, then **Update**, and restart. Or run the install line again. Your settings are kept, including when coming from 1.1.0 or earlier: on its first start OmniThor moves its old files under its own name, and Decky restarts once more.
 
 The plugin runs with administrator rights and installs whatever is on this repository's `main` branch.
 

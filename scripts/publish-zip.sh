@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 git fetch -q origin main
 [ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ] || { echo "HEAD is not origin/main: push first." >&2; exit 1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-python3 -B scripts/build-release.py "$tmp/OmniThor.zip"
+python3 -B scripts/build-zip.py "$tmp/OmniThor.zip"
 blob="$(git hash-object -w "$tmp/OmniThor.zip")"
 # the same file under a second, lower-case name: easier to type on the console
 tree="$(printf '100644 blob %s\tOmniThor.zip\n100644 blob %s\tomnithor.zip\n' "$blob" "$blob" | git mktree)"

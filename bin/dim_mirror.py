@@ -49,7 +49,7 @@ def _boot_now() -> float:
 # Armada's root service re-applies this saved level every 2 s whenever the backlight differs from it
 # (armada-control: BOTTOM_SCREEN_BRIGHTNESS_RESTORE_INTERVAL), so a dim that does not change it is undone at once.
 ARMADA_SAVED = "/etc/armada/bottom-screen-brightness"
-STATE_DIR = os.path.expanduser("~/.local/state/thor-input")
+STATE_DIR = os.path.expanduser("~/.local/state/omnithor")
 RECOVERY_FILE = os.path.join(STATE_DIR, "dim-restore.json")  # the pre-dim level, so a crash cannot strand a dim
 
 EV_KEY, EV_REL, EV_ABS = 0x01, 0x02, 0x03
@@ -60,7 +60,7 @@ ABS_MT_FIRST = 0x2F  # ABS_MT_SLOT; the multitouch axes start here
 _EVENT = struct.Struct("llHHi")
 
 # Devices that are not the user: haptics, jack/lid switches, our own virtual devices.
-_IGNORED_NAMES = ("haptics", "Jack", "lid", "Thor Virtual", "Ratatoskr PS", "pmic_")
+_IGNORED_NAMES = ("haptics", "Jack", "lid", "Thor Virtual", "OmniThor PS", "pmic_")
 # Sticks and triggers count as activity only past this deflection (drift stays idle).
 _STICK_THRESHOLD = 8000
 _TRIGGER_THRESHOLD = 100
@@ -110,7 +110,7 @@ def list_input_devices() -> list[tuple[str, str]]:
 class IdleTracker:
     """Newest user-input time across every readable input node except the grabbed bottom touchscreen.
 
-    Ratatoskr grabs the bottom touchscreen exclusively, so nothing else can read it; the app
+    OmniThor grabs the bottom touchscreen exclusively, so nothing else can read it; the app
     calls poke() for those touches instead. The device list is rescanned every few seconds,
     because controllers appear after this service starts (InputPlumber's virtual pads, Bluetooth
     and USB pads) and others disappear.
@@ -352,7 +352,7 @@ class DimMirror:
                 self._stats.set_bottom_brightness(current, persist=True, minimum=1)
                 self._logger.log(
                     DebugCode.ERR_BACKLIGHT_SYSFS,
-                    "bottom backlight is not writable (needs `sudo -n tee` on it and on Armada's saved level; see systemd/touch-master-backlight.sudoers)",
+                    "bottom backlight is not writable (needs `sudo -n tee` on it and on Armada's saved level; see systemd/omnithor-backlight.sudoers)",
                 )
                 return
             if not last:

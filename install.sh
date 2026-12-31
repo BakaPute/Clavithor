@@ -10,8 +10,8 @@ say() { printf '\n==> %s\n    %s\n' "$1" "$2"; }
 stop() { printf '\n!! %s\n!! %s\n' "$1" "$2" >&2; exit 1; }
 
 main() {
-    local repo="${CLAVITHOR_REPO:-BakaPute/OmniThor}" branch="${CLAVITHOR_BRANCH:-main}"
-    local plugins="${CLAVITHOR_PLUGINS:-$HOME/homebrew/plugins}" model="${CLAVITHOR_MODEL:-/sys/firmware/devicetree/base/model}"
+    local repo="${OMNITHOR_REPO:-BakaPute/OmniThor}" branch="${OMNITHOR_BRANCH:-main}"
+    local plugins="${OMNITHOR_PLUGINS:-$HOME/homebrew/plugins}" model="${OMNITHOR_MODEL:-/sys/firmware/devicetree/base/model}"
     local name sha answer n
 
     [ "$(id -u)" -ne 0 ] || stop "Lance cette ligne sans sudo, avec l'utilisateur armada." "Run this line without sudo, as the user armada."
@@ -26,22 +26,22 @@ main() {
 
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
     say "1/4  Téléchargement d'OmniThor" "Downloading OmniThor"
-    if [ -n "${CLAVITHOR_ARCHIVE:-}" ]; then cp "$CLAVITHOR_ARCHIVE" "$tmp/src.tar.gz"
+    if [ -n "${OMNITHOR_ARCHIVE:-}" ]; then cp "$OMNITHOR_ARCHIVE" "$tmp/src.tar.gz"
     else
         curl -fsSL --retry 3 "https://codeload.github.com/$repo/tar.gz/refs/heads/$branch" -o "$tmp/src.tar.gz" ||
             stop "Téléchargement impossible : la Thor est-elle connectée à Internet ?" "Download failed: is the Thor connected to the internet?"
     fi
     mkdir "$tmp/src"; tar -xzf "$tmp/src.tar.gz" -C "$tmp/src" --strip-components=1
-    python3 -B "$tmp/src/scripts/build-release.py" "$tmp/OmniThor.zip" > /dev/null
+    python3 -B "$tmp/src/scripts/build-zip.py" "$tmp/OmniThor.zip" > /dev/null
 
     say "2/4  Installation. Tape le mot de passe de la Thor s'il est demandé (à l'origine : armada). Rien ne s'affiche pendant que tu tapes, c'est normal." \
         "Installing. Type the Thor's password if asked (originally: armada). Nothing shows while you type, that is normal."
     sudo -v || stop "Mot de passe refusé : relance la même ligne." "Wrong password: run the same line again."
-    sudo rm -rf "$plugins/thor-input/driver"
+    sudo rm -rf "$plugins/omnithor/driver" "$plugins/thor-input"  # thor-input : le dossier des versions 1.1.0 et antérieures
     sudo python3 -I -m zipfile -e "$tmp/OmniThor.zip" "$plugins/"
     # version installée, pour le bouton de mise à jour du module
     if sha="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$repo/commits/$branch" 2>/dev/null)"; then
-        echo "$sha" | sudo tee "$plugins/thor-input/VERSION" >/dev/null
+        echo "$sha" | sudo tee "$plugins/omnithor/VERSION" >/dev/null
     fi
 
     say "3/4  Démarrage (Decky redémarre, le module prépare le reste)" "Starting (Decky restarts, the plugin sets up the rest)"
@@ -49,7 +49,7 @@ main() {
 
     say "4/4  Vérification, une demi-minute au plus" "Checking, half a minute at most"
     for n in $(seq 1 30); do
-        if systemctl --user is-active --quiet touch-master.service 2>/dev/null; then n=ok; break; fi
+        if systemctl --user is-active --quiet omnithor.service 2>/dev/null; then n=ok; break; fi
         sleep 1
     done
     if [ "$n" = ok ]; then

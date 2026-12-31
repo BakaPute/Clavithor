@@ -42,7 +42,7 @@ def fake_github(monkeypatch, tmp_path, broken=False):
         return "" if cmd[0] == "systemd-run" else local(cmd)
 
     monkeypatch.setattr(main, "_run", run)
-    plugin = tmp_path / "thor-input"
+    plugin = tmp_path / "omnithor"
     (plugin / "driver").mkdir(parents=True)
     (plugin / "driver" / "old.py").write_text("x")
     (plugin / "main.py").write_text("# ancien\n")

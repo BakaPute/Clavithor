@@ -15,7 +15,7 @@ import finger
 import ipc_util
 import keyboard_layout as kl
 
-SOCKET_PATH = "/run/user/1000/thor-input.sock"
+SOCKET_PATH = "/run/user/1000/omnithor.sock"
 
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
 REL_X, REL_Y, REL_HWHEEL, REL_WHEEL = 0, 1, 6, 8
@@ -225,7 +225,7 @@ def redraw_bottom() -> None:
 
 
 def desktop_mode() -> bool:
-    return os.environ.get("RATATOSKR_DESKTOP") == "1"
+    return os.environ.get("OMNITHOR_DESKTOP") == "1"
 
 
 def copy_to_thor(text: str) -> bool:

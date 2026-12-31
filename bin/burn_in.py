@@ -1,4 +1,4 @@
-"""Active OLED burn-in protection engine for Ratatoskr on the AYN Thor.
+"""Active OLED burn-in protection engine for OmniThor on the AYN Thor.
 
 Features:
 1. Orbital micro-shifter: periodic subpixel/pixel circular orbit (+-1.5 px) that moves

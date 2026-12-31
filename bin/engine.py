@@ -74,7 +74,7 @@ ABS_SETUP_STRUCT = struct.Struct("=H2x6i")
 # PS mode's virtual touchscreen (see ps_pad.py). The name must not contain "bottom_touchscreen": the top screen's
 # gamescope ignores that device (--ignore-touch-device). The resolution gives the top panel's size (177 x 100 mm,
 # gamescope --fake-output-mm on the Thor).
-PS_TOUCH_NAME = b"Ratatoskr PS Touch"
+PS_TOUCH_NAME = b"OmniThor PS Touch"
 PS_TOUCH_MAX = 32767
 PS_TOUCH_RES = (185, 328)
 

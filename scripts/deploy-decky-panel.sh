@@ -13,7 +13,7 @@ if [ -z "${THOR_HOST:-}" ]; then
 fi
 THOR_HOST="${1:-${THOR_HOST:-}}"
 [ -n "$THOR_HOST" ] || { echo "ERROR: no Thor host. Pass it as arg 1, set THOR_HOST, or fill local/thor.env." >&2; exit 2; }
-PLUGIN_DIR="/home/armada/homebrew/plugins/thor-input"
+PLUGIN_DIR="/home/armada/homebrew/plugins/omnithor"
 
 cd "$_ROOT"
 echo "==> Copying the Decky panel files to ${THOR_HOST}..."
@@ -29,4 +29,4 @@ ssh "${THOR_HOST}" "
     echo '==> Restarting plugin_loader.service...'
     sudo systemctl restart plugin_loader.service
 "
-echo "==> Done. Open the Ratatoskr panel in Decky: there is now a 'Pen' section (Pen mode and Pen +)."
+echo "==> Done. Open the OmniThor panel in Decky: there is now a 'Pen' section (Pen mode and Pen +)."

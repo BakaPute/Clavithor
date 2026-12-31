@@ -24,13 +24,13 @@ The first version read `IdleBacklightDim*Seconds` from `config.vdf` and tracked 
 A second guess, that Steam dims on the charger at the battery delay although the AC value reads 0, was written into the earlier version of this page and is withdrawn: with the charger in and AC at 0, nothing dimmed for an hour (18:03 to 19:03), and earlier dims on the charger are not explained by it.
 
 ## Turn it on
-Decky panel, **Screens**, "Dim bottom screen with the top"; or `"mirror_dim": true` in `config.json`. It needs permission to write the bottom backlight; see the sudo note in [installation.md](installation.md).
+Decky panel, **Screens**, "Dim bottom screen with the top"; or `"mirror_dim": true` in `config.json`. It needs permission to write the bottom backlight; `systemd/omnithor-backlight.sudoers` is a narrow sudo rule for that.
 
 ## Sleep
 Not handled here. Armada's `fake-suspend` sends `drm_sleep_internal_screen` to every gamescope instance in the session and falls back to `bl_power` on every backlight, which should cover the bottom panel. [src: Armada `system_files/usr/libexec/armada/fake-suspend`, `display_off`] Not yet confirmed by a test on the Thor.
 
 ## Limits
-- The idle source is Ratatoskr's own, not Steam's, so the two timers can drift apart if the input they see differs.
+- The idle source is OmniThor's own, not Steam's, so the two timers can drift apart if the input they see differs.
 - Gyro/IMU motion is not an input device here and does not count as activity.
 - A game that holds a button or stick for longer than the delay counts as idle after the press, as the key events stop.
 

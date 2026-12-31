@@ -2,7 +2,7 @@
 
 - Le moteur est téléchargé à la demande, à une adresse et une empreinte fixées ici ; il n'est pas dans ce dépôt.
 - Sa couche Vulkan ne s'active que pour les jeux qui ont un profil (« enable_environment ») : ailleurs, rien ne change.
-- Armada lance le relais déclaré dans plugin.json (~/.clavithor-lsfg) devant chaque jeu : aucune option de lancement
+- Armada lance le relais déclaré dans plugin.json (~/.omnithor-lsfg) devant chaque jeu : aucune option de lancement
   à écrire. Le relais charge les réglages du jeu et lance le jeu ; sans profil, il ne fait que le lancer.
 """
 from __future__ import annotations
@@ -29,9 +29,9 @@ URL = ("https://github.com/virtudude/decky-lsfg-vk/releases/download/lsfg-vk-2.1
 SHA256 = "052df6c2e063f6cc018ccf8816c39f3032e48cb7ba35ab2b3293dd362e7c8d86"
 MAX_BYTES = 8 << 20
 LIB, CLI = "lib/liblsfg-vk-layer.so", "bin/lsfg-vk-cli"
-LAYER = "VK_LAYER_CLAVITHOR_frame_generation"
-MANIFEST = "VkLayer_CLAVITHOR_frame_generation.json"
-WRAPPER = ".clavithor-lsfg"  # le même nom que dans plugin.json
+LAYER = "VK_LAYER_OMNITHOR_frame_generation"
+MANIFEST = "VkLayer_OMNITHOR_frame_generation.json"
+WRAPPER = ".omnithor-lsfg"  # le même nom que dans plugin.json
 LOSSLESS_APPID, BRANCH = "993090", "lsfg-vk"
 
 MULTIPLIERS = (1, 2, 3, 4)
@@ -46,12 +46,12 @@ DEFAULTS = {"multiplier": 2, "flow_scale": 0.8, "performance_mode": True, "model
 STALE_ENV = ("LSFGVK_ENV", "LSFGVK_PROFILE", "LSFGVK_FLATPAK", "LSFGVK_DLL_PATH", "LSFGVK_NO_FP16", "LSFGVK_MODEL",
              "LSFGVK_MULTIPLIER", "LSFGVK_FLOW_SCALE", "LSFGVK_PERFORMANCE_MODE", "LSFGVK_COLOR_SPACE",
              "LSFGVK_TRANSFER_FUNCTION", "LSFGVK_PACING_MODE", "LSFGVK_OVERRIDE_PRESENT_MODE",
-             "LSFGVK_PRESERVE_SWAPCHAIN_IMAGE_COUNT", "DISABLE_CLAVITHOR_LSFG", "PRESSURE_VESSEL_IMPORT_VULKAN_LAYERS")
+             "LSFGVK_PRESERVE_SWAPCHAIN_IMAGE_COUNT", "DISABLE_OMNITHOR_LSFG", "PRESSURE_VESSEL_IMPORT_VULKAN_LAYERS")
 SCRIPT = """#!/bin/sh
 # OmniThor : génération d'images, jeu par jeu. Sans profil, ce relais ne fait que lancer le jeu.
 # Avec un profil, il écarte ce qu'un autre outil LSFG a laissé dans les options de lancement : placé après ce relais,
 # cela remplacerait le profil, ou empêcherait le jeu de démarrer si l'outil n'est plus là.
-dir="$HOME/.config/thor-input/lsfg"
+dir="$HOME/.config/omnithor/lsfg"
 app="$STEAM_COMPAT_APP_ID"
 case "$app" in ''|0|*[!0-9]*) app="$SteamAppId" ;; esac
 case "$app" in ''|0|*[!0-9]*) app="$SteamGameId" ;; esac
@@ -75,7 +75,7 @@ case "$app" in
             */steam-launch-wrapper|*/reaper|*/steamapps/*) game=1 ;;  # la commande du jeu commence : ne plus rien toucher
             /home/*/lsfg|/home/*/.lsfg|/var/home/*/lsfg|/var/home/*/.lsfg|"$HOME/lsfg"|"$HOME/.lsfg") continue ;;
             */.local/bin/lsfg-vk-experimental|*/mako-run|*/mako-launch|mako-run|mako-launch) continue ;;
-            LSFGVK_*=*|LSFG_*=*|DISABLE_LSFGVK=*|DISABLE_LSFG=*|DISABLE_CLAVITHOR_LSFG=*) continue ;;
+            LSFGVK_*=*|LSFG_*=*|DISABLE_LSFGVK=*|DISABLE_LSFG=*|DISABLE_OMNITHOR_LSFG=*) continue ;;
           esac
         fi
         set -- "$@" "$arg"
@@ -94,7 +94,7 @@ class FramegenError(Exception):
 def _write_text(path: str, content: str, mode: int = 0o644) -> None:
     """Remplace le fichier d'un coup : le moteur relit la configuration dès qu'elle change."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=".clavithor.", dir=os.path.dirname(path))
+    fd, temp = tempfile.mkstemp(prefix=".omnithor.", dir=os.path.dirname(path))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(content)
@@ -130,12 +130,12 @@ class Framegen:
     def __init__(self, home: str | None = None, run=subprocess.run, fetch=_download, sha256: str = SHA256) -> None:
         self.home = home or os.path.expanduser("~")
         self.run, self.fetch, self.sha256 = run, fetch, sha256
-        self.engine = os.path.join(self.home, ".local/share/clavithor-lsfg")
+        self.engine = os.path.join(self.home, ".local/share/omnithor-lsfg")
         self.lib = os.path.join(self.engine, LIB)
         self.cli = os.path.join(self.engine, CLI)
         self.version_file = os.path.join(self.engine, "version")
         self.manifest = os.path.join(self.home, ".local/share/vulkan/implicit_layer.d", MANIFEST)
-        self.folder = os.path.join(self.home, ".config/thor-input/lsfg")
+        self.folder = os.path.join(self.home, ".config/omnithor/lsfg")
         self.config = os.path.join(self.folder, "conf.toml")
         self.next_config = os.path.join(self.folder, "conf.next.toml")  # pris au prochain lancement
         self.wrapper = os.path.join(self.home, WRAPPER)
@@ -173,8 +173,8 @@ class Framegen:
                     os.replace(target + ".new", target)
             layer = {"name": LAYER, "type": "GLOBAL", "library_path": self.lib, "api_version": "1.4.350",
                      "implementation_version": "2", "description": "lsfg-vk (OmniThor)",
-                     "enable_environment": {"CLAVITHOR_LSFG": "1"},
-                     "disable_environment": {"DISABLE_CLAVITHOR_LSFG": "1"}}
+                     "enable_environment": {"OMNITHOR_LSFG": "1"},
+                     "disable_environment": {"DISABLE_OMNITHOR_LSFG": "1"}}
             _write_text(self.manifest, json.dumps({"file_format_version": "1.1.0", "layer": layer}, indent=2) + "\n")
             _write_text(self.version_file, VERSION + "\n")
             self.write_wrapper()
@@ -265,7 +265,7 @@ class Framegen:
         return "\n".join(lines) + "\n"
 
     def _game_env(self, appid: str) -> str:
-        values = {"CLAVITHOR_LSFG": "1", "DISABLE_LSFGVK": "1",  # un autre lsfg-vk ne doit pas doubler les images
+        values = {"OMNITHOR_LSFG": "1", "DISABLE_LSFGVK": "1",  # un autre lsfg-vk ne doit pas doubler les images
                   "LSFGVK_CONFIG": self.config, "LSFGVK_LOG_FILE": os.path.join(self.folder, "logs", f"{appid}.log"),
                   "LSFGVK_LOG_LEVEL": "info", "SteamAppId": appid,
                   "ENABLE_GAMESCOPE_WSI": "0", "DXVK_HDR": "0"}  # les mêmes précautions que Decky LSFG-VK
@@ -429,7 +429,7 @@ class Framegen:
 
     def loaded(self, proc: str = "/proc") -> bool:
         """Vrai si un programme en cours a notre couche en mémoire."""
-        wanted = f"clavithor-lsfg/{LIB}".encode()
+        wanted = f"omnithor-lsfg/{LIB}".encode()
         for path in glob.glob(os.path.join(glob.escape(proc), "[0-9]*", "maps")):
             try:
                 with open(path, "rb") as f:

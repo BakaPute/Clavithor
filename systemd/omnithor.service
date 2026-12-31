@@ -7,7 +7,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/armada-run-bottom -- /usr/bin/python3 /var/home/armada/.local/share/thor-input/bin/thor_app.py
+ExecStart=/usr/bin/armada-run-bottom -- /usr/bin/python3 /var/home/armada/.local/share/omnithor/bin/thor_app.py
 Restart=always
 RestartSec=2
 Environment=PYTHONUNBUFFERED=1

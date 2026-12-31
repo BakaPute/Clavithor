@@ -32,7 +32,7 @@ def test_curve_is_free_and_only_flagged():
     assert tuning.below_recommended(tuning.DEFAULT_CURVE) == []
     assert tuning.curve_text([0, 20, 30, 40, 60, 90]) == "90:230,80:153,70:102,60:76,50:51,40:0,0:0"
     changed, _ = tuning.apply_to(USER, {}, {"fan": [0] * 6, "custom": None})
-    assert read(changed).get("fan_curve.clavithor", "min_pwm") == "0"  # sinon Armada remonte à 20 %
+    assert read(changed).get("fan_curve.omnithor", "min_pwm") == "0"  # sinon Armada remonte à 20 %
 
 
 @pytest.mark.parametrize("bad", [None, {"fan": "x"}, {"fan": None, "custom": {"cpu": "turbo", "gpu": 80}},
@@ -47,7 +47,7 @@ def test_choices_are_applied_then_fully_undone():
     changed, before = tuning.apply_to(USER, {}, {"fan": [30] * 6, "custom": {"cpu": "large", "gpu": 70}})
     got = read(changed)
     assert got.get("profile.balanced", "gpu_max") == "0.70" and not got.has_option("profile.balanced", "gpu_max_mhz")
-    assert all(got.get(f"profile.{s}", "fan_curve") == "clavithor" for s in tuning.SLOTS)
+    assert all(got.get(f"profile.{s}", "fan_curve") == "omnithor" for s in tuning.SLOTS)
     assert got.get("fan", "min_pwm") == "51"
     back, nothing = tuning.apply_to(changed, before, {"fan": None, "custom": None})
     assert nothing == {} and read(back) == read(USER)

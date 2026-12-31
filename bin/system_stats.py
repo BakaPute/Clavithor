@@ -95,7 +95,7 @@ def _write_via_logind(path: str, value: str) -> bool:
 
 def _desktop_brightness(output: str, pct: int) -> bool | None:
     """Desktop Mode: Plasma owns the brightness, so ask it. None outside Desktop Mode."""
-    if os.environ.get("RATATOSKR_DESKTOP") != "1":
+    if os.environ.get("OMNITHOR_DESKTOP") != "1":
         return None
     try:
         res = subprocess.run(["kscreen-doctor", f"output.{output}.brightness.{pct}"], capture_output=True,

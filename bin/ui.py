@@ -383,7 +383,7 @@ def heat(temp):
 
 
 # Créé au premier réveil de l'écran. En mémoire vive : au démarrage de la console il n'existe pas.
-AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "clavithor-awake")
+AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-awake")
 
 
 class ModernApp(core.ThorApp):
@@ -1416,9 +1416,9 @@ class ModernApp(core.ThorApp):
     def _page_lights(self) -> list:
         if not self.has_lights:
             return self._r_note("no_lights", "Les lumières des sticks sont introuvables sur cette console.")
-        rows = self._r_select("owner", "Lumières gérées par", [("armada", "Armada"), ("clavithor", "OmniThor")],
+        rows = self._r_select("owner", "Lumières gérées par", [("armada", "Armada"), ("omnithor", "OmniThor")],
                               lambda: self.lights["owner"], self._set_owner)
-        if self.lights["owner"] != "clavithor":
+        if self.lights["owner"] != "omnithor":
             return rows + self._r_note("armada_note", "La couleur reste celle réglée dans Armada Control.")
         rows += [[Widget(f"stick_{key}", 0, 0, 0, 76, "segment", label, lambda key=key: setattr(self, "_stick", key),
                          lambda key=key: self._stick == key)

@@ -195,7 +195,7 @@ function Content() {
             const s = await getStatus();
             if (s) setStatus((prev) => mergeStatus(prev, s, editedAt.current, Date.now()));
         } catch (e) {
-            console.error("[clavithor] getStatus:", e);
+            console.error("[omnithor] getStatus:", e);
         } finally {
             setLoading(false);
         }

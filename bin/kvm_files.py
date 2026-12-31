@@ -27,14 +27,7 @@ def system_dir(kind: str, fallback: str) -> str:
 
 def download_dir() -> str:
     """Le dossier d'échange, recréé s'il a été supprimé."""
-    base = system_dir("DOWNLOAD", "Downloads")
-    folder = os.path.join(base, "OmniThor")
-    old = os.path.join(base, "Clavithor")  # ancien nom du projet, à retirer dans quelques versions
-    if os.path.isdir(old) and not os.path.lexists(folder):
-        try:
-            os.rename(old, folder)
-        except OSError:
-            pass
+    folder = os.path.join(system_dir("DOWNLOAD", "Downloads"), "OmniThor")
     os.makedirs(folder, exist_ok=True)
     return folder
 

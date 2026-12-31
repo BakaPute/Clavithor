@@ -11,11 +11,11 @@ from __future__ import annotations
 import os
 import time
 
-CONF_PATH = os.path.expanduser("~/.config/environment.d/50-ratatoskr-cursor.conf")
+CONF_PATH = os.path.expanduser("~/.config/environment.d/50-omnithor-cursor.conf")
 KEY = "HIDE_CURSOR_DELAY_MS"
 STAY_VISIBLE_MS = 3_600_000  # one hour: effectively never
 _HEADER = (
-    "# Written by Ratatoskr when Pen + is selected (header Pen button or its Decky panel).\n"
+    "# Written by OmniThor when Pen + is selected (header Pen button or its Decky panel).\n"
     "# Delete this file (or leave Pen +) to go back to Game Mode's default of 3000 ms.\n"
 )
 

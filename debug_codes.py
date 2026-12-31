@@ -1,4 +1,4 @@
-"""Ratatoskr Diagnostic & Debug Code Registry."""
+"""OmniThor Diagnostic & Debug Code Registry."""
 from __future__ import annotations
 
 import glob
@@ -6,7 +6,7 @@ import os
 import time
 from enum import IntEnum
 
-LOG_PATH = "/tmp/thor-input-debug.log"
+LOG_PATH = "/tmp/omnithor-debug.log"
 
 
 class DebugCode(IntEnum):
@@ -31,7 +31,7 @@ class DebugCode(IntEnum):
     ERR_TOUCH_GRAB = 203        # EVIOCGRAB failed (another process has exclusive grab)
     ERR_TOUCH_READ = 204        # read() failed or format error
 
-    # 3xx: IPC Socket Subsystem (/run/user/1000/thor-input.sock)
+    # 3xx: IPC Socket Subsystem (/run/user/1000/omnithor.sock)
     SOCKET_OK = 300
     ERR_SOCKET_BIND = 301       # Cannot bind to socket path
     ERR_SOCKET_CONNECT = 302    # Cannot connect to running daemon
@@ -124,7 +124,7 @@ CODE_DESCRIPTIONS: dict[DebugCode, str] = {
 
 
 class DebugLogger:
-    """Structured diagnostic logger writing to /tmp/thor-input-debug.log and stdout."""
+    """Structured diagnostic logger writing to /tmp/omnithor-debug.log and stdout."""
 
     def __init__(self, context: str = "core") -> None:
         self.context = context
@@ -183,7 +183,7 @@ def run_self_diagnostics() -> dict:
         report["all_passed"] = False
 
     # 3. Check IPC socket
-    sock_path = f"/run/user/{os.getuid()}/thor-input.sock"
+    sock_path = f"/run/user/{os.getuid()}/omnithor.sock"
     sock_exists = os.path.exists(sock_path)
     report["checks"]["ipc_socket"] = {
         "path": sock_path,

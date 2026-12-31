@@ -19,7 +19,7 @@ def fake_proc(root, procs):
 
 def test_turning_it_on_writes_the_override_and_off_removes_it():
     with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "environment.d", "50-ratatoskr-cursor.conf")
+        path = os.path.join(d, "environment.d", "50-omnithor-cursor.conf")
         assert not sc.is_configured(path)
         assert sc.set_stay_visible(True, path) and sc.is_configured(path)
         text = open(path, encoding="utf-8").read()

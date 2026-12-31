@@ -4,6 +4,15 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.2.0 (2026-12-31)
+- **Changed:** in the browser's game mode, Esc goes to the game, in a window as well as in fullscreen. Two presses within 0.4 s release the mouse and leave fullscreen; a click in the picture resumes. Holding Esc in fullscreen still works. Outside fullscreen the browser keeps the first press for itself and refuses the mouse for about a second: the page passes that press on, and aiming carries on meanwhile.
+- **Fixed:** files could no longer be sent once `Downloads/OmniThor` had been deleted. The folder is created again. Sending the same file twice in a row now works.
+- **Added:** the page's Files tab browses the Thor (downloads, pictures, videos, Steam screenshots, home folder, SD card): click a file to download it, or a folder's arrow to get it as a zip. Files are sent to the folder shown. Hidden files and links leading elsewhere are never shown (`bin/kvm_files.py`).
+- **Added:** the LSFG game list slides under the finger, with the pictures of the Steam library, in four forms to choose from in Settings → Appearance: list, carousel, grid of 2 or 3 rows (`bin/shelf.py`, `bin/game_art.py`).
+- **Changed:** every internal name is now OmniThor's: plugin folder, program, settings, service, launch relay, Vulkan layer, socket and log. Files of 1.1.0 and earlier are taken over at the first start, settings included, and Decky restarts once more. All the code that knows the old names is in `bin/legacy.py`, `scripts/build-release.py` and a few marked lines; it will be removed in a few versions.
+- **Fixed:** Decky now restarts within seconds after an update; it could take up to a minute.
+- **Removed:** the specifications inherited from the original project (`docs/application-spec`, `docs/design-spec`, `docs/installation.md`), which no longer described this code.
+
 ## 1.1.0 (2026-12-30)
 - **Fixed:** remote control could stay on "connecting" until the console was restarted. Every connection, and so every change of screen, left 28 files open in the server, up to the limit of 1024. Sessions are now fully released.
 - **Fixed:** no picture came when the Thor's screen was still, because gamescope only sends a picture when the content changes. The window is now asked to redraw itself, without any visible change.

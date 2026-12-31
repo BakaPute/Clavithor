@@ -1,10 +1,11 @@
 """Disclaimer: This project was developed with AI assistance, hand-edited, audited, and extensively tested on physical hardware.
 
-Ratatoskr Decky Plugin Backend with diagnostic logging, telemetry & quick controls.
+OmniThor Decky Plugin Backend with diagnostic logging, telemetry & quick controls.
 """
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
 import shutil
@@ -20,11 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from debug_codes import DebugCode, DebugLogger, run_self_diagnostics
 
 PLUGIN_DIR = Path(__file__).resolve().parent
-# The user whose session the driver runs in. RATATOSKR_HOME exists so tests can point the installer at a temp directory.
-HOME = Path(os.environ.get("RATATOSKR_HOME", "/var/home/armada"))
-SOCKET_PATH = "/run/user/1000/thor-input.sock"
-CONFIG_PATH = HOME / ".config/thor-input/config.json"
-APP_DIR = HOME / ".local/share/thor-input"
+FOLDER, OLD_FOLDER = "omnithor", "thor-input"  # le dossier du module, et celui des versions 1.1.0 et antérieures
+# The user whose session the driver runs in. OMNITHOR_HOME exists so tests can point the installer at a temp directory.
+HOME = Path(os.environ.get("OMNITHOR_HOME", "/var/home/armada"))
+SOCKET_PATH = "/run/user/1000/omnithor.sock"
+CONFIG_PATH = HOME / ".config/omnithor/config.json"
+APP_DIR = HOME / ".local/share/omnithor"
 APP_PATH = str(APP_DIR / "bin/thor_app.py")
 
 # Release zip only (the Armada Store unpacks the plugin folder and nothing else): driver files shipped inside the plugin
@@ -63,14 +65,62 @@ def _driver_files() -> list[tuple[Path, Path, int]]:
         return []
     files: list[tuple[Path, Path, int]] = []
     for src in sorted((DRIVER_SRC / "bin").glob("*.py")):
-        mode = 0o755 if src.name in ("thor_app.py", "touch_master_manager.py") else 0o644
+        mode = 0o755 if src.name in ("thor_app.py", "omnithor_manager.py") else 0o644
         files.append((src, APP_DIR / "bin" / src.name, mode))
     files.append((PLUGIN_DIR / "debug_codes.py", APP_DIR / "debug_codes.py", 0o644))
-    files.append((DRIVER_SRC / "systemd/touch-master.service", HOME / ".config/systemd/user/touch-master.service", 0o644))
-    for name in ("touch-master.desktop", "touch-master-stop.desktop"):
+    files.append((DRIVER_SRC / "systemd/omnithor.service", HOME / ".config/systemd/user/omnithor.service", 0o644))
+    for name in ("omnithor.desktop", "omnithor-stop.desktop"):
         files.append((DRIVER_SRC / "share" / name, HOME / ".local/share/applications" / name, 0o755))
-    files.append((DRIVER_SRC / "share/touch-master.svg", HOME / ".local/share/icons/hicolor/scalable/apps/touch-master.svg", 0o644))
+    files.append((DRIVER_SRC / "share/omnithor.svg", HOME / ".local/share/icons/hicolor/scalable/apps/omnithor.svg", 0o644))
     return [f for f in files if f[0].is_file()]
+
+
+def _old_plugin() -> str:
+    """Ce qu'il y a dans l'ancien dossier : "ours", "other" (le module d'origine, installé par ailleurs) ou ""."""
+    try:
+        name = json.loads((PLUGIN_DIR.parent / OLD_FOLDER / "plugin.json").read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return "ours" if name in ("OmniThor", "Clavithor") else "other"
+
+
+def _settle_folder() -> bool:
+    """La mise à jour depuis la 1.1.0 écrit dans l'ancien dossier du module : il prend son nom actuel, et Decky repart.
+    Vrai s'il faut s'arrêter là, parce que Decky va redémarrer."""
+    old, new = PLUGIN_DIR.parent / OLD_FOLDER, PLUGIN_DIR.parent / FOLDER
+    if PLUGIN_DIR == old:
+        if (new / "plugin.json").is_file():
+            return True  # l'autre est chargé aussi : il efface celui-ci
+        try:
+            shutil.rmtree(new, ignore_errors=True)
+            os.rename(old, new)
+        except OSError:
+            return False  # tout marche aussi depuis l'ancien dossier
+        try:
+            _restart_decky(1)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            os.rename(new, old)
+            return False
+    if PLUGIN_DIR == new and _old_plugin() == "ours":
+        shutil.rmtree(old, ignore_errors=True)
+        try:
+            _restart_decky(1)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return False
+
+
+def _legacy():
+    """Le module qui reprend les fichiers des anciennes versions ; livré avec les fichiers de l'écran du bas."""
+    path = DRIVER_SRC / "bin/legacy.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("omnithor_legacy", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _sync_driver() -> dict:
@@ -111,10 +161,11 @@ ExecStartPost=-/bin/sh -c 'sleep 5; armada-run-bottom -- gamescopectl drm_sleep_
 DESKTOP_START = """[Desktop Entry]
 Type=Application
 Name=OmniThor (bureau)
-Exec=/usr/bin/python3 {home}/.local/share/thor-input/bin/desktop_start.py
+Exec=/usr/bin/python3 {home}/.local/share/omnithor/bin/desktop_start.py
 OnlyShowIn=KDE;
 """
-BOTTOM_BRIGHTNESS = Path("/etc/armada/bottom-screen-brightness")
+ETC = Path("/etc")
+BOTTOM_BRIGHTNESS = ETC / "armada/bottom-screen-brightness"
 
 
 def _first_setup() -> dict:
@@ -139,8 +190,8 @@ def _first_setup() -> dict:
     except OSError as err:
         done["errors"].append(f"{settings}: {err}")
     for path, text, unit in (
-            (HOME / ".config/systemd/user/touch-master.service.d/reveil.conf", WAKE_UNIT, True),
-            (HOME / ".config/autostart/ratatoskr-bureau.desktop", DESKTOP_START.format(home=HOME), False)):
+            (HOME / ".config/systemd/user/omnithor.service.d/reveil.conf", WAKE_UNIT, True),
+            (HOME / ".config/autostart/omnithor-bureau.desktop", DESKTOP_START.format(home=HOME), False)):
         try:
             if path.exists() or path.is_symlink():
                 continue
@@ -166,7 +217,7 @@ def _first_setup() -> dict:
 # Decky désinstalle aussi le module juste avant de le réinstaller : on attend, et si le module est revenu, rien n'est retiré.
 CLEANUP = r"""#!/bin/bash
 home="$1"; plugins="$2"; user="$(stat -c %U "$home")"
-[ -d "$plugins/thor-input" ] && exit 0
+[ -d "$plugins/omnithor" ] && exit 0
 ctl() { systemctl --machine="$user@.host" --user "$@"; }
 if [ -e /var/local/bin/gleipnir ] && [ ! -d "$plugins/gleipnir" ]; then
     systemctl disable --now gleipnir.service gleipnir-sleep.service
@@ -175,15 +226,15 @@ if [ -e /var/local/bin/gleipnir ] && [ ! -d "$plugins/gleipnir" ]; then
     rm -rf /var/lib/gleipnir
     systemctl daemon-reload
 fi
-ctl disable --now touch-master.service
-rm -rf "$home/.local/share/thor-input" "$home/.local/share/clavithor" "$home/.local/share/clavithor-lsfg" \
-       "$home/.config/systemd/user/touch-master.service.d" "$home/.config/thor-input/kvm"
-rm -f "$home/.config/systemd/user/touch-master.service" "$home/.config/autostart/ratatoskr-bureau.desktop" \
-      "$home/.config/environment.d/90-clavier-fr.conf" "$home/.clavithor-lsfg" \
-      "$home/.local/share/vulkan/implicit_layer.d/VkLayer_CLAVITHOR_frame_generation.json" \
-      "$home/.config/thor-input/lsfg/games/"*.env \
-      "$home/.local/share/applications/touch-master.desktop" "$home/.local/share/applications/touch-master-stop.desktop" \
-      "$home/.local/share/icons/hicolor/scalable/apps/touch-master.svg"
+ctl disable --now omnithor.service
+rm -rf "$home/.local/share/omnithor" "$home/.local/share/omnithor-gst" "$home/.local/share/omnithor-lsfg" \
+       "$home/.config/systemd/user/omnithor.service.d" "$home/.config/omnithor/kvm"
+rm -f "$home/.config/systemd/user/omnithor.service" "$home/.config/autostart/omnithor-bureau.desktop" \
+      "$home/.config/environment.d/90-clavier-fr.conf" "$home/.config/environment.d/50-omnithor-cursor.conf" "$home/.omnithor-lsfg" "$home/.clavithor-lsfg" \
+      "$home/.local/share/vulkan/implicit_layer.d/VkLayer_OMNITHOR_frame_generation.json" \
+      "$home/.config/omnithor/lsfg/games/"*.env \
+      "$home/.local/share/applications/omnithor.desktop" "$home/.local/share/applications/omnithor-stop.desktop" \
+      "$home/.local/share/icons/hicolor/scalable/apps/omnithor.svg"
 [ -e /etc/armada/bottom-screen-brightness ] && chown root /etc/armada/bottom-screen-brightness
 ctl daemon-reload
 ctl enable --now armada-bottom-screen.service
@@ -275,7 +326,7 @@ def _save_config(data: dict) -> None:
 
 
 # --- mise à jour depuis GitHub ---
-REPO = os.environ.get("CLAVITHOR_REPO", "BakaPute/OmniThor")
+REPO = os.environ.get("OMNITHOR_REPO", "BakaPute/OmniThor")
 VERSION_FILE = PLUGIN_DIR / "VERSION"
 
 
@@ -283,6 +334,14 @@ def _run(cmd: list[str], timeout: int = 120) -> str:
     """Outils du système. Decky embarque ses propres bibliothèques, qui casseraient curl et python."""
     env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
     return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, check=True).stdout
+
+
+def _call(cmd: list[str]) -> int:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
+    try:
+        return subprocess.run(cmd, env=env, capture_output=True, timeout=20).returncode
+    except subprocess.SubprocessError:
+        return 1
 
 
 def _current_version() -> str:
@@ -315,9 +374,9 @@ def _install_version(sha: str) -> None:
         source.mkdir()
         _run(["tar", "-xzf", str(archive), "-C", str(source), "--strip-components=1"])
         package = Path(tmp, "OmniThor.zip")
-        _run(["/usr/bin/python3", "-B", str(source / "scripts/build-release.py"), str(package)])
+        _run(["/usr/bin/python3", "-B", str(source / "scripts/build-zip.py"), str(package)])
         _run(["/usr/bin/python3", "-I", "-m", "zipfile", "-e", str(package), str(out)])
-        new = out / "thor-input"
+        new = out / FOLDER
         compile((new / "main.py").read_bytes(), "main.py", "exec")  # une version illisible n'est pas installée
         json.loads((new / "plugin.json").read_text(encoding="utf-8"))
         shutil.rmtree(PLUGIN_DIR / "driver", ignore_errors=True)
@@ -335,9 +394,9 @@ def _start_root_service() -> subprocess.Popen | None:
     return subprocess.Popen(["/usr/bin/python3", "-I", "-B", str(script), str(HOME), str(PLUGIN_DIR)], env=env)
 
 
-def _restart_decky() -> None:
+def _restart_decky(seconds: int = 3) -> None:
     # différé et détaché : le redémarrage ne doit pas tuer la réponse
-    _run(["systemd-run", "--on-active=3", "systemctl", "restart", "plugin_loader.service"], 15)
+    _run(["systemd-run", f"--on-active={seconds}", "--timer-property=AccuracySec=100ms", "systemctl", "restart", "plugin_loader.service"], 15)
 
 
 class Plugin:
@@ -353,7 +412,7 @@ class Plugin:
     async def _uninstall(self) -> None:
         """Module retiré depuis Decky : l'écran du bas est rendu à Armada une demi-minute plus tard. Les réglages restent."""
         try:
-            script = Path(tempfile.mkdtemp(prefix="omnithor-")) / "retrait.sh"
+            script = Path(tempfile.mkdtemp(prefix="omnithor-")) / "cleanup.sh"
             script.write_text(CLEANUP, encoding="utf-8")
             _run(["systemd-run", "--on-active=30", "/bin/bash", str(script), str(HOME), str(PLUGIN_DIR.parent)], 4)
         except (OSError, subprocess.SubprocessError) as err:
@@ -370,7 +429,16 @@ class Plugin:
 
     async def _main(self) -> None:
         """Called automatically by Decky Loader on startup."""
-        self.logger.log(DebugCode.DAEMON_STARTING, "Decky initialized Ratatoskr plugin")
+        self.logger.log(DebugCode.DAEMON_STARTING, "Decky initialized OmniThor plugin")
+        legacy = _legacy()
+        if legacy:
+            legacy.defuse()
+        if _settle_folder():
+            self.logger.log(DebugCode.DAEMON_STARTING, "Old plugin folder settled, Decky restarts")
+            return
+        if legacy and _old_plugin() != "other":  # ses fichiers à lui portent les mêmes noms : ne pas les prendre
+            for err in legacy.migrate(HOME, Path(SOCKET_PATH).parent, self._user_systemctl, etc=ETC, run=_call):
+                self.logger.log(DebugCode.ERR_SERVICE_START, f"old files: {err}")
         changed = _sync_driver()
         for err in changed["errors"]:
             self.logger.log(DebugCode.ERR_SERVICE_START, f"driver install: {err}")
@@ -396,7 +464,18 @@ class Plugin:
             if _is_running():
                 self._stop_service()
 
-    def _run_systemctl(self, action: str, unit: str | None = "touch-master.service") -> bool:
+    def _user_systemctl(self, *args: str) -> None:
+        """Attend la fin, contrairement à _run_systemctl : l'ancien service doit être arrêté avant de déplacer ses fichiers."""
+        env = dict(os.environ, XDG_RUNTIME_DIR="/run/user/1000", DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus")
+        for where in ("--machine=armada@.host", None):
+            try:
+                if subprocess.run(["systemctl", *([where] if where else []), "--user", *args], env=env,
+                                  capture_output=True, timeout=25).returncode == 0:
+                    return
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+    def _run_systemctl(self, action: str, unit: str | None = "omnithor.service") -> bool:
         env = dict(os.environ)
         env["XDG_RUNTIME_DIR"] = "/run/user/1000"
         env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/user/1000/bus"
@@ -426,12 +505,12 @@ class Plugin:
 
     def _start_service(self) -> None:
         self._run_systemctl("disable", "armada-bottom-screen.service")
-        self._run_systemctl("enable", "touch-master.service")
-        self._run_systemctl("start", "touch-master.service")
+        self._run_systemctl("enable", "omnithor.service")
+        self._run_systemctl("start", "omnithor.service")
 
     def _stop_service(self) -> None:
-        self._run_systemctl("stop", "touch-master.service")
-        self._run_systemctl("disable", "touch-master.service")
+        self._run_systemctl("stop", "omnithor.service")
+        self._run_systemctl("disable", "omnithor.service")
         self._run_systemctl("enable", "armada-bottom-screen.service")
         self._run_systemctl("start", "armada-bottom-screen.service")
 
@@ -496,10 +575,10 @@ class Plugin:
             _save_config(cfg)
 
             if enabled:
-                self.logger.log(DebugCode.DAEMON_STARTING, "Starting touch-master.service via systemd")
+                self.logger.log(DebugCode.DAEMON_STARTING, "Starting omnithor.service via systemd")
                 self._start_service()
             else:
-                self.logger.log(DebugCode.DAEMON_STOPPING, "Stopping touch-master.service via systemd")
+                self.logger.log(DebugCode.DAEMON_STOPPING, "Stopping omnithor.service via systemd")
                 self._stop_service()
             return {"ok": True, "enabled": enabled}
 
@@ -581,11 +660,13 @@ class Plugin:
     async def get_dead_lsfg(self) -> dict:
         """Les jeux qui ont un profil LSFG, et les relais d'anciens outils LSFG qui ne sont plus sur la console."""
         def _get():
-            games = [p.stem for p in (HOME / ".config/thor-input/lsfg/games").glob("*.env") if p.stem.isdigit()]
+            games = [p.stem for p in (HOME / ".config/omnithor/lsfg/games").glob("*.env") if p.stem.isdigit()]
             dead = []
             for name in (".lsfg", "lsfg", ".local/bin/lsfg", ".local/bin/lsfg-vk-experimental"):
                 if games and not os.path.lexists(HOME / name):
                     dead += [f"{base}/{name}" for base in ("~", "$HOME", "/home/armada", "/var/home/armada")]
+            if games and os.path.lexists(HOME / ".clavithor-lsfg"):  # l'ancien relais, encore dans les options d'un jeu
+                dead += [f"{base}/.clavithor-lsfg" for base in ("~", "$HOME", "/home/armada", "/var/home/armada")]
             return {"games": sorted(games), "dead": dead}
 
         return await asyncio.to_thread(_get)

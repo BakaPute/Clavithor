@@ -5,7 +5,7 @@
   "api_version": 1,
   "armada": {
     "launch": {
-      "wrapper": "~/.clavithor-lsfg"
+      "wrapper": "~/.omnithor-lsfg"
     }
   }
 }

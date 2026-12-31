@@ -34,8 +34,8 @@ import i18n_web
 import keyboard_layout
 from kvm_page import PAGE
 
-PORT = int(os.environ.get("CLAVITHOR_KVM_PORT", "8443"))
-STATE_DIR = os.path.expanduser("~/.config/thor-input/kvm")
+PORT = int(os.environ.get("OMNITHOR_KVM_PORT", "8443"))
+STATE_DIR = os.path.expanduser("~/.config/omnithor/kvm")
 IDLE_OFF_S = 5 * 60           # personne de connecté : le serveur s'éteint
 SESSION_IDLE_S = 60 * 60
 SILENT_OFF_S = 90             # page disparue sans prévenir : la capture s'arrête

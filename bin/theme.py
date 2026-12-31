@@ -1,4 +1,4 @@
-"""Monochrome AMOLED stealth color palette for Ratatoskr.
+"""Monochrome AMOLED stealth color palette for OmniThor.
 
 Pure 0 IRE black base (#000000) with diodes completely unlit.
 Hairline wireframe geometry, crisp desaturated typography, and momentary touch flare.

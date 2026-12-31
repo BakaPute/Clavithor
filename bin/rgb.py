@@ -77,7 +77,7 @@ def clean_stick(raw, default: dict) -> dict:
 def clean(raw) -> dict:
     """Des réglages toujours valides, quoi que contienne le fichier."""
     raw = raw if isinstance(raw, dict) else {}
-    out = {"owner": "clavithor" if raw.get("owner") == "clavithor" else "armada"}
+    out = {"owner": "omnithor" if raw.get("owner") == "omnithor" else "armada"}
     # l'ancien fichier : un seul effet pour les deux, et « left » / « right » ne disaient que la couleur
     shared = not isinstance(raw.get("left"), dict) and not isinstance(raw.get("right"), dict)
     for side in ZONES:
@@ -288,7 +288,7 @@ class Lights:
     def step(self) -> float:
         """Une image ; renvoie le temps à attendre avant la suivante."""
         settings = self.settings()
-        if settings["owner"] != "clavithor" or not self.leds.available():
+        if settings["owner"] != "omnithor" or not self.leds.available():
             self.release()
             return 1.0
         self.owning = True

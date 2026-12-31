@@ -81,6 +81,20 @@ Aucun autre module à installer, aucune option de lancement à écrire.
 
 <br clear="both">
 
+<img src="docs/images/anim-games.gif" width="430" align="left" alt="La liste des jeux en liste, en carrousel et en grille">
+
+**Ta liste de jeux, à ta façon** 🆕
+
+Avec les images de ta bibliothèque Steam, et tout se fait glisser au doigt :
+
+- **Liste**, de haut en bas
+- **Carrousel** : le jeu du milieu est le jeu choisi
+- **Grille**, sur 2 ou 3 lignes
+
+Ça se choisit dans **Réglages → Apparence → Liste des jeux (LSFG)**.
+
+<br clear="both">
+
 <details>
 <summary>Bon à savoir sur LSFG</summary>
 
@@ -133,6 +147,8 @@ Le bouton **Jouer** passe la page sur une liaison réglée pour le retard le plu
 | 900p, 60 i/s | 14 Mb/s | 28 Mb/s |
 | 1080p, 60 i/s | 20 à 30 Mb/s | 40 Mb/s |
 
+**Échap va au jeu**, dans une fenêtre comme en plein écran. Deux fois de suite, il libère la souris et quitte le plein écran ; un clic dans l'image reprend la partie. En plein écran, le maintenir marche aussi.
+
 `Ctrl+Alt+Maj+Q` pour quitter, `+M` pour passer du curseur à la visée, `+S` pour l'affichage du retard. Chrome ou Edge conseillés. Disponible quand la Thor est en mode jeu, pas en mode bureau.
 
 ### Contrôle à distance (IPKVM)
@@ -151,7 +167,8 @@ Le bouton **Jouer** passe la page sur une liaison réglée pour le retard le plu
 | Voir un seul écran, changer leur taille | **Haut / Les deux / Bas**, et la barre entre les deux |
 | Entendre le son | bouton **Son** |
 | Envoyer du texte | colle-le, puis **Taper sur la Thor** |
-| Échanger des fichiers | glisse-les sur la page ; ils arrivent dans `Téléchargements/OmniThor` |
+| Envoyer des fichiers | glisse-les sur la page ; ils arrivent dans le dossier affiché, `Téléchargements/OmniThor` au départ |
+| Récupérer un fichier de la Thor | **Partage → Fichiers** : choisis un dossier (téléchargements, captures Steam, carte SD…) et clique sur le fichier. La flèche d'un dossier le télécharge en entier, en zip |
 | Photo ou film de la console | bouton **Capture** ; le fichier arrive sur le PC |
 
 En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **choisis les deux écrans**.
@@ -351,15 +368,15 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh |
 
 | Élément | Emplacement |
 |---|---|
-| Module Decky | `~/homebrew/plugins/thor-input/` |
-| Programme | `~/.local/share/thor-input/` |
-| Réglages | `~/.config/thor-input/` |
-| Service | `~/.config/systemd/user/touch-master.service` (et `.d/reveil.conf`) |
+| Module Decky | `~/homebrew/plugins/omnithor/` |
+| Programme | `~/.local/share/omnithor/` |
+| Réglages | `~/.config/omnithor/` |
+| Service | `~/.config/systemd/user/omnithor.service` (et `.d/reveil.conf`) |
 | Disposition du clavier | `~/.config/environment.d/90-clavier-fr.conf` (elle suit ta langue) |
-| Mode bureau | `~/.config/autostart/ratatoskr-bureau.desktop` |
+| Mode bureau | `~/.config/autostart/omnithor-bureau.desktop` |
 | Luminosité du bas | `/etc/armada/bottom-screen-brightness`, confié à l'utilisateur `armada` |
 
-Le service `armada-bottom-screen` d'origine est désactivé tant qu'OmniThor est actif. Certains noms internes viennent du projet d'origine (`thor-input`, `touch-master`) ou de l'ancien nom (`clavithor-lsfg`) : ils sont gardés exprès, pour ne pas perdre les réglages.
+Le service `armada-bottom-screen` d'origine est désactivé tant qu'OmniThor est actif.
 </details>
 
 ## Mettre à jour
@@ -368,9 +385,9 @@ Depuis la console, **sans ligne de commande** : menu rapide → Decky → OmniTh
 
 Ou refais simplement l'installation, avec la méthode de ton choix : tes réglages sont gardés.
 
-- **Tu avais Clavithor ?** La mise à jour depuis Decky suffit, réglages compris.
+- **Tu viens de la 1.1.0 ou d'avant ?** La mise à jour depuis Decky suffit. Au premier démarrage, OmniThor range tout sous son nom (dossiers, service, réglages, moteur LSFG) et Decky redémarre une fois de plus : tes réglages suivent.
 - **Après une mise à jour d'Armada OS**, rien à faire en principe. Si l'écran du bas ne répond plus, relance la ligne.
-- **N'installe pas de mise à jour « Ratatoskr »** depuis un magasin de modules : elle remplacerait OmniThor. Si c'est arrivé, relance la ligne.
+- **N'installe pas Ratatoskr en même temps** : les deux se disputeraient l'écran du bas.
 
 ## Désinstaller
 
@@ -398,7 +415,7 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/uninstall.sh
 | Pas d'image à distance | attends quelques secondes, la Thor relance sa vidéo toute seule ; sinon désactive puis réactive l'IPKVM sur l'écran du bas |
 | Mauvaise disposition des touches | **Réglages → Clavier**, puis redémarre |
 | Rien en mode bureau | repasse par le mode jeu, puis retourne au bureau |
-| Autre | Decky → OmniThor → **Lancer le diagnostic** ; journal dans `/tmp/thor-input-debug.log` |
+| Autre | Decky → OmniThor → **Lancer le diagnostic** ; journal dans `/tmp/omnithor-debug.log` |
 
 Un problème d'installation ? Voir **[Ça bloque ?](#ça-bloque-)**
 

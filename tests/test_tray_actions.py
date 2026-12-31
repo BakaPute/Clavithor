@@ -11,13 +11,13 @@ import tray_actions as ta  # noqa: E402
 
 
 def test_stop_runs_the_managers_stop_in_its_own_unit():
-    cmd = ta.stop_command("/x/touch_master_manager.py", "/usr/bin/python3")
+    cmd = ta.stop_command("/x/omnithor_manager.py", "/usr/bin/python3")
     assert cmd[:3] == ["systemd-run", "--user", "--collect"], cmd      # outside the service's cgroup
-    assert cmd[-3:] == ["/usr/bin/python3", "/x/touch_master_manager.py", "--stop"], cmd
+    assert cmd[-3:] == ["/usr/bin/python3", "/x/omnithor_manager.py", "--stop"], cmd
 
 
 def test_the_managers_stop_hands_the_screen_back_to_the_stock_session():
-    src = open(os.path.join(ROOT, "bin", "touch_master_manager.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "bin", "omnithor_manager.py"), encoding="utf-8").read()
     stop = src[src.index("def stop_service"):src.index("def toggle_service")]
     for needle in ('"stop", SERVICE_NAME', '"disable", SERVICE_NAME', '"enable", STOCK_BOTTOM_SERVICE', '"start", STOCK_BOTTOM_SERVICE'):
         assert needle in stop, needle
