@@ -14,6 +14,7 @@ import math
 import os
 import queue
 import socket
+import stat
 import struct
 import threading
 import time
@@ -62,14 +63,40 @@ def find_real(sys_dir: str = "/sys/class/input", dev_dirs=("/dev/input", "/dev/i
                     return f.read().strip()
             except OSError:
                 return ""
-        real = os.path.realpath(folder)
-        if "/virtual/" in real or read("id/bustype") in ("0003", "0005") or not _has(read("capabilities/key"), SOUTH) \
-                or not _has(read("capabilities/abs"), 0):
+        # Le pilote de la Thor se dit « USB » (gamepad-bus de sa description matérielle) alors qu'il est soudé : c'est sa
+        # place (phys) qui le reconnaît, jamais son bus.
+        own, real = read("phys").startswith("rsinput"), os.path.realpath(folder)
+        if "/virtual/" in real or not own and (read("id/bustype") in ("0003", "0005") or not _has(read("capabilities/key"), SOUTH)
+                                               or not _has(read("capabilities/abs"), 0)):
             continue
-        path = next((p for p in (os.path.join(d, os.path.basename(folder)) for d in dev_dirs) if os.path.exists(p)), "")
+        path = next((p for p in (os.path.join(d, os.path.basename(folder)) for d in dev_dirs) if os.path.exists(p)), "") or private_node(read(os.path.join(folder, "dev")))
         if path:
-            found.append((not read("phys").startswith("rsinput"), path, read("name")))
+            found.append((not own, path, read("name")))
     return min(found)[1:] if found else ("", "")
+
+
+def private_node(number: str, path: str = "/run/omnithor-pad-event") -> str:
+    """La manette existe, mais son fichier a été rangé ailleurs : un accès à nous, réservé à l'administrateur."""
+    try:
+        major, minor = map(int, number.split(":"))
+        if os.path.lexists(path):
+            os.unlink(path)
+        os.mknod(path, 0o600 | stat.S_IFCHR, os.makedev(major, minor))
+        return path
+    except (OSError, ValueError):
+        return ""
+
+
+def seen_devices(sys_dir: str = "/sys/class/input") -> str:
+    """Les appareils présents, pour comprendre d'une photo pourquoi la manette n'est pas trouvée."""
+    names = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(sys_dir), "event*", "device", "name"))):
+        try:
+            with open(path, errors="replace") as f:
+                names.append(f.read().strip()[:24])
+        except OSError:
+            pass
+    return ", ".join(names)
 
 
 class RealPad:
@@ -94,7 +121,7 @@ class RealPad:
                 return True
             path, name = self._find()
             if not path:
-                self.error = "manette introuvable"
+                self.error = f"manette introuvable parmi : {seen_devices()}"
                 return False
             try:
                 self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)

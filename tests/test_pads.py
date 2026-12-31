@@ -294,7 +294,7 @@ def test_the_relay_carries_the_buttons_and_nothing_stays_pressed(tmp_path):
     relay.close()
 
 
-def test_the_console_s_own_controller_is_found(tmp_path):
+def test_the_console_s_own_controller_is_found(tmp_path, monkeypatch):
     devices = tmp_path / "devices"
     sys_dir, dev = tmp_path / "input", tmp_path / "dev"
     sys_dir.mkdir()
@@ -303,7 +303,7 @@ def test_the_console_s_own_controller_is_found(tmp_path):
     rows = (("event1", "virtual/input/input1", "Microsoft X-Box 360 pad", "", "0003", key, "3f"),
             ("event2", "platform/usb/input2", "Manette USB", "usb-1", "0003", key, "3f"),
             ("event3", "platform/keys/input3", "gpio-keys-ayn", "gpio-keys/input0", "0019", "0", "0"),
-            ("event4", "platform/uart/input4", "AYN Odin2 Gamepad", "rsinput-gamepad/input0", "0000", key, "3f"))
+            ("event4", "platform/uart/input4", "AYN Odin2 Gamepad", "rsinput-gamepad/input0", "0003", key, "3f"))
     for event, where, name, phys, bus, keys, axes in rows:
         folder = devices / where / event
         for file, text in (("name", name), ("phys", phys), ("id/bustype", bus), ("capabilities/key", keys), ("capabilities/abs", axes)):
@@ -314,7 +314,11 @@ def test_the_console_s_own_controller_is_found(tmp_path):
         (dev / event).touch()
     assert gamepad.find_real(str(sys_dir), (str(dev),)) == (str(dev / "event4"), "AYN Odin2 Gamepad")
     (dev / "event4").unlink()
+    made = []
+    (devices / "platform/uart/input4/event4/dev").write_text("13:68\n")
+    monkeypatch.setattr(gamepad, "private_node", lambda number: made.append(number) or "")
     assert gamepad.find_real(str(sys_dir), (str(dev),)) == ("", "")
+    assert "13:68" in made and "AYN Odin2 Gamepad" in gamepad.seen_devices(str(sys_dir))
 
 
 def test_a_held_stick_is_kept_by_the_kernel_and_always_given_back(tmp_path, monkeypatch):

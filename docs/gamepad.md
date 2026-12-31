@@ -6,6 +6,8 @@
 
 **Why not `SendEvent`.** `CompositeDevice.SendEvent` ends in `blocking_send()` inside a tokio task, which panics. The caller gets no reply, only a timeout. `SendButtonChord` works but presses and releases at once: it is only used for L4, L5, R4 and R5, which the Thor does not have.
 
+**Finding it.** By `phys` (`rsinput…`), never by bus: Armada's device tree declares `gamepad-bus = <0x0003>` (USB) for a controller that is soldered on.
+
 **Buttons.** `rsinput` reports a button only when it changes, so a written press lasts until it is written back.
 
 **Sticks and triggers.** `rsinput` reports them in every packet, which would overwrite the written value within milliseconds. While a tile holds an axis, its `fuzz` (`EVIOCSABS`) is set wider than the axis, and the kernel then drops the real stick's reports. It is restored on release, when the bottom screen stops, one second after the last request, and at the next start if the service had been killed.

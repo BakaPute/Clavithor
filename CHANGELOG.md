@@ -4,6 +4,11 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.5.2 (2026-12-31)
+- **Fixed:** the Thor's controller was not found. Its driver reports itself as USB (`gamepad-bus` in Armada's device tree) and 1.5.1 skipped USB controllers as external ones. It is now recognised by its place, and if its device file has been moved away, OmniThor opens it through its number. If it is still missing, the Controller page lists what was seen.
+- **Fixed:** opening remote control stopped the Map and Top screen tiles, and the picture of the top screen in the browser. Only one program films the top screen now: remote control hands its pictures over to the tiles, and the tiles film by themselves again when it stops (`bin/top_feed.py`).
+- **Fixed:** remote control gave up for good after four attempts without a picture. It lets go and tries again every eight seconds.
+
 ## 1.5.1 (2026-12-31)
 - **Fixed:** controller tiles. InputPlumber's `SendEvent` crashes on every call, up to 0.83 at least (a blocking send inside an async task), and never answers, so neither 1.4.0 nor 1.5.0 could work. OmniThor's administrator part now writes the press into the console's physical controller, and it travels like a real button through Armada and Steam. A held stick is kept steady by the kernel and is always given back, one second after the last request at most (`bin/gamepad.py`, `docs/gamepad.md`).
 - **Removed:** the separate controller of 1.5.0, which single-player games ignore, and the gyroscope tiles, which had no other way than `SendEvent`.

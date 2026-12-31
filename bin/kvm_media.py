@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -16,11 +17,13 @@ import gi
 gi.require_version("Gst", "1.0")
 gi.require_version("GstWebRTC", "1.0")
 gi.require_version("GstSdp", "1.0")
-from gi.repository import Gio, GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
+gi.require_version("GstVideo", "1.0")
+from gi.repository import Gio, GLib, Gst, GstSdp, GstVideo, GstWebRTC  # noqa: E402
 
 import capture_stall  # noqa: E402
 import kvm_audio  # noqa: E402
 import rtp_delay  # noqa: E402
+import top_feed  # noqa: E402
 
 PLUGIN_ROOT = os.path.expanduser("~/.local/share/omnithor-gst")
 TOKEN_PATH = os.path.expanduser("~/.config/omnithor/kvm/portal-token")
@@ -420,10 +423,6 @@ def fit_game(game: dict, codec: str, works=hardware_h264_works) -> dict:
     return dict(game, height=720, fps=min(60, game["fps"]))
 
 
-def mirrored() -> bool:
-    return bool(glob.glob(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-mirror-*")))
-
-
 def direct_video(name: str, src: dict, codec: str, payload: int, game: dict | None, fast: bool) -> str:
     """Rien d'inutile entre l'écran et l'encodeur. « fast » : gamescope prépare lui-même les couleurs, sur la puce graphique."""
     playing = game if name == "top" else None
@@ -434,9 +433,7 @@ def direct_video(name: str, src: dict, codec: str, payload: int, game: dict | No
         width, height, bitrate = 1920, 1080, 8_000_000  # taille d'origine : aucune réduction à calculer
     read = src.get("desc") or f"pipewiresrc path={src.get('path')} do-timestamp=true keepalive-time=100"
     if "desc" not in src:
-        wanted, other = ("NV12", "BGRx") if fast else ("BGRx", "NV12")
-        # La carte de l'écran du bas lit peut-être déjà cet écran, et gamescope n'a qu'un format à la fois : accepter le sien
-        read += " ! video/x-raw,format=" + (f"(string){{{wanted},{other}}}" if name == "top" and mirrored() else wanted)
+        read += " ! video/x-raw,format=" + ("NV12" if fast else "BGRx")
     # gamescope n'annonce pas de cadence ; l'encodeur en a besoin pour répartir le débit. Placé avant les
     # conversions : plus loin, cet élément cacherait à celles-ci le format que l'encodeur demande.
     fps = game["fps"] if playing else NORMAL_FPS
@@ -503,6 +500,7 @@ def link_description(names: list[str], codec: str, ssrcs: dict[str, int]) -> str
 
 FIRST_PICTURE_S = 4.0  # sans image au bout de ce temps, la capture est relancée autrement
 TRIES = 4
+AGAIN_S = 8.0
 LINGER_S = 20.0  # un écran qu'on ne regarde plus : sa capture attend un peu, pour un aller-retour immédiat
 
 
@@ -529,9 +527,11 @@ class Capture:
         self._sequence: dict[str, int] = {}
         self._wanted, self._running, self._closed = None, None, False
         self._handlers: list = []
+        self._share_failed = False
         self._leave_at: float | None = None  # écran caché : le moment d'arrêter sa capture
         self.still = False  # la capture marche, mais l'écran est immobile et n'a encore rien envoyé
         self._watch = capture_stall.Watch(capture_stall.poker()) if limit and names == ("top",) else None
+        self._feed = top_feed.Writer() if self._watch else None  # les cases de l'écran du bas reçoivent l'image d'ici
         self._change = threading.Condition()
         self._thread = threading.Thread(target=self._run, name="kvm-capture", daemon=True)
         self._thread.start()
@@ -572,7 +572,7 @@ class Capture:
 
     # -- le fil ------------------------------------------------------------------------------------------------
     def _run(self) -> None:
-        tries, began, nudged = 0, 0.0, 0.0
+        tries, began, nudged, again_at = 0, 0.0, 0.0, 0.0
         while True:
             with self._change:
                 if not self._closed and self._wanted == self._running:
@@ -586,14 +586,24 @@ class Capture:
                 continue
             if closed or wanted != self._running:
                 self._guard(self._stop)
+                if self._feed and (closed or wanted is None):
+                    self._feed.close()
                 if closed:
                     return
                 self._running, tries, began, nudged = wanted, 0, now, 0.0
                 if wanted is not None:
+                    self._claim()
                     self._guard(self._start, wanted, 0)
                     began = time.monotonic()
                 continue
-            if wanted is None or self.gave_up:
+            if wanted is None or self.gave_up and now < again_at:
+                continue
+            if self._feed and not self._feed.owned and not self.gave_up:  # une ancienne connexion finissait de s'arrêter
+                self._feed.claim(0.0)
+            if self.gave_up:
+                self._claim()
+                self._guard(self._start, wanted, 0)
+                self.gave_up, tries, began, nudged = False, 0, time.monotonic(), 0.0
                 continue
             broken = self._failure()
             if self._complete() and not broken:
@@ -611,6 +621,10 @@ class Capture:
                 tries = max(tries + 1, 2 if linked else 0)
                 if tries >= TRIES:
                     self.error, self.gave_up = broken or "aucune image", True
+                    self._guard(self._stop)  # rien ne vient : rendre l'écran aux cases, et réessayer plus tard
+                    if self._feed:
+                        self._feed.close()
+                    again_at = time.monotonic() + AGAIN_S
                     continue
                 self._guard(self._stop)
                 self._guard(self._start, wanted, tries)
@@ -623,6 +637,10 @@ class Capture:
                             self.nudge(name)
                         except Exception:  # un écran qu'on n'arrive pas à réveiller se réveillera tout seul
                             pass
+
+    def _claim(self) -> None:
+        if self._feed:
+            self._feed.claim()
 
     def _turn_valves(self, wanted: dict | None) -> bool:
         """Le bureau : changer d'écran ouvre ou ferme une vanne, la capture continue."""
@@ -757,17 +775,37 @@ class Capture:
         self._waiting.discard(name)
         return Gst.PadProbeReturn.OK
 
+    def _share(self, pad, buffer) -> None:
+        """Dépose l'image pour les cases « Carte » et « Écran du haut »."""
+        try:
+            shape = GstVideo.VideoInfo.new_from_caps(pad.get_current_caps())
+            meta = GstVideo.buffer_get_video_meta(buffer)
+            planes = shape.finfo.n_planes
+            offsets, strides = (meta.offset[:planes], meta.stride[:planes]) if meta else (shape.offset[:planes], shape.stride[:planes])
+            ok, data = buffer.map(Gst.MapFlags.READ)
+            if ok:
+                try:
+                    self._feed.put(data.data, shape.finfo.name, shape.width, shape.height, offsets, strides)
+                finally:
+                    buffer.unmap(data)
+        except Exception as err:  # jamais au prix de l'image envoyée au navigateur
+            if not self._share_failed:
+                self._share_failed = True
+                print(f"omnithor: image non partagée : {err}", file=sys.stderr, flush=True)
+
     def _limiter(self, name: str, fps: int):
         """Limite les images par seconde sans en retenir aucune, et tait celles que pipewiresrc répète quand rien ne bouge."""
         period, due, last, sent_at, missed = 1.0 / fps, 0.0, None, 0.0, False
 
-        def enter(_pad, info, _name):
+        def enter(pad, info, _name):
             nonlocal due, last, sent_at, missed
             now, buffer = time.monotonic(), info.get_buffer()
             repeated = buffer.offset != Gst.BUFFER_OFFSET_NONE and buffer.offset == last  # gamescope numérote ses images
             last = buffer.offset
             if self._watch and not repeated:
                 self._watch.saw()
+            if self._feed and self._feed.due(repeated):
+                self._share(pad, buffer)
             if repeated:
                 if not missed and name not in self._waiting and now - sent_at < REPEAT_S:
                     return Gst.PadProbeReturn.DROP

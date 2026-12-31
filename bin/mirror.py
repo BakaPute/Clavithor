@@ -4,6 +4,7 @@ Deux moitiés. Lancé seul, ce fichier capture l'écran du haut comme le contrô
 dépose en mémoire partagée. La classe Mirror, elle, vit dans l'écran du bas : si la capture plante, l'écran reste."""
 from __future__ import annotations
 
+import fcntl
 import json
 import mmap
 import os
@@ -14,6 +15,7 @@ import threading
 import time
 
 import capture_stall
+import top_feed
 
 FPS = 25
 SLOTS = 2
@@ -43,9 +45,10 @@ def fit(box, width: float, height: float, source=SOURCE_SIZE) -> tuple[int, int]
 
 
 # -- la capture, dans son propre programme -----------------------------------------------------------------
-def pipeline(src: dict, box, size: tuple[int, int]) -> str:
-    # Une seule capture par format chez gamescope : on prend celui qui est en cours si le contrôle à distance filme déjà
-    read = src.get("desc") or f"pipewiresrc path={src['path']} do-timestamp=true"  # sans « keepalive » : il garde un tampon de gamescope, qui n'en a que quatre
+def pipeline(src: dict | None, size: tuple[int, int]) -> str:
+    """src : l'écran à filmer, ou None : les images que dépose le contrôle à distance (voir top_feed)."""
+    read = "appsrc name=feed is-live=true format=time do-timestamp=true block=false" if src is None else \
+        src.get("desc") or f"pipewiresrc path={src['path']} do-timestamp=true"  # sans « keepalive » : il garde un tampon de gamescope, qui n'en a que quatre
     return (f"{read} ! video/x-raw,format=(string){{NV12,BGRx}} ! identity name=entry ! "
             "queue max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream ! videocrop name=crop ! "
             f"videoconvert n-threads=2 ! videoscale n-threads=2 ! video/x-raw,format=BGRx,width={size[0]},height={size[1]},"
@@ -61,7 +64,7 @@ def margins(box, width: int, height: int) -> dict:
 def capture(path: str, box, size: tuple[int, int]) -> None:
     import kvm_gamescope
     import kvm_media
-    from kvm_media import GLib, Gst
+    from kvm_media import GLib, Gst, GstVideo
 
     def tell(**message) -> None:
         print(json.dumps(message), flush=True)
@@ -70,32 +73,10 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
     stride = size[0] * 4
     with open(path, "r+b") as f:
         shared = mmap.mmap(f.fileno(), SLOTS * stride * size[1])
-    pipe = Gst.parse_launch(pipeline(kvm_media.sources(None)["top"], box, size))
-    pipe.use_clock(Gst.SystemClock.obtain())
-    pipe.set_start_time(Gst.CLOCK_TIME_NONE)  # comme le contrôle à distance : voir kvm_media.Capture
-    pipe.set_base_time(0)
-    crop, state = pipe.get_by_name("crop"), {"due": 0.0, "slot": 0, "seen": 0, "wanted": list(box), "size": None, "done": None, "sent": [], "beat": 0}
-    watch = capture_stall.Watch(capture_stall.poker())
-
-    def measured(_pad, info):
-        event = info.get_event()
-        if event.type == Gst.EventType.CAPS:  # la vraie taille n'est connue qu'ici
-            shape = event.parse_caps().get_structure(0)
-            state["size"], state["done"] = (shape.get_value("width"), shape.get_value("height")), None
-            cut()
-        return Gst.PadProbeReturn.OK
-
-    def cut() -> None:
-        """La zone peut changer en route (zoom) : appliquée juste avant une image, dans le même fil que le découpage."""
-        if state["size"] and state["wanted"] != state["done"]:
-            state["done"] = state["wanted"]
-            for side, value in margins(state["done"], *state["size"]).items():
-                crop.set_property(side, value)
-
-    def before(_pad, _info):
-        cut()
-        state["sent"] = state["done"]
-        return Gst.PadProbeReturn.OK
+    state = {"due": 0.0, "slot": 0, "seen": 0, "wanted": list(box), "size": None, "done": None, "sent": [], "beat": 0, "pipe": None,
+             "fed": None, "shape": None}
+    watch, lock, reader = capture_stall.Watch(capture_stall.poker()), top_feed.Lock(), top_feed.Reader()
+    loop, waker = GLib.MainLoop(), None
 
     def limited(_pad, _info):
         watch.saw()
@@ -104,11 +85,6 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
             return Gst.PadProbeReturn.DROP
         state["due"] = max(state["due"] + 1 / FPS, now)
         return Gst.PadProbeReturn.OK
-
-    entry = pipe.get_by_name("entry")
-    crop.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, measured)
-    crop.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, before)
-    entry.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, limited)
 
     def ready(sink):
         sample = sink.emit("pull-sample")
@@ -125,12 +101,92 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         tell(frame=slot, box=state["sent"])
         return Gst.FlowReturn.OK
 
-    pipe.get_by_name("out").connect("new-sample", ready)
-    loop, waker = GLib.MainLoop(), None
+    def failed(_bus, message, pipe) -> None:
+        if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS) and pipe is state["pipe"]:
+            tell(error=message.parse_error()[0].message if message.type == Gst.MessageType.ERROR else "capture arrêtée")
+            loop.quit()
 
-    def wake() -> bool:
+    def start(fed: bool) -> None:
+        """fed : lire les images du contrôle à distance ; sinon, filmer soi-même."""
+        stop()
+        pipe = Gst.parse_launch(pipeline(None if fed else kvm_media.sources(None)["top"], size))
+        pipe.use_clock(Gst.SystemClock.obtain())
+        pipe.set_start_time(Gst.CLOCK_TIME_NONE)  # comme le contrôle à distance : voir kvm_media.Capture
+        pipe.set_base_time(0)
+        crop = pipe.get_by_name("crop")
+
+        def measured(_pad, info):
+            event = info.get_event()
+            if event.type == Gst.EventType.CAPS:  # la vraie taille n'est connue qu'ici
+                shape = event.parse_caps().get_structure(0)
+                state["size"], state["done"] = (shape.get_value("width"), shape.get_value("height")), None
+                cut()
+            return Gst.PadProbeReturn.OK
+
+        def cut() -> None:
+            """La zone peut changer en route (zoom) : appliquée juste avant une image, dans le même fil que le découpage."""
+            if state["size"] and state["wanted"] != state["done"]:
+                state["done"] = state["wanted"]
+                for side, value in margins(state["done"], *state["size"]).items():
+                    crop.set_property(side, value)
+
+        def before(_pad, _info):
+            cut()
+            state["sent"] = state["done"]
+            return Gst.PadProbeReturn.OK
+        crop.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, measured)
+        crop.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, before)
+        pipe.get_by_name("entry").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, limited)
+        pipe.get_by_name("out").connect("new-sample", ready)
+        pipe.get_bus().add_signal_watch()
+        pipe.get_bus().connect("message", failed, pipe)
+        state.update(seen=0, size=None, done=None, pipe=pipe, fed=fed, shape=None)
+        if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            raise RuntimeError("capture refusée")
+        if not fed:
+            GLib.timeout_add(300, wake, pipe)
+
+    def stop() -> None:
+        pipe, state["pipe"] = state["pipe"], None
+        if pipe:
+            pipe.set_state(Gst.State.NULL)
+            pipe.get_bus().remove_signal_watch()
+
+    def turn() -> bool:
+        """Un seul programme filme : dès que le contrôle à distance le demande, on lâche gamescope et on lit ses images."""
+        try:
+            if state["fed"] is False:
+                if top_feed.claimed():
+                    stop()
+                    lock.drop()
+                    start(True)
+            elif not top_feed.claimed() and lock.take(fcntl.LOCK_SH):
+                start(False)
+            elif state["fed"] is None:
+                start(True)
+        except Exception as err:
+            tell(error=str(err))
+            loop.quit()
+            return False
+        return True
+
+    def feed() -> bool:
+        frame = reader.get() if state["fed"] else None
+        if frame:
+            data, kind, width, height, offsets, strides = frame
+            source, shape = state["pipe"].get_by_name("feed"), (kind, width, height)
+            if shape != state["shape"]:
+                state["shape"] = shape
+                source.set_property("caps", Gst.Caps.from_string(f"video/x-raw,format={kind},width={width},height={height},framerate=0/1"))
+            buffer = Gst.Buffer.new_wrapped(data)
+            GstVideo.buffer_add_video_meta_full(buffer, GstVideo.VideoFrameFlags.NONE, GstVideo.VideoFormat.from_string(kind), width, height,
+                                                len(offsets), [*offsets, 0, 0, 0, 0][:4], [*strides, 0, 0, 0, 0][:4])
+            source.emit("push-buffer", buffer)
+        return True
+
+    def wake(pipe) -> bool:
         nonlocal waker
-        if state["seen"]:
+        if state["seen"] or pipe is not state["pipe"]:
             return False
         try:  # écran immobile : gamescope n'envoie rien tant que l'image ne change pas
             waker = waker or kvm_gamescope.Waker()
@@ -140,28 +196,20 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         return True
 
     def look() -> bool:
-        if watch.step():  # bloquée : tout le monde lâche gamescope un instant, puis reprend
-            pipe.set_state(Gst.State.NULL)
-            state.update(seen=0, size=None, done=None)
+        if state["fed"] is False and state["pipe"] and watch.step():  # bloquée : tout le monde lâche gamescope un instant, puis reprend
+            stop()
+            state["seen"] = 0
             GLib.timeout_add(int(watch.pause() * 1000), again)
-        elif state["seen"] and not watch.waiting:
+        elif state["seen"] and (state["fed"] or not watch.waiting):
             state["beat"] = (state["beat"] + 1) % 4
             if not state["beat"]:
                 tell(alive=True)  # l'écran est immobile, mais la capture marche
         return True
 
     def again() -> bool:
-        pipe.set_state(Gst.State.PLAYING)
-        GLib.timeout_add(300, wake)
+        if state["fed"] is False and not state["pipe"]:
+            start(False)
         return False
-
-    def failed(_bus, message) -> None:
-        if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
-            tell(error=message.parse_error()[0].message if message.type == Gst.MessageType.ERROR else "capture arrêtée")
-            loop.quit()
-
-    pipe.get_bus().add_signal_watch()
-    pipe.get_bus().connect("message", failed)
 
     def orders() -> None:
         # l'écran du bas ferme notre entrée pour nous arrêter, et le système la ferme s'il disparaît
@@ -172,15 +220,16 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
                 continue
         GLib.idle_add(loop.quit)
     threading.Thread(target=orders, daemon=True).start()
-    GLib.timeout_add(300, wake)
-    GLib.timeout_add(250, look)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)  # tué net, il garderait ses tampons
-    if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-        raise RuntimeError("capture refusée")
     try:
-        loop.run()
+        if turn():
+            GLib.timeout_add(100, turn)
+            GLib.timeout_add(15, feed)
+            GLib.timeout_add(250, look)
+            loop.run()
     finally:
-        pipe.set_state(Gst.State.NULL)
+        stop()
+        lock.drop()
 
 
 # -- côté écran du bas -------------------------------------------------------------------------------------
