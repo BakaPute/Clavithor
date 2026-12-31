@@ -214,6 +214,9 @@ def _first_setup() -> dict:
     return done
 
 
+# Rend à Armada ses courbes de ventilateur et ses limites. Lancé en administrateur : jamais depuis un dossier de l'utilisateur.
+GIVE_BACK = "import sys; sys.path.insert(0, sys.argv[1]); import tuning; tuning.give_back()"
+
 # Decky désinstalle aussi le module juste avant de le réinstaller : on attend, et si le module est revenu, rien n'est retiré.
 CLEANUP = r"""#!/bin/bash
 home="$1"; plugins="$2"; user="$(stat -c %U "$home")"
@@ -235,10 +238,11 @@ rm -f "$home/.config/systemd/user/omnithor.service" "$home/.config/autostart/omn
       "$home/.config/omnithor/lsfg/games/"*.env \
       "$home/.local/share/applications/omnithor.desktop" "$home/.local/share/applications/omnithor-stop.desktop" \
       "$home/.local/share/icons/hicolor/scalable/apps/omnithor.svg"
+[ -f "$(dirname "$0")/tuning.py" ] && /usr/bin/python3 -I -B -c "GIVE_BACK" "$(dirname "$0")"
 [ -e /etc/armada/bottom-screen-brightness ] && chown root /etc/armada/bottom-screen-brightness
 ctl daemon-reload
 ctl enable --now armada-bottom-screen.service
-"""
+""".replace("GIVE_BACK", GIVE_BACK)
 
 
 def _is_running() -> bool:
@@ -406,6 +410,12 @@ class Plugin:
         self._watch = None
         self._menu_turn = 0
         self._menus: socket.socket | None = None  # demandes de menus venues de l'écran du bas
+        self._restorers = {}  # gardés ici : au moment du retrait, le dossier du module peut déjà avoir disparu
+        for name in ("tuning.py", "atomic_json.py"):
+            try:
+                self._restorers[name] = (DRIVER_SRC / "bin" / name).read_bytes()
+            except OSError:
+                pass
 
     async def _unload(self) -> None:
         if self._service:
@@ -423,6 +433,8 @@ class Plugin:
         try:
             script = Path(tempfile.mkdtemp(prefix="omnithor-")) / "cleanup.sh"
             script.write_text(CLEANUP, encoding="utf-8")
+            for name, data in self._restorers.items():
+                script.with_name(name).write_bytes(data)
             _run(["systemd-run", "--on-active=30", "/bin/bash", str(script), str(HOME), str(PLUGIN_DIR.parent)], 4)
         except (OSError, subprocess.SubprocessError) as err:
             self.logger.log(DebugCode.ERR_SERVICE_STOP, f"uninstall: {err}")

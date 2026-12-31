@@ -27,6 +27,10 @@ main() {
 
     say "Arrêt. Tape le mot de passe de la Thor s'il est demandé." "Stopping. Type the Thor's password if asked."
     sudo -v || exit 1
+    # les courbes de ventilateur et les limites d'Armada, avant de retirer de quoi les remettre
+    if [ -f "$plugins/omnithor/driver/bin/tuning.py" ]; then
+        sudo /usr/bin/python3 -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import tuning; tuning.give_back()" "$plugins/omnithor/driver/bin"
+    fi
     sudo rm -rf "$plugins/omnithor" "$plugins/thor-input"
     sudo systemctl restart plugin_loader.service
     # limite de charge installée par OmniThor (on la laisse si le module Gleipnir est là)

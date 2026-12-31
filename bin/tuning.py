@@ -162,6 +162,18 @@ def apply(request: dict, config: str = CONFIG, saved_path: str = SAVED, factory:
         run(["/usr/bin/armada-power", "profile", CUSTOM_SLOT], capture_output=True, timeout=10, check=True)
 
 
+def give_back(config: str = CONFIG, saved_path: str = SAVED, run=subprocess.run) -> None:
+    """OmniThor est retiré : Armada retrouve ses courbes et ses limites."""
+    try:
+        with open(saved_path, encoding="utf-8") as f:
+            changed = bool(json.load(f))
+    except (OSError, ValueError):
+        return
+    if changed:
+        apply({"fan": None, "custom": None}, config, saved_path, run=run)
+    os.unlink(saved_path)
+
+
 def serve(request_path: str, result_path: str, owner: tuple | None, do=apply, charge=None) -> bool:
     """Traite la demande en attente. Le dossier appartient à l'utilisateur : ni lien suivi, ni fichier énorme."""
     try:
