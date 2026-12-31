@@ -393,10 +393,11 @@ const letterOf = e => {
   return c.length === 1 ? c.toLowerCase() : "";
 };
 const typingHere = () => ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement.tagName) && document.activeElement.type !== "checkbox";
+const onMac = /Mac/.test(navigator.platform || "");
 function onKey(e, down) {
-  if ($("app").hidden || typingHere()) return;
   const code = KEYS[e.code];
-  if (!code) return;
+  /* une touche déjà tenue sur la Thor y est toujours relâchée, même si l'on écrit maintenant dans la page */
+  if (!code || $("app").hidden || (typingHere() && (down || !held.has(code)))) return;
   e.preventDefault();
   const letter = playing && e.ctrlKey && e.altKey && e.shiftKey ? letterOf(e) : "";
   if (letter && "qms".includes(letter)) {
@@ -415,6 +416,8 @@ function onKey(e, down) {
   if (down && aiming() && !locked()) grabMouse();
   if (down) { held.add(code); } else { held.delete(code); }
   send({t: "k", c: code, d: down ? 1 : 0});
+  /* un Mac ne dit jamais la fin des touches frappées avec Commande */
+  if (onMac && !down && e.key === "Meta") { held.forEach(c => send({t: "k", c, d: 0})); held.clear(); }
 }
 addEventListener("keydown", e => onKey(e, true));
 addEventListener("keyup", e => onKey(e, false));

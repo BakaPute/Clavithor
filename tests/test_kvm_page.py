@@ -47,3 +47,16 @@ def test_a_second_mouse_button_is_pressed_and_released():
       fire(t, "pointerdown", {button: 0, buttons: 1}); fire(t, "pointermove", {button: 2, buttons: 3});
       fire(t, "pointermove", {button: 0, buttons: 2}); fire(t, "pointerup", {button: 2, buttons: 0});""")
     assert [(m["b"], m["d"]) for m in said if m["t"] == "b"] == [(0, 1), (2, 1), (0, 0), (2, 0)]
+
+
+def test_a_key_held_when_a_text_field_opens_is_released():
+    said = run("""fire(win, "keydown", {code: "KeyW"}); document.activeElement = {tagName: "TEXTAREA", blur() {}};
+      fire(win, "keydown", {code: "KeyA"}); fire(win, "keyup", {code: "KeyA"}); fire(win, "keyup", {code: "KeyW"});""")
+    assert [(m["c"], m["d"]) for m in said] == [(17, 1), (17, 0)]
+
+
+@pytest.mark.parametrize("platform,keys", [("MacIntel", [(125, 1), (46, 1), (125, 0), (46, 0)]), ("Win32", [(125, 1), (46, 1), (125, 0)])])
+def test_a_mac_never_tells_the_end_of_a_key_pressed_with_command(platform, keys):
+    said = run("""fire(win, "keydown", {code: "MetaLeft", key: "Meta"}); fire(win, "keydown", {code: "KeyC", key: "c"});
+      fire(win, "keyup", {code: "MetaLeft", key: "Meta"});""", platform)
+    assert [(m["c"], m["d"]) for m in said] == keys
