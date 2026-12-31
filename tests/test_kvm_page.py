@@ -36,9 +36,11 @@ def run(script, platform="Win32"):
     typing = PAGE[PAGE.index("/* Clavier */"):PAGE.index("/* Boutons */")]
     code = (BROWSER.replace("PLATFORM", platform) + keys + typing
             + '\nchannel = {readyState: "open", send: s => sent.push(JSON.parse(s))};\n' + script + "\nconsole.log(JSON.stringify(sent));")
-    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=20)
-    assert out.returncode == 0, out.stderr[-1500:]
-    return json.loads(out.stdout)
+    # Popen et non run : la suite bloque subprocess.run pour ne jamais toucher au matériel
+    with subprocess.Popen(["node", "-e", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as node:
+        out, err = node.communicate(timeout=20)
+    assert node.returncode == 0, err[-1500:]
+    return json.loads(out)
 
 
 def test_a_second_mouse_button_is_pressed_and_released():

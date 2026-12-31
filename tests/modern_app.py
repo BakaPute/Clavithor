@@ -101,7 +101,7 @@ def make(tmp_path, mode="pads"):
     app.touch_fd, app._parser, app._lag_ms_max, app._last_contacts, app.touch_stop = -1, None, 0.0, (0, 0), threading.Event()
     app.notice, app.notice_until, app._confirm, app.lights = "", 0.0, ("", 0.0), {}
     app.dash = types.SimpleNamespace(set_active=lambda on: None)
-    app.tune = types.SimpleNamespace(sent=None, fan=None, profile=None)
+    app.tune = types.SimpleNamespace(waiting={}, fan=None, profile=None)
     app.past, app._stick, app._zone, app._open = {}, "both", 0, None
     core.CONFIG_PATH = os.path.join(str(tmp_path), "config.json")
     app._map_init()
