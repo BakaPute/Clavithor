@@ -141,8 +141,13 @@ def gamescope_sources(dump: str) -> dict:
     return _by_width(found)
 
 
+BOTTOM_WIDTH = 1240
+
+
 def _by_width(found: list[tuple[int, int]]) -> dict:
     found = sorted(found, reverse=True)
+    if [width for width, _ in found] == [BOTTOM_WIDTH]:  # le gamescope du haut redémarre : ne pas filmer celui du bas à sa place
+        return {"bottom": {"path": str(found[0][1])}}
     return {name: {"path": str(node)} for name, (_, node) in zip(("top", "bottom"), found)}
 
 

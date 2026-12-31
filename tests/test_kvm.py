@@ -67,6 +67,14 @@ REPORT = """\x1b[01;32mOutput: \x1b[0;0m1 DSI-1 abc
 """
 
 
+def test_the_bottom_screen_alone_is_never_taken_for_the_top_one():
+    def node(i, width):
+        return {"id": i, "info": {"props": {"media.class": "Video/Source", "node.name": "gamescope"},
+                                  "params": {"EnumFormat": [{"size": {"width": width, "height": 1080}}]}}}
+    assert kvm_media.gamescope_sources(json.dumps([node(85, 1240)])) == {"bottom": {"path": "85"}}   # l'autre redémarre
+    assert kvm_media.gamescope_sources(json.dumps([node(83, 1920)])) == {"top": {"path": "83"}}
+
+
 def test_a_single_image_of_the_whole_desktop_is_cut_into_two_screens():
     outputs = kvm_media.desktop_outputs(REPORT)
     assert outputs == [("DSI-1", 226, 720, 827, 720), ("DSI-2", 0, 0, 1280, 720)]
