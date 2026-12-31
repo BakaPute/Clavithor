@@ -93,6 +93,7 @@ class PadsPage:
         self.player = pads.Player(lambda item, down: self.hands.act(item, down))
         self._pads_game: str | None = None    # le jeu dont les cases sont à l'écran
         self._pads_edit = False
+        self._edit_game: str | None = None    # le jeu dont on modifie les cases
         self._tile: dict | None = None        # la case choisie sur la page
         self._tile_drag: list | None = None   # [doigt, case, "move" ou "size", x, y, place visée, a bougé]
         self._pad_fingers: dict[int, tuple] = {}  # doigt -> (case, x, y, …) pour les cases qui suivent le doigt
@@ -211,8 +212,12 @@ class PadsPage:
             self._tile_mirrors[key].want(box, mirror.fit(box, w, h))
 
     # -- géométrie ----------------------------------------------------------------------------------------
+    def _pads_appid(self) -> str | None:
+        """Le jeu dont on voit les cases. Pendant qu'on les modifie, elles restent les siennes même s'il se ferme."""
+        return self._edit_game if self._pads_edit else self.game.data["appid"]
+
     def _layout(self) -> dict:
-        return self.pads.shown(self.game.data["appid"])
+        return self.pads.shown(self._pads_appid())
 
     @staticmethod
     def _tile_box(t: dict) -> tuple[float, float, float, float]:
@@ -253,7 +258,7 @@ class PadsPage:
             return [Widget(wid, U.M + i * step, y, step - 10, 70, kind, name, act) for i, (wid, kind, name, act) in enumerate(cells)]
         out = [Widget("pads_back", U.M, y, step * 1.5 - 10, 70, "button", "Fond et aspect", lambda: self._open_sheet("back")),
                Widget("pads_edit", U.M + 4 * step, y, step - 10, 70, "primary", "Terminé", self._flip_pads_edit)]
-        if self.pads.others(self.game.data["appid"]):
+        if self.pads.others(self._pads_appid()):
             out.append(Widget("pads_copy", U.M + 1.5 * step, y, step * 1.5 - 10, 70, "button", "Reprendre d'un jeu", lambda: self._open_sheet("copy")))
         return out
 
@@ -265,7 +270,7 @@ class PadsPage:
 
     def _sheet_copy(self) -> list:
         out = []
-        for i, source in enumerate(self.pads.others(self.game.data["appid"])[:14]):
+        for i, source in enumerate(self.pads.others(self._pads_appid())[:14]):
             count = len(self.pads.layouts[source]["tiles"])
             out.append(U.Widget("copy_" + source, U.M + (i % 2) * 613, 152 + (i // 2) * 102, 599, 92, "button", f"{self._game_title(source)}  ·  {count}",
                                 lambda source=source: self._copy_from(source)))
@@ -274,7 +279,7 @@ class PadsPage:
     def _copy_from(self, source: str) -> None:
         if self._layout()["tiles"] and not self._sure("copy", "Touche encore : les cases actuelles seront remplacées"):
             return
-        self.pads.borrow(self.game.data["appid"], source)
+        self.pads.borrow(self._pads_appid(), source)
         self._close_sheet()
 
     def _draw_sheet_copy(self, cr) -> None:
@@ -282,6 +287,7 @@ class PadsPage:
 
     def _flip_pads_edit(self) -> None:
         self._pads_release()
+        self._edit_game = self.game.data["appid"]
         self._pads_edit, self._tile = not self._pads_edit, None
         if self._pads_edit and self._layout()["tiles"]:
             self.say("Touche une case pour la régler, un endroit vide pour en ajouter", 5.0)

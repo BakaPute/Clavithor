@@ -209,3 +209,22 @@ def test_recording_hears_the_controller_again_after_the_screen_was_off(tmp_path)
     assert app._keep_hearing() and heard == ["alone", "alone"]
     app._recording = None
     assert not app._keep_hearing()
+
+
+def test_tiles_being_edited_stay_those_of_the_same_game(tmp_path):
+    """A game that starts or closes in the middle must not send the changes to someone else's tiles."""
+    app = M.make(tmp_path)
+    app.game.data["appid"] = "42"
+    mine = M.tile(app, kind="map", box=[0, 0, 1, 1])
+    app._flip_pads_edit()
+    app.game.data["appid"] = None                                             # le jeu se ferme
+    app._pads_game = "42"
+    app.own = type("Own", (), {"active": None, "switch": lambda *a: None})()
+    app._game_changed(None)
+    assert app._layout()["tiles"] == [mine] and app._pads_edit
+    app._flip_pads_edit()
+    assert app._layout()["tiles"] == [] and app.pads.layouts["42"]["tiles"] == [mine]
+    app._flip_pads_edit()
+    app.game.data["appid"] = "42"
+    app._pads_leave()                                                         # la page change : fini aussi
+    assert app._layout()["tiles"] == [mine]
