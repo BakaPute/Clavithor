@@ -43,7 +43,7 @@ def _steps(raw) -> list[list]:
 def clean_tile(raw) -> dict | None:
     try:
         x, y, w, h = (int(raw[k]) for k in ("x", "y", "w", "h"))
-    except (TypeError, ValueError, KeyError):
+    except (TypeError, ValueError, KeyError, OverflowError):
         return None
     kind = raw.get("kind") if raw.get("kind") in KINDS else "act"
     if w < SMALL or h < SMALL or not (0 <= x <= COLS - w and 0 <= y <= ROWS - h):
@@ -71,7 +71,7 @@ def _old_tile(raw) -> dict | None:
         clicks = {0x110: "m:left", 0x111: "m:right", 0x112: "m:middle"}
         items = [clicks.get(int(k), f"k:{int(k)}") for k in raw.get("keys", [])]
         place = {k: int(raw[k]) * 4 for k in ("x", "y", "w", "h")}
-    except (TypeError, ValueError, KeyError, AttributeError):
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
         return None
     if raw.get("how") == "steps":
         steps = [s for i in items for s in (["down", i], ["wait", 45], ["up", i], ["wait", 45])]

@@ -69,3 +69,13 @@ def test_the_screen_settings_and_the_map_are_put_aside_too(tmp_path):
     app._map_init()
     app.load_config()
     assert sorted(p.name for p in tmp_path.glob("*.abime")) == ["config.json.abime", "maps.json.abime"]
+
+
+def test_a_number_out_of_bounds_only_costs_its_own_tile(tmp_path):
+    good = {"kind": "act", "x": 0, "y": 0, "w": 4, "h": 4, "items": ["k:30"]}
+    path = tmp_path / "pads.json"
+    path.write_text(json.dumps({"version": 3, "layouts": {"42": {"tiles": [good, dict(good, x=float("inf"))]}, "43": {"tiles": [good]}}}))
+    found = pads.Pads(str(path)).layouts
+    assert len(found["42"]["tiles"]) == 1 and len(found["43"]["tiles"]) == 1
+    path.write_text(json.dumps({"42": [{"keys": [float("inf")], "x": 0, "y": 0, "w": 1, "h": 1}, {"keys": [30], "x": 1, "y": 0, "w": 1, "h": 1}]}))
+    assert len(pads.Pads(str(path)).layouts["42"]["tiles"]) == 1
