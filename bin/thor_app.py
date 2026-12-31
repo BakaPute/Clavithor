@@ -205,8 +205,7 @@ class ThorApp:
         self._ps_return_mode = "trackpad"
         self.ps_focus = ps_pad.FocusWatcher(self._on_chiaki_focus)
         self.kb_layout = KeyboardLayout(0, HEADER_HEIGHT, SCREEN_WIDTH, SCREEN_HEIGHT - HEADER_HEIGHT)
-        self.held_ui_button: str | None = None
-        self.held_ui_button_tid: int | None = None
+        self.held_ui_buttons: dict[int, str] = {}  # touch id -> the on-screen mouse button it holds, "left" or "right"
         self.active_key_press: int | None = None
         self.active_key_tid: int | None = None  # the touch that pressed active_key_press; its lift clears the highlight
         self.last_key_label = ""
@@ -847,15 +846,18 @@ class ThorApp:
         self.active_key_press = None
         GLib.idle_add(self.drawing_area.queue_draw)
 
-    def _release_ui_button(self) -> None:
-        if self.held_ui_button == "left":
-            self.bridge.mouse_button(BTN_LEFT, False)
-        elif self.held_ui_button == "right":
-            self.bridge.mouse_button(BTN_RIGHT, False)
-        if self.held_ui_button:
-            self.held_ui_button = None
-            self.held_ui_button_tid = None
-            GLib.idle_add(self.drawing_area.queue_draw)
+    def _hold_ui_button(self, tid: int, which: str) -> None:
+        if which not in self.held_ui_buttons.values():
+            self.bridge.mouse_button(BTN_LEFT if which == "left" else BTN_RIGHT, True)
+        self.held_ui_buttons[tid] = which
+
+    def _release_ui_button(self, tid: int | None = None) -> None:
+        """The button this finger holds, or every one without a touch id. Two fingers may hold one each."""
+        for finger in list(self.held_ui_buttons) if tid is None else [tid]:
+            which = self.held_ui_buttons.pop(finger, None)
+            if which and which not in self.held_ui_buttons.values():
+                self.bridge.mouse_button(BTN_LEFT if which == "left" else BTN_RIGHT, False)
+                GLib.idle_add(self.drawing_area.queue_draw)
 
     def _handle_touch_down(self, tid: int, x: float, y: float, now: float) -> None:
         self.last_event_time = time.time()
@@ -931,8 +933,7 @@ class ThorApp:
         owner = self._touch_owner.pop(tid, None)
         if self._slider_drag and self._slider_drag[0] == tid:
             self._slider_drag = None
-        if self.held_ui_button and tid == self.held_ui_button_tid:
-            self._release_ui_button()
+        self._release_ui_button(tid)
         if owner == "keyboard":
             if self.mods.is_modifier_touch(tid):
                 self._send_keys(self.mods.release(tid))
@@ -961,9 +962,7 @@ class ThorApp:
         elif key == "hide":
             self.set_ui_hidden(True)
         elif key in ("left", "right"):
-            self.held_ui_button = key
-            self.held_ui_button_tid = tid
-            self.bridge.mouse_button(BTN_LEFT if key == "left" else BTN_RIGHT, True)
+            self._hold_ui_button(tid, key)
             GLib.idle_add(self.drawing_area.queue_draw)
         elif key == "pen":
             self.set_pen_mode(pm.cycle(self.pen_mode))
@@ -1305,9 +1304,9 @@ class ThorApp:
         if key == "hide":
             return "Hide", False, theme.BTN_ACCENT_DEFAULT
         if key == "left":
-            return "Left Click", self.held_ui_button == "left", (0.22, 0.26, 0.35)
+            return "Left Click", "left" in self.held_ui_buttons.values(), (0.22, 0.26, 0.35)
         if key == "right":
-            return "Right Click", self.held_ui_button == "right", (0.35, 0.22, 0.24)
+            return "Right Click", "right" in self.held_ui_buttons.values(), (0.35, 0.22, 0.24)
         return pm.label(self.pen_mode), self.pen_mode != "off", (0.35, 0.30, 0.20)
 
     def _draw_status_ribbon(self, cr: cairo.Context) -> None:

@@ -1805,8 +1805,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             self._sliding[tid] = w
             self._slide(w, x, y)
         elif w.kind == "hold":
-            self.held_ui_button, self.held_ui_button_tid = w.action, tid
-            self.bridge.mouse_button(core.BTN_LEFT if w.action == "left" else core.BTN_RIGHT, True)
+            self._hold_ui_button(tid, w.action)
         else:
             w.action()
         GLib.idle_add(self.drawing_area.queue_draw)

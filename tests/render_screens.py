@@ -58,7 +58,7 @@ def make_app(mode, shift=False, press=None, gleipnir=None, hidden=False, ps_focu
     app.burn_in = BurnInProtector()
     app.stats, app.bridge = Stats(), Bridge()
     app.gesture = TouchGestureProcessor(app.bridge)
-    app.held_ui_button, app.pen_mode = None, "off"
+    app.held_ui_buttons, app.pen_mode = {}, "off"
     app.kb_layout = KeyboardLayout(0, thor_app.HEADER_HEIGHT, thor_app.SCREEN_WIDTH, thor_app.SCREEN_HEIGHT - thor_app.HEADER_HEIGHT)
     app.active_key_press, app.mods = None, ModifierState()
     app.held_key, app.last_key_label = None, ""

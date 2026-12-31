@@ -76,7 +76,7 @@ def make(mode="keyboard"):
     app.keyboard_cfg = dict(keyboard_settings.DEFAULTS)
     app.mods, app._touch_owner, app.input_lock = ModifierState(), {}, threading.RLock()
     app.held_key = app.held_key_tid = app.active_key_press = app.active_key_tid = None
-    app.held_ui_button = app.held_ui_button_tid = app._slider_drag = None
+    app.held_ui_buttons, app._slider_drag = {}, None
     app.last_key_label, app.last_event_time, app.ui_hidden = "", 0.0, False
     app.screen_off = False
     app._repeat_stop, app._repeat_thread = threading.Event(), None
