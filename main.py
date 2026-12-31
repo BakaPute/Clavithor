@@ -529,8 +529,8 @@ class Plugin:
         self._watch = asyncio.get_running_loop().create_task(self._watch_removal())
         cfg = _read_config()
         if cfg.get("enabled", True):
-            if not _is_running():
-                self._start_service()
+            if not _is_running():  # arrêté, ou trop occupé pour répondre : il aurait alors gardé les anciens fichiers
+                self._start_service("restart" if changed["bin"] or changed["unit"] else "start")
             elif changed["bin"] or changed["unit"]:
                 self._run_systemctl("restart")
         else:
@@ -574,10 +574,10 @@ class Plugin:
             )
         return success
 
-    def _start_service(self) -> None:
+    def _start_service(self, how: str = "start") -> None:
         self._run_systemctl("disable", "armada-bottom-screen.service")
         self._run_systemctl("enable", "omnithor.service")
-        self._run_systemctl("start", "omnithor.service")
+        self._run_systemctl(how, "omnithor.service")
 
     def _stop_service(self) -> None:
         self._run_systemctl("stop", "omnithor.service")

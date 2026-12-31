@@ -263,3 +263,22 @@ def test_system_tools_never_get_deckys_own_libraries(module, monkeypatch):
     one._user_systemctl("stop", "x.service")
     assert len(seen) == 2 and all(env["XDG_RUNTIME_DIR"] == "/run/user/1000" for env in seen)
     assert not [k for env in seen for k in env if k.startswith(("LD_", "PYTHON", "_MEI"))]
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_new_files_are_always_loaded_after_an_update(tmp_path, module, monkeypatch, answers):
+    """A bottom screen too busy to answer is still running the old files: « start » alone would leave it there."""
+    import asyncio
+    actions = []
+    monkeypatch.setattr(module, "_is_running", lambda: answers)
+    monkeypatch.setattr(module, "_legacy", lambda: None)
+    monkeypatch.setattr(module, "_start_root_service", lambda: None)
+    monkeypatch.setattr(module, "ETC", tmp_path)
+    one = module.Plugin()
+    monkeypatch.setattr(one, "_run_systemctl", lambda action, unit="omnithor.service": actions.append((action, unit)) or True)
+    asyncio.run(one._main())
+    assert ("restart", "omnithor.service") in actions and ("start", "omnithor.service") not in actions
+    assert (("enable", "omnithor.service") in actions) != answers
+    actions.clear()
+    asyncio.run(one._main())                                                   # rien de neuf
+    assert ("restart", "omnithor.service") not in actions
