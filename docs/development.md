@@ -20,20 +20,20 @@
 | `main.py`, `plugin.json`, `package.json`, `dist/index.js` | the Decky plugin (backend and panel) |
 | `systemd/` | the user unit and the optional sudoers fragment |
 | `bin/legacy.py`, `scripts/build-release.py` | take over the files of 1.1.0 and earlier; to be removed in a few versions, with `tests/test_legacy.py` |
-| `scripts/deploy.sh` | install onto a Thor over SSH |
+| `scripts/deploy.sh`, `scripts/thor-install.sh` | install the last commit onto a Thor over SSH, the way the update button does it |
 | `scripts/artemis-wrapper.sh`, `scripts/update-artemis-config.py` | helpers for running the Artemis streaming client in Game Mode; not part of OmniThor's function |
 | `tests/` | unit tests that need no device |
 
 ## Running the tests
 ```bash
-for t in tests/test_*.py; do python "$t" || break; done
-node tests/test_panel_logic.cjs
+scripts/test.sh                          # every test, in parallel
+python3 -m pytest -q tests/test_pads.py  # one file
 ```
 The Python tests use fake hardware, pipes and socket pairs and run on any OS (except `tests/test_driver_sync.py`, which needs `os.chown` and skips itself on Windows); they are also run on the Thor by the deploy routine, so none of them may touch the real volume, backlight or sudo (`tests/test_system_stats.py` blocks real commands and fails if anything slips through). `tests/test_panel_logic.cjs` runs the Decky panel's pure helpers (`mergeStatus`, `makeThrottle`) under Node. The driver itself needs GTK, cairo, `/dev/uinput` and the Thor's bottom-screen session, so it can only be exercised on the device. Syntax checks that work anywhere:
 ```bash
 python -m py_compile main.py debug_codes.py bin/*.py
 node --check dist/index.js
-bash -n scripts/deploy.sh
+bash -n scripts/deploy.sh scripts/thor-install.sh
 ```
 
 ## The panel has no build step

@@ -19,7 +19,7 @@ cd "$_ROOT"
 echo "==> Copying the Decky panel files to ${THOR_HOST}..."
 scp plugin.json package.json debug_codes.py main.py dist/index.js "${THOR_HOST}:/tmp/"
 
-ssh "${THOR_HOST}" "
+ssh -t "${THOR_HOST}" "
     set -e
     sudo mkdir -p '${PLUGIN_DIR}/dist'
     sudo mv /tmp/plugin.json /tmp/package.json /tmp/main.py /tmp/debug_codes.py '${PLUGIN_DIR}/'

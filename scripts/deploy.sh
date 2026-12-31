@@ -1,73 +1,64 @@
 #!/usr/bin/env bash
-# Deploy OmniThor (formerly OmniThor) to the AYN Thor handheld device.
+# Install this branch on a Thor over SSH: the archive of the last commit, put in place the way the update button does it.
+#
+#   scripts/deploy.sh [HOST]
+#     HOST          or $THOR_HOST, or THOR_HOST=… in $THOR_ENV_FILE, local/thor.env or ../../local/thor.env
+#                   (keep the address out of tracked files; template: scripts/thor.env.example)
+#     THOR_SUDO     a program that runs the command given to it on the Thor as administrator. Without it, sudo asks for
+#                   the Thor's password.
+#     OMNITHOR_ZIP  install this archive instead of building one
 set -euo pipefail
 
-# Host: arg 1, $THOR_HOST, $THOR_ENV_FILE, ./local/thor.env, or ../../local/thor.env (when reached through the AynThor
-# plugins/ junction). Keep the address out of tracked files; template: scripts/thor.env.example.
-_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ -z "${THOR_HOST:-}" ]; then
-    for _f in "${THOR_ENV_FILE:-}" "${_ROOT}/local/thor.env" "${_ROOT}/../../local/thor.env"; do
-        if [ -n "$_f" ] && [ -f "$_f" ]; then THOR_HOST="$(sed -n 's/^THOR_HOST=//p' "$_f" | head -1)"; break; fi
+    for file in "${THOR_ENV_FILE:-}" "$root/local/thor.env" "$root/../../local/thor.env"; do
+        if [ -n "$file" ] && [ -f "$file" ]; then THOR_HOST="$(sed -n 's/^THOR_HOST=//p' "$file" | head -1)"; break; fi
     done
 fi
-THOR_HOST="${1:-${THOR_HOST:-}}"
-[ -n "$THOR_HOST" ] || { echo "ERROR: no Thor host. Pass it as arg 1, set THOR_HOST, or fill local/thor.env." >&2; exit 2; }
-PLUGIN_DIR="/home/armada/homebrew/plugins/omnithor"
-APP_DIR="/var/home/armada/.local/share/omnithor"
+host="${1:-${THOR_HOST:-}}"
+[ -n "$host" ] || { echo "ERROR: no Thor host. Pass it as arg 1, set THOR_HOST, or fill local/thor.env." >&2; exit 2; }
 
-echo "==> Deploying OmniThor to ${THOR_HOST}..."
+work="$(mktemp -d)"; there=""
+clean() {
+    rm -rf "$work"
+    # shellcheck disable=SC2029  # le dossier est connu ici, pas sur la Thor
+    [ -z "$there" ] || ssh "$host" "rm -rf '$there'" || true
+}
+trap clean EXIT
+zip="${OMNITHOR_ZIP:-}"
+if [ -z "$zip" ]; then
+    zip="$work/OmniThor.zip"
+    python3 "$root/scripts/build-zip.py" "$zip"
+    [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] ||
+        echo "WARNING: some changes are not committed; they are not in the archive." >&2
+fi
+sum="$(sha256sum "$zip" | cut -d' ' -f1)"
 
-# 1. Prepare remote directories
-ssh "${THOR_HOST}" "
-    mkdir -p '${APP_DIR}/bin'
-    sudo mkdir -p '${PLUGIN_DIR}/dist'
-"
+echo "==> Copying to the Thor"
+there="$(ssh "$host" 'mktemp -d /tmp/omnithor-deploy.XXXXXX')"
+case "$there" in /tmp/omnithor-deploy.??????) ;; *) echo "ERROR: unexpected answer from the Thor." >&2; there=""; exit 3 ;; esac
+scp -q "$zip" "$host:$there/OmniThor.zip"
+scp -q "$root/scripts/thor-install.sh" "$host:$there/thor-install.sh"
 
-# 2. Sync backend app & diagnostics
-echo "==> Syncing backend engine & diagnostics..."
-scp debug_codes.py "${THOR_HOST}:${APP_DIR}/"
-scp bin/*.py "${THOR_HOST}:${APP_DIR}/bin/"
-ssh "${THOR_HOST}" "chmod +x '${APP_DIR}/bin/thor_app.py' '${APP_DIR}/bin/omnithor_manager.py'"
+echo "==> Installing, then restarting Decky"
+install="bash '$there/thor-install.sh' '$there/OmniThor.zip' $sum"
+if [ -n "${THOR_SUDO:-}" ]; then "$THOR_SUDO" "$install"; else ssh -t "$host" "sudo $install"; fi
 
-# 3. Sync Standalone App Desktop Entry & Icon
-echo "==> Syncing standalone app launcher & icon..."
-ssh "${THOR_HOST}" "mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps"
-scp omnithor.desktop "${THOR_HOST}:~/.local/share/applications/omnithor.desktop"
-scp omnithor-stop.desktop "${THOR_HOST}:~/.local/share/applications/omnithor-stop.desktop"
-scp omnithor.svg "${THOR_HOST}:~/.local/share/icons/hicolor/scalable/apps/omnithor.svg"
-ssh "${THOR_HOST}" "
-    chmod +x ~/.local/share/applications/omnithor.desktop ~/.local/share/applications/omnithor-stop.desktop
-    update-desktop-database ~/.local/share/applications 2>/dev/null || true
-    gtk-update-icon-cache -f ~/.local/share/icons/hicolor 2>/dev/null || true
-    kbuildsycoca6 2>/dev/null || true
-"
-
-# 4. Sync systemd user service unit
-echo "==> Syncing systemd user service..."
-ssh "${THOR_HOST}" "mkdir -p ~/.config/systemd/user"
-scp systemd/omnithor.service "${THOR_HOST}:~/.config/systemd/user/omnithor.service"
-ssh "${THOR_HOST}" "systemctl --user daemon-reload"
-
-# 5. Sync Decky plugin files
-echo "==> Syncing Decky plugin files..."
-scp plugin.json "${THOR_HOST}:/tmp/plugin.json"
-scp package.json "${THOR_HOST}:/tmp/package.json"
-scp debug_codes.py "${THOR_HOST}:/tmp/debug_codes.py"
-scp main.py "${THOR_HOST}:/tmp/main.py"
-scp dist/index.js "${THOR_HOST}:/tmp/index.js"
-
-ssh "${THOR_HOST}" "
-    sudo mv /tmp/plugin.json /tmp/package.json /tmp/main.py /tmp/debug_codes.py '${PLUGIN_DIR}/'
-    sudo mv /tmp/index.js '${PLUGIN_DIR}/dist/index.js'
-    # A release-zip install leaves driver/ here; main.py would copy it over the files just deployed (it did, 2026-10-08).
-    sudo rm -rf '${PLUGIN_DIR}/driver'
-    sudo chown -R root:root '${PLUGIN_DIR}'
-    sudo chmod -R 755 '${PLUGIN_DIR}'
-    echo '==> Restarting plugin_loader.service...'
-    sudo systemctl restart plugin_loader.service
-"
-
-echo "==> Restarting the OmniThor user service so the new code loads..."
-ssh "${THOR_HOST}" "systemctl --user daemon-reload && systemctl --user restart omnithor.service && systemctl --user is-active omnithor.service"
-
-echo "==> OmniThor deployed. (Turn on 'Dim bottom screen with the top' in its Decky panel; see systemd/omnithor-backlight.sudoers for the optional narrow sudo rule.)"
+echo "==> Checking, a minute at most"
+ssh "$host" 'bash -s' <<'CHECK'
+plugin="$HOME/homebrew/plugins/omnithor" app="$HOME/.local/share/omnithor"
+same() {
+    local file
+    for file in "$plugin"/driver/bin/*.py; do cmp -s "$file" "$app/bin/$(basename "$file")" || return 1; done
+}
+for _ in $(seq 1 60); do
+    if same && systemctl --user is-active --quiet omnithor.service; then
+        echo "OmniThor $(cut -c1-7 "$plugin/VERSION" 2>/dev/null) is installed and running."
+        exit 0
+    fi
+    sleep 1
+done
+if same; then echo "ERROR: installed, but omnithor.service is not running (turned off in the panel?)." >&2
+else echo "ERROR: the bottom screen's files are not the new ones: is Decky running?" >&2; fi
+exit 1
+CHECK
