@@ -7,6 +7,8 @@ Adapté du module Decky de Gleipnir (MIT).
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import shutil
 import subprocess
@@ -25,6 +27,7 @@ class Charge:
                  env: dict | None = None) -> None:
         self.source, self.run, self.binary, self.units, self.state = Path(source), run, binary, units, state
         self.out = state / "ui-test.out"
+        self.mark = state / "ui-test.was"  # pendant le test : la limite était-elle active avant ?
         self.env = env
         self.test: threading.Thread | None = None
 
@@ -90,21 +93,57 @@ class Charge:
         self.test = threading.Thread(target=self._test, daemon=True)
         self.test.start()
 
+    @contextlib.contextmanager
+    def _hold(self):
+        """Tenu tant que le test tourne, même si ce programme-ci est tué : le test hérite du verrou."""
+        fd = os.open(self.state / "ui-test.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield fd
+        finally:
+            os.close(fd)
+
+    def _start(self) -> None:
+        self._call("systemctl", "start", SERVICE)
+
     def _test(self) -> None:
         """Le démon est arrêté pendant le test, pour que les deux ne touchent pas la limite en même temps."""
         was = self._call("systemctl", "is-active", SERVICE).strip() == "active"
+        self.mark.write_text("1" if was else "0", encoding="utf-8")
         try:
             if was:
                 self._call("systemctl", "stop", SERVICE, timeout=120)
-            with open(self.out, "w", encoding="utf-8") as out:
+            with self._hold() as lock, open(self.out, "w", encoding="utf-8") as out:
                 self.run([str(self.binary), "--test", "--run"], stdout=out, stderr=subprocess.STDOUT,
-                         env=self.env, timeout=900, check=False)
+                         env=self.env, timeout=900, check=False, pass_fds=(lock,))
         except (OSError, subprocess.SubprocessError) as error:
             with open(self.out, "a", encoding="utf-8") as out:
                 out.write(f"Refusing: {error}\n")
-        finally:
-            if was:
-                self._call("systemctl", "start", SERVICE)
+        if was:
+            self._start()
+        self.mark.unlink(missing_ok=True)
+
+    def resume(self) -> None:
+        """Un test coupé par l'arrêt de Decky ou de la console : la limite revient, et l'écran ne l'attend plus."""
+        if self.test and self.test.is_alive():
+            return
+        marked = self.mark.exists()
+        cut = verdict(self.out) == "running"
+        if not (marked or cut):
+            return
+        try:
+            with self._hold():
+                pass
+        except BlockingIOError:
+            return  # le test tourne encore, seul
+        if cut:
+            with open(self.out, "a", encoding="utf-8") as out:
+                out.write("\nABORTED: interrupted\n")
+        if marked and self.mark.read_text(encoding="utf-8") == "1":
+            self._start()
+        elif self.binary.exists():
+            self._call(str(self.binary), "--restore", timeout=200)
+        self.mark.unlink(missing_ok=True)
 
     def do(self, action: str, target: int = 80, sleep: bool = False) -> None:
         if action == "sleep":

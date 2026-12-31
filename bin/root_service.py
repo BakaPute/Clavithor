@@ -74,6 +74,7 @@ def main(home: str, plugin: str) -> None:
             try:
                 if turn % 10 == 0:
                     lend_brightness(os.stat(home).st_uid)
+                    limiter.resume()
                 turn += 1
                 step(home, limiter)
                 if remote:

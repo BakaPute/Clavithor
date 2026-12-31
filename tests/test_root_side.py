@@ -113,3 +113,45 @@ def test_the_administrator_never_gives_away_a_file_behind_a_link(tmp_path, modul
     module._own_settings(settings, owner)
     assert all(how.get("follow_symlinks") is False for _, how in given)
     assert "config.json" in [os.path.basename(str(p)) for p, _ in given]
+
+
+@pytest.mark.parametrize("was_on", [True, False])
+def test_a_charge_test_cut_short_is_finished_at_the_next_start(tmp_path, was_on):
+    """Decky restarted in the middle of the test: the limit must come back, and the screen must not say « running » forever."""
+    import charge
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(" ".join(map(str, cmd)))
+        if "--test" in cmd:
+            raise SystemExit                                                   # tout le module est arrêté ici
+        return subprocess.CompletedProcess(cmd, 0, "active\n" if "is-active" in cmd and was_on else "", "")
+    make = lambda: charge.Charge(ROOT / "gleipnir", run=run, binary=tmp_path / "bin/gleipnir",  # noqa: E731
+                                 units=tmp_path / "units", state=tmp_path / "state")
+    first = make()
+    first._copy()
+    (tmp_path / "state").mkdir()
+    first.out.write_text("")
+    first._start = lambda *a: None                                             # tué : il n'a rien pu remettre
+    with pytest.raises(SystemExit):
+        first._test()
+    assert charge.verdict(first.out) == "running"
+    calls.clear()
+    after = make()
+    after.resume()
+    assert charge.verdict(after.out) == "aborted"
+    assert any(c == "systemctl start gleipnir.service" for c in calls) == was_on
+    assert any(c.endswith("--restore") for c in calls) != was_on
+    calls.clear()
+    after.resume()
+    assert calls == []
+
+
+def test_a_charge_test_still_running_is_left_alone(tmp_path):
+    import charge
+    calls = []
+    one = charge.Charge(ROOT / "gleipnir", run=lambda cmd, **kw: calls.append(cmd), binary=tmp_path / "g", units=tmp_path, state=tmp_path)
+    one.out.write_text("-- baseline\n")
+    with one._hold():
+        one.resume()
+    assert calls == [] and charge.verdict(one.out) == "running"
