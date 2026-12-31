@@ -220,3 +220,41 @@ def test_a_capture_frozen_before_its_first_word_is_replaced_soon(tmp_path, monke
     finally:
         seen.stop()
         first.kill()
+
+
+def test_every_capture_waits_the_same_time_before_coming_back(tmp_path):
+    """Lost buffers only come back when everybody has let go of the screen at the same moment."""
+    import os
+    import subprocess
+    pytest.importorskip("gi")
+    (tmp_path / "run").mkdir()
+    code = """
+import os, sys, threading, time
+sys.path.insert(0, sys.argv[1])
+import capture_stall, kvm_media, mirror
+kvm_media.ensure_pipewiresrc = lambda say: kvm_media.Gst.init(None)
+began, stalled = time.monotonic(), []
+class Watch(capture_stall.Watch):
+    def step(self):
+        if not stalled and time.monotonic() - began > 1.5:
+            stalled.append(1)
+            return True
+        return False
+    def pause(self):
+        return 0.8
+capture_stall.Watch, capture_stall.poker = Watch, lambda: lambda: None
+mirror.EMPTY_S = (0.7,) * 4
+threading.Timer(3.5, lambda: os._exit(0)).start()
+mirror.capture(sys.argv[2], [0, 0, 1, 1], (64, 36))
+"""
+    path = tmp_path / "omnithor-mirror-1-1"
+    path.write_bytes(bytes(mirror.SLOTS * 64 * 36 * 4))
+    proc = subprocess.Popen([sys.executable, "-c", code, str(Path(mirror.__file__).parent), str(path)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            env=dict(os.environ, OMNITHOR_KVM_TEST="1", XDG_RUNTIME_DIR=str(tmp_path / "run")))
+    out, err = proc.stdout.read(), proc.stderr.read()
+    proc.wait(timeout=10)
+    said = [json.loads(line) for line in out.splitlines()]
+    notes = [s["note"] for s in said if "note" in s]
+    assert notes == ["filme l'écran du haut", "image bloquée", "filme l'écran du haut"], (notes, err[-500:])
+    assert "frame" in said[-1] or "tick" in said[-1]

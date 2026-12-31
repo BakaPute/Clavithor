@@ -169,6 +169,8 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
 
     def turn() -> bool:
         """Un seul programme filme : dès que le contrôle à distance le demande, on lâche gamescope et on lit ses images."""
+        if state["fed"] is False and not state["pipe"] and not top_feed.claimed():
+            return True  # le rendez-vous de capture_stall : personne ne reprend avant les autres
         try:
             if state["fed"] is False:
                 if top_feed.claimed():
@@ -231,9 +233,11 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         return True
 
     def again() -> bool:
+        nonlocal empty_at
         if state["fed"] is False and not state["pipe"]:
             try:
                 start(False)
+                empty_at = time.monotonic() + EMPTY_S[min(tries, len(EMPTY_S) - 1)]
             except Exception as err:
                 tell(error=str(err))
                 loop.quit()  # l'écran du bas en relance un autre
