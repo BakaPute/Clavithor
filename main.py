@@ -123,6 +123,21 @@ def _legacy():
     return module
 
 
+def _write_for(dst: Path, data: bytes, mode: int, owner) -> None:
+    """Écrit un fichier de l'utilisateur en administrateur : un nom imprévisible, et tout se fait sur le fichier ouvert."""
+    fd, tmp = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=dst.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fchmod(f.fileno(), mode)
+            os.fchown(f.fileno(), owner.st_uid, owner.st_gid)
+        os.replace(tmp, dst)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
 def _sync_driver() -> dict:
     """Copy the shipped driver files into the user's home when they are missing or differ. Returns what changed."""
     changed = {"bin": False, "unit": False, "any": False, "errors": []}
@@ -142,12 +157,8 @@ def _sync_driver() -> dict:
                 p = p.parent
             dst.parent.mkdir(parents=True, exist_ok=True)
             for d in made:
-                os.chown(d, st.st_uid, st.st_gid)
-            tmp = dst.with_name(dst.name + ".tmp")
-            tmp.write_bytes(data)
-            os.chmod(tmp, mode)
-            os.chown(tmp, st.st_uid, st.st_gid)
-            os.replace(tmp, dst)
+                os.chown(d, st.st_uid, st.st_gid, follow_symlinks=False)
+            _write_for(dst, data, mode, st)
             changed["any"] = True
             changed["bin" if APP_DIR in dst.parents else "unit" if dst.suffix == ".service" else "any"] = True
         except Exception as exc:  # one bad file must not stop the plugin from loading
@@ -168,6 +179,22 @@ ETC = Path("/etc")
 BOTTOM_BRIGHTNESS = ETC / "armada/bottom-screen-brightness"
 
 
+ADMIN = 0
+
+
+def _own_settings(settings: Path, owner) -> None:
+    """Rend à l'utilisateur ce qui appartient à l'administrateur dans son dossier de réglages, sans jamais suivre un lien."""
+    if settings.is_symlink():
+        return
+    folder = os.open(settings, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for name in (".", *os.listdir(folder)):
+            if os.stat(name, dir_fd=folder, follow_symlinks=False).st_uid == ADMIN != owner.st_uid:
+                os.chown(name, owner.st_uid, owner.st_gid, dir_fd=folder, follow_symlinks=False)
+    finally:
+        os.close(folder)
+
+
 def _first_setup() -> dict:
     """Ce que la ligne de commande installait en plus du module : fait ici, une installation depuis Decky suffit.
     Un fichier déjà là n'est jamais remplacé."""
@@ -183,10 +210,8 @@ def _first_setup() -> dict:
         for folder in (settings.parent, settings):
             if not folder.exists():
                 folder.mkdir()
-                os.chown(folder, owner.st_uid, owner.st_gid)
-        for item in (settings, *settings.iterdir()):
-            if not item.is_symlink() and item.stat().st_uid == 0 != owner.st_uid:
-                os.chown(item, owner.st_uid, owner.st_gid)
+                os.chown(folder, owner.st_uid, owner.st_gid, follow_symlinks=False)
+        _own_settings(settings, owner)
     except OSError as err:
         done["errors"].append(f"{settings}: {err}")
     for path, text, unit in (
@@ -200,15 +225,15 @@ def _first_setup() -> dict:
                 made.append(folder)
                 folder = folder.parent
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-            for item in (*made, path):
-                os.chown(item, owner.st_uid, owner.st_gid)
+            for item in made:
+                os.chown(item, owner.st_uid, owner.st_gid, follow_symlinks=False)
+            _write_for(path, text.encode(), 0o644, owner)
             done["unit"] = done["unit"] or unit
         except OSError as err:
             done["errors"].append(f"{path}: {err}")
     try:  # la luminosité du bas se règle depuis l'écran du bas, sans droits administrateur
         if BOTTOM_BRIGHTNESS.is_file() and not BOTTOM_BRIGHTNESS.is_symlink() and BOTTOM_BRIGHTNESS.stat().st_uid != owner.st_uid:
-            os.chown(BOTTOM_BRIGHTNESS, owner.st_uid, -1)
+            os.chown(BOTTOM_BRIGHTNESS, owner.st_uid, -1, follow_symlinks=False)
     except OSError as err:
         done["errors"].append(f"{BOTTOM_BRIGHTNESS}: {err}")
     return done
@@ -721,10 +746,13 @@ class Plugin:
                 os.unlink(path)
             box = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             box.setblocking(False)
-            box.bind(path)
+            mask = os.umask(0o177)  # à l'utilisateur seul dès sa création
+            try:
+                box.bind(path)
+            finally:
+                os.umask(mask)
             owner = HOME.stat()
-            os.chown(path, owner.st_uid, owner.st_gid)
-            os.chmod(path, 0o600)
+            os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
             self._menus = box
         for _ in range(int(20 / 0.04)):
             if turn != self._menu_turn or self._menus is None:

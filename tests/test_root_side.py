@@ -70,3 +70,46 @@ def test_the_uninstaller_carries_what_gives_the_fan_back(tmp_path, monkeypatch):
     done = subprocess.Popen(["python3", "-I", "-B", "-c", module.GIVE_BACK.replace("tuning.give_back()", "print(tuning.SAVED)"), str(folder)],
                             stdout=subprocess.PIPE, text=True).communicate(timeout=20)[0]
     assert done.strip() == tuning.SAVED and "give_back" in module.CLEANUP and "give_back" in (ROOT / "uninstall.sh").read_text()
+
+
+@pytest.fixture
+def module(tmp_path):
+    from test_driver_sync import build_plugin, load
+    home, plugin = tmp_path / "home", tmp_path / "plugins/omnithor"
+    home.mkdir()
+    build_plugin(plugin)
+    return load(home, plugin)
+
+
+def test_the_administrator_never_writes_through_a_link_left_in_the_home(tmp_path, module):
+    target, bin_dir = tmp_path / "etc-passwd", module.APP_DIR / "bin"
+    target.write_text("racine")
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "engine.py.tmp").symlink_to(target)
+    changed = module._sync_driver()
+    assert not changed["errors"] and target.read_text() == "racine"
+    assert (bin_dir / "engine.py").read_text() == "X = 1\n" and not (bin_dir / "engine.py").is_symlink()
+    assert (bin_dir / "thor_app.py").stat().st_mode & 0o777 == 0o755
+
+
+def test_the_administrator_never_gives_away_a_file_behind_a_link(tmp_path, module, monkeypatch):
+    from types import SimpleNamespace
+    given, elsewhere = [], tmp_path / "etc"
+    elsewhere.mkdir()
+    (elsewhere / "shadow").touch()
+    settings = module.CONFIG_PATH.parent
+    settings.parent.mkdir(parents=True)
+    settings.symlink_to(elsewhere)
+    monkeypatch.setattr(module.os, "chown", lambda path, uid, gid, **how: given.append((path, how)))
+    mine = module.HOME.stat()
+    owner = SimpleNamespace(st_uid=mine.st_uid + 1, st_gid=mine.st_gid)
+    monkeypatch.setattr(module, "ADMIN", mine.st_uid)                          # ici, « root » est celui qui lance le test
+    module._own_settings(settings, owner)
+    assert given == []
+    settings.unlink()
+    settings.mkdir()
+    (settings / "config.json").touch()
+    (settings / "lien").symlink_to(elsewhere / "shadow")
+    module._own_settings(settings, owner)
+    assert all(how.get("follow_symlinks") is False for _, how in given)
+    assert "config.json" in [os.path.basename(str(p)) for p, _ in given]
