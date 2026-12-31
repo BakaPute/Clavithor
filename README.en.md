@@ -109,7 +109,7 @@ The area is remembered for each game. The capture only runs while the page is sh
 - **Touch**: a mini trackpad, a point or an area of the top screen
 - **Map**: the minimap already cut out in **Quick → Map**; if there is none yet, you cut it out and it is kept in both places
 - **Top screen**: any other part of the game, live, and touchable if you like
-- **Macro**: tap **Record** and play your sequence, then adjust each step and each delay. Once, while held, or in a loop
+- **Macro**: record your sequence **on screen** or **with the Thor's real buttons** (the game does not get them meanwhile, unless you ask), then adjust each step and each delay. Once, while held, or in a loop
 - **Other**: Steam menu, quick menu, sound, OmniThor pages
 
 Everything combines: `Ctrl + A`, or left stick up + X. On the page, **drag a tile to move it, pull its corner to resize it**, rename or duplicate it. **Each game has its own tiles**; **Edit → Copy from a game** takes those of another. During a game the page stays lit.

@@ -13,6 +13,7 @@ import json
 import math
 import os
 import queue
+import select
 import socket
 import stat
 import struct
@@ -28,6 +29,7 @@ WAYS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 AGAIN_S = 0.1        # un stick tenu est redemandé : sans nouvelles, la partie administrateur le relâche
 EVENTS = {*STICKS.values(), *(f"Gamepad:Trigger:{t}" for t in TRIGGERS.values()), *(f"Gamepad:Button:{b}" for b in pad_items.BUTTONS)}
 RELAY = "/run/omnithor-pad.sock"
+HEAR = ("", "alone", "shared")  # écouter la vraie manette : non, seul (le jeu ne reçoit rien), ou en même temps que le jeu
 
 # Les codes du pilote rsinput. BTN_NORTH et BTN_WEST y sont donnés par leur place, et Armada les échange (carte « ayn2 »)
 KEYS = {"South": 0x130, "East": 0x131, "West": 0x133, "North": 0x134, "LeftBumper": 0x136, "RightBumper": 0x137, "Select": 0x13A,
@@ -107,7 +109,7 @@ class RealPad:
     KEEP_S = 1.0
 
     def __init__(self, find=find_real) -> None:
-        self._find, self.fd, self.name, self.error = find, None, "", ""
+        self._find, self.fd, self.name, self.error, self.path = find, None, "", "", ""
         self.keys: set[int] = set()
         self.held: dict[int, float] = {}          # axe tenu : moment de la dernière demande
         self.held_value: dict[int, int] = {}
@@ -134,7 +136,7 @@ class RealPad:
             except OSError as err:
                 self._lost(err)
                 return False
-            self.name, self.error = name, ""
+            self.name, self.error, self.path = name, "", path
             return True
 
     def _ignore(self, code: int, value: int, on: bool) -> None:
@@ -243,6 +245,103 @@ def chord(event: str) -> bool:
         return False
 
 
+class Translator:
+    """Ce que dit la vraie manette → les actions des cases : « g:South », « s:L:up »… Un stick compte comme quatre
+    directions, avec un peu de marge pour qu'il n'hésite pas à la limite."""
+
+    ON, OFF = 0.55, 0.35
+
+    def __init__(self, ranges: dict) -> None:
+        self.ranges, self.down = ranges, set()
+        self.names = {code: "g:" + name for name, code in KEYS.items()}
+
+    def _set(self, item: str, on: bool) -> list[tuple[str, bool]]:
+        if on == (item in self.down):
+            return []
+        (self.down.add if on else self.down.discard)(item)
+        return [(item, on)]
+
+    def __call__(self, kind: int, code: int, value: int) -> list[tuple[str, bool]]:
+        if kind == EV_KEY and code in self.names and value in (0, 1):
+            return self._set(self.names[code], bool(value))
+        if kind != EV_ABS or code not in self.ranges:
+            return []
+        low, high = self.ranges[code][:2]
+        part = value / high if value >= 0 else -value / low if low else 0.0
+        if code in (0x02, 0x05):
+            ways = (("g:LeftTrigger" if code == 0x02 else "g:RightTrigger", part),)
+        else:
+            stick = "s:L:" if code < 0x02 else "s:R:"
+            back, forth = ("left", "right") if code in (0x00, 0x03) else ("up", "down")
+            ways = ((stick + back, -part), (stick + forth, part))
+        found = []
+        for item, push in ways:  # le relâchement d'un côté avant l'appui de l'autre
+            if item in self.down and push < self.OFF:
+                found += self._set(item, False)
+        for item, push in ways:
+            if push > self.ON:
+                found += self._set(item, True)
+        return found
+
+
+class Listener:
+    """Écoute la vraie manette pour enregistrer une macro. Seul, il la prend au jeu ; le noyau la lui rend dès que ce
+    fichier se ferme, même si ce programme est tué. Sans nouvelles de l'écran du bas, il s'arrête de lui-même."""
+
+    LEASE_S = 4.0
+
+    def __init__(self, pad, tell) -> None:
+        self.pad, self.tell, self.mode = pad, tell, ""
+        self._until = 0.0
+        self._thread: threading.Thread | None = None
+
+    def ask(self, mode: str) -> None:
+        self._until, self.mode = time.monotonic() + self.LEASE_S, mode
+        if mode and not (self._thread and self._thread.is_alive()):
+            self._thread = threading.Thread(target=self._run, name="pad-listen", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self.mode = ""
+
+    def _quiet(self, fd: int) -> bool:
+        """Aucun bouton enfoncé : pris au milieu d'un appui, le jeu n'en verrait jamais la fin."""
+        held = fcntl.ioctl(fd, 0x80604518, bytes(96))  # EVIOCGKEY
+        return not any(held[code // 8] >> code % 8 & 1 for code in KEYS.values())
+
+    def _run(self) -> None:
+        fd = None
+        try:
+            if not self.pad.find():
+                return self.tell({"heard": "", "error": self.pad.error[:200]})
+            fd = os.open(self.pad.path, os.O_RDONLY | os.O_NONBLOCK)
+            translate, taken, told, began = Translator(self.pad.range), False, None, time.monotonic()
+            while self.mode and time.monotonic() < self._until:
+                alone = self.mode == "alone"
+                if alone != taken and (self._quiet(fd) or time.monotonic() - began > 2.0):
+                    try:
+                        fcntl.ioctl(fd, 0x40044590, int(alone))  # EVIOCGRAB
+                    except OSError:  # déjà prise par un autre programme : on ne l'entendrait pas
+                        return self.tell({"heard": "", "error": "manette prise par un autre programme"})
+                    taken = alone
+                if told != self.mode and alone == taken:
+                    told = self.mode
+                    self.tell({"heard": told})
+                if not select.select([fd], [], [], 0.1)[0]:
+                    continue
+                at = time.monotonic()
+                for _, _, kind, code, value in EVENT.iter_unpack(os.read(fd, EVENT.size * 64)):
+                    for item, down in translate(kind, code, value):
+                        if told:
+                            self.tell({"item": item, "down": down, "at": at})
+            self.tell({"heard": ""})
+        except OSError as err:
+            self.tell({"heard": "", "error": str(err)})
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+
 class Relay:
     """Côté administrateur : reçoit les appuis de l'écran du bas, et de lui seul, et les écrit dans la manette."""
 
@@ -272,7 +371,12 @@ class Relay:
             threading.Thread(target=self._talk, args=(link,), daemon=True).start()
 
     def _talk(self, link: socket.socket) -> None:
-        rest, told = b"", None
+        rest, told, lock = b"", None, threading.Lock()
+
+        def tell(message: dict) -> None:
+            with lock:
+                link.sendall(json.dumps(message).encode() + b"\n")
+        ears = Listener(self.pad, tell)
         with link:
             try:
                 while True:
@@ -281,14 +385,18 @@ class Relay:
                         return
                     *lines, rest = (rest + data).split(b"\n")
                     for event, value in latest(lines):
+                        if event == "listen":
+                            ears.ask(value)
+                            continue
                         ok = self.pad.find() if event is None else self.pad.send(event, value) or not self.pad.error
                         now = {"ok": ok, "name": self.pad.name, "error": "" if ok else self.pad.error[:200]}
                         if now != told or event is None:
                             told = now
-                            link.sendall(json.dumps(now).encode() + b"\n")
+                            tell(now)
             except OSError:
                 return
             finally:
+                ears.stop()
                 self.pad.release()  # l'écran du bas s'est arrêté : rien ne reste appuyé
 
     def close(self) -> None:
@@ -309,6 +417,10 @@ def latest(lines) -> list[tuple]:
             event, value = asked["e"], asked.get("v")
         except (ValueError, KeyError, TypeError):
             continue
+        if event == "listen":
+            if value in HEAR:
+                found.append((event, value))
+            continue
         if event is not None and not allowed(event, value):
             continue
         axis = event is not None and not event.startswith("Gamepad:Button:")
@@ -317,7 +429,7 @@ def latest(lines) -> list[tuple]:
                 if found[i][0] == event:
                     del found[i]
                     break
-                if found[i][0] is None or found[i][0].startswith("Gamepad:Button:"):
+                if found[i][0] in (None, "listen") or found[i][0].startswith("Gamepad:Button:"):
                     break
         found.append((event, value))
     return found
@@ -330,6 +442,8 @@ class Link:
         self.on_change, self.path = on_change, path
         self.up = False
         self.name = self.error = ""
+        self.heard = self.deaf = ""     # écoute de la vraie manette : son mode, ou pourquoi elle ne marche pas
+        self.on_press = lambda item, down, at: None
         self._jobs: queue.Queue = queue.Queue()
         self._socket: socket.socket | None = None
         self._thread: threading.Thread | None = None
@@ -347,6 +461,12 @@ class Link:
         if self._thread is None:
             self._thread = threading.Thread(target=self._work, name="pad-link", daemon=True)
             self._thread.start()
+
+    def listen(self, mode: str) -> None:
+        """À redemander chaque seconde tant qu'on écoute ; "" pour arrêter."""
+        if not mode:
+            self.heard = self.deaf = ""
+        self.send("listen", mode)
 
     def _set(self, up: bool, name: str = "", error: str = "") -> None:
         if (up, name, error) != (self.up, self.name, self.error):
@@ -373,11 +493,18 @@ class Link:
         try:
             for line in answers:
                 said = json.loads(line)
+                if "item" in said:
+                    self.on_press(said["item"], said["down"], said["at"])
+                    continue
+                if "heard" in said:
+                    self.heard, self.deaf = said["heard"], said.get("error", "")
+                    self.on_change()
+                    continue
                 self._set(bool(said.get("ok")), said.get("name", ""), said.get("error", ""))
         except (OSError, ValueError):
             pass
         if self._socket is link:  # Decky redémarre
-            self._socket = None
+            self._socket, self.heard = None, ""
             self._set(False)
 
     def _work(self) -> None:

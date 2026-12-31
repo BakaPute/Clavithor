@@ -351,6 +351,48 @@ def test_a_held_stick_is_kept_by_the_kernel_and_always_given_back(tmp_path, monk
     assert wrote[-2:] == [(1, 0x133, 1), (1, 0x133, 0)]
 
 
+def test_the_real_buttons_become_the_actions_of_a_macro():
+    say = gamepad.Translator({0: (-1408, 1400), 1: (-1408, 1408), 3: (-1408, 1408), 4: (-1408, 1408), 2: (0, 1552), 5: (0, 1552)})
+    assert say(1, 0x130, 1) == [("g:South", True)] and say(1, 0x130, 1) == [] and say(1, 0x130, 2) == [] and say(1, 0x130, 0) == [("g:South", False)]
+    assert say(1, 0x133, 1) == [("g:West", True)] and say(1, 0x138, 1) == []       # X ; la gâchette numérique ferait doublon
+    assert say(3, 1, -500) == [] and say(3, 1, -1300) == [("s:L:up", True)] and say(3, 1, -650) == []
+    assert say(3, 1, 1300) == [("s:L:up", False), ("s:L:down", True)] and say(3, 1, 20) == [("s:L:down", False)]
+    assert say(3, 5, 1500) == [("g:RightTrigger", True)] and say(3, 5, 0) == [("g:RightTrigger", False)]
+    assert all(pad_items.valid(item) for item in [*say.names.values(), "s:L:up", "s:R:left", "g:LeftTrigger"])
+
+
+def test_listening_stops_by_itself_and_gives_the_controller_back(tmp_path, monkeypatch):
+    import os
+    calls = []
+
+    def ioctl(_fd, request, data):
+        if request == 0x40044590:
+            calls.append(data)
+        return bytes(96)
+    pipe = str(tmp_path / "event4")
+    os.mkfifo(pipe)
+    write = os.open(pipe, os.O_RDWR)
+    monkeypatch.setattr(gamepad.fcntl, "ioctl", ioctl)
+    monkeypatch.setattr(gamepad.Listener, "LEASE_S", 0.6)
+    kernel = Kernel()
+    kernel.path, kernel.range = pipe, {}
+    relay = gamepad.Relay(os.getuid(), str(tmp_path / "pad.sock"), kernel)
+    link, heard = gamepad.Link(path=str(tmp_path / "pad.sock")), []
+    link.on_press = lambda item, down, at: heard.append((item, down))
+    link.listen("alone")
+    until(lambda: link.heard == "alone")
+    assert calls == [1]
+    os.write(write, gamepad.EVENT.pack(0, 0, 1, 0x130, 1) + gamepad.EVENT.pack(0, 0, 1, 0x130, 0))
+    until(lambda: len(heard) == 2)
+    assert heard == [("g:South", True), ("g:South", False)]
+    link.listen("shared")
+    until(lambda: link.heard == "shared")
+    assert calls == [1, 0]
+    until(lambda: link.heard == "")                                            # plus redemandé : arrêté
+    os.close(write)
+    relay.close()
+
+
 # -- choisir une zone ---------------------------------------------------------------------------------------
 @pytest.fixture
 def picker():

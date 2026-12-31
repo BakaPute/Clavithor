@@ -118,7 +118,7 @@ La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page es
 - **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
 - **Carte** : la mini-carte déjà découpée dans **Accès → Carte** ; si elle n'existe pas encore, tu la découpes et elle est retenue aux deux endroits
 - **Écran du haut** : n'importe quel autre morceau du jeu, en direct, et touchable si tu veux
-- **Macro** : appuie sur **Enregistrer** et joue ta suite, puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
+- **Macro** : enregistre ta suite **à l'écran** ou **avec les vrais boutons** de la Thor (le jeu ne les reçoit pas pendant ce temps, sauf si tu le demandes), puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
 - **Autre** : menu Steam, menu rapide, son, pages d'OmniThor
 
 Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **fais glisser une case pour la déplacer, tire son coin pour l'agrandir**, renomme-la ou duplique-la. **Chaque jeu a ses cases** ; **Modifier → Reprendre d'un jeu** copie celles d'un autre. Pendant une partie, la page reste allumée.

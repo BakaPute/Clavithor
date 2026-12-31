@@ -135,6 +135,7 @@ class PadsPage:
 
     def _pads_leave(self) -> None:
         self._pads_release()
+        self._pad_deaf()
         self._pads_edit, self._sheet, self._draft, self._tile, self._tile_drag = False, "", None, None, None
         self._picker = self._recording = self._back_wait = None
 
@@ -160,6 +161,8 @@ class PadsPage:
 
     def _pads_awake(self) -> bool:
         """Pendant une partie, les cases restent allumées, comme la carte."""
+        if self._pads_on() and self._recording is not None:  # les vrais boutons ne comptent pas comme un toucher de l'écran
+            return True
         return self._pads_on() and bool(self.game.data["appid"]) and not self._pads_edit and bool(self._layout()["tiles"])
 
     def _tile_zone(self, tile: dict) -> tuple[list, bool]:
@@ -268,6 +271,7 @@ class PadsPage:
         self.update_mode_bounds()
 
     def _close_sheet(self) -> None:
+        self._pad_deaf()
         self._sheet, self._draft, self._insert, self._picker, self._recording = "", None, False, None, None
         self.update_mode_bounds()
 
@@ -371,6 +375,9 @@ class PadsPage:
             shown = [t for t in pad_items.TYPES if t[0] in pad_items.MIXED]
             out = self._row("rec", U.M, 172, inner, 68, [
                 (key, name, lambda key=key: self._show_category(key), lambda key=key: self._category == key) for key, name, _, _ in shown], 8)
+            if self._recording["pad"]:
+                out = [Widget("rec_alone", U.M, 172, inner, 68, "switch", "Le jeu reçoit aussi les boutons", self._flip_rec_shared,
+                              lambda: self.prefs["rec_shared"])]
             return out + [Widget("rec_stop", U.W - U.M - 300, 92, 300, 70, "danger", "Arrêter", self._stop_recording)]
         out = []
         if self._combo:
@@ -463,10 +470,11 @@ class PadsPage:
         Widget, tile = U.Widget, self._draft["tile"]
         steps, x, w = tile["steps"], 672.0, U.W - U.M - 672.0
         half = (w - 10) / 2
-        out = [Widget("mac_rec", x, 92, w, 84, "primary", "Enregistrer une suite", self._start_recording),
-               Widget("mac_add", x, 186, half, 68, "button", "+ Appui", self._add_press),
-               Widget("mac_wait", x + half + 10, 186, half, 68, "button", "+ Délai", self._add_wait)]
-        out += self._row("md", x, 264, w, 62, [
+        out = [Widget("mac_rec", x, 92, w, 60, "primary", "Enregistrer à l'écran", self._start_recording),
+               Widget("mac_rec_pad", x, 160, w, 60, "primary", "Enregistrer avec les vrais boutons", lambda: self._start_recording(True)),
+               Widget("mac_add", x, 228, half, 60, "button", "+ Appui", self._add_press),
+               Widget("mac_wait", x + half + 10, 228, half, 60, "button", "+ Délai", self._add_wait)]
+        out += self._row("md", x, 296, w, 58, [
             ("real", "Vrais délais", lambda: setattr(self, "_fixed_delays", False), lambda: not self._fixed_delays),
             ("fixed", "Délais de 40 ms", self._fix_delays, lambda: self._fixed_delays)], 10)
         out += self._row("mr", x, 402, w, 62, [
@@ -544,13 +552,46 @@ class PadsPage:
     def _try_macro(self) -> None:
         self.player.play({"kind": "macro", "repeat": "once", "steps": copy.deepcopy(self._draft["tile"]["steps"])})
 
-    def _start_recording(self) -> None:
-        self._recording = {"events": [], "held": {}}
-        self._category, self._sheet = "keyboard", "items"
+    def _start_recording(self, pad: bool = False) -> None:
+        """pad : avec les boutons de la Thor. Ceux de l'écran restent utilisables, pour mélanger les deux."""
+        self._recording = {"events": [], "held": {}, "pad": pad}
+        self._category, self._sheet = "pad" if pad else "keyboard", "items"
+        if pad:
+            self.gamepad.bus.on_press = lambda item, down, at: U.GLib.idle_add(self._pad_heard, item, down, at)
+            self._keep_hearing()
+            U.GLib.timeout_add(1000, self._keep_hearing)
         self.update_mode_bounds()
 
+    def _keep_hearing(self) -> bool:
+        """L'écoute s'arrête toute seule si elle n'est plus redemandée : la manette revient toujours au jeu."""
+        if not (self._recording and self._recording["pad"] and self._pads_on()):
+            return False
+        self.gamepad.bus.listen("shared" if self.prefs["rec_shared"] else "alone")
+        return True
+
+    def _pad_deaf(self) -> None:
+        if self._recording and self._recording["pad"]:
+            self.gamepad.bus.listen("")
+
+    def _flip_rec_shared(self) -> None:
+        self.pref("rec_shared", not self.prefs["rec_shared"])
+        self.gamepad.bus.listen("shared" if self.prefs["rec_shared"] else "alone")
+
+    def _pad_heard(self, item: str, down: bool, at: float) -> bool:
+        """Un vrai bouton vient d'être appuyé ou relâché."""
+        rec = self._recording
+        if rec and rec["pad"] and down != (("real", item) in rec["held"]):
+            if down:
+                rec["held"][("real", item)] = [item]
+            else:
+                del rec["held"][("real", item)]
+            rec["events"].append((at, "down" if down else "up", item))
+            self._redraw()
+        return False
+
     def _stop_recording(self) -> None:
-        steps = pads.recorded(self._recording["events"], FIXED_MS if self._fixed_delays else None)
+        self._pad_deaf()
+        steps = pads.recorded(sorted(self._recording["events"], key=lambda e: e[0]), FIXED_MS if self._fixed_delays else None)
         self._recording = None
         known = self._draft["tile"]["steps"]
         if steps:
@@ -1063,7 +1104,11 @@ class PadsPage:
             cr.set_source_rgb(*U.RED)
             cr.fill()
             last = next((e[2] for e in reversed(self._recording["events"]) if e[1] == "down"), None)
-            U.text(cr, i18n.tf("Appuie dans l'ordre · {} touches", count) + (f" · {self._item_name(last)}" if last else ""), U.M + 70, 127, 26, U.TXT, "l", max_w=820)
+            link = self.gamepad.bus
+            if self._recording["pad"] and not link.heard:
+                U.text(cr, link.deaf or "Recherche de la manette…", U.M + 70, 127, 26, U.AMBER, "l", max_w=820)
+            else:
+                U.text(cr, i18n.tf("Appuie dans l'ordre · {} touches", count) + (f" · {self._item_name(last)}" if last else ""), U.M + 70, 127, 26, U.TXT, "l", max_w=820)
         elif not self._combo:
             U.text(cr, "Touche une ou plusieurs touches : elles seront appuyées ensemble.", U.W / 2, 127, 25, U.SUB, bold=False, max_w=U.W - 80)
         else:
@@ -1109,7 +1154,7 @@ class PadsPage:
         if steps:
             U.text(cr, f"{total / 1000:.2f} s", U.M + 618, 130, 22, U.SUB, "r")
         else:
-            for i, line in enumerate(("Touche « Enregistrer une suite », puis appuie", "sur les touches dans l'ordre voulu.")):
+            for i, line in enumerate(("Enregistre à l'écran ou avec les vrais boutons :", "appuie dans l'ordre voulu.")):
                 U.text(cr, line, U.M + 320, 440 + i * 44, 25, U.SUB, bold=False, max_w=590)
         self._steps.setup("list", len(steps))
         cr.save()

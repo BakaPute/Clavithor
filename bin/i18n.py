@@ -13,6 +13,12 @@ _COLUMN = {"en": 0, "es": 1, "de": 2, "it": 3}
 _STEAM = {"french": "fr", "english": "en", "spanish": "es", "latam": "es", "german": "de", "italian": "it"}
 
 T = {
+    "Enregistrer à l'écran": ("Record on screen", "Grabar en pantalla", "Am Bildschirm aufnehmen", "Registra sullo schermo"),
+    "Enregistrer avec les vrais boutons": ("Record with the real buttons", "Grabar con los botones reales", "Mit den echten Tasten aufnehmen", "Registra con i pulsanti veri"),
+    "Le jeu reçoit aussi les boutons": ("The game gets the buttons too", "El juego también recibe los botones", "Das Spiel bekommt die Tasten auch", "Anche il gioco riceve i pulsanti"),
+    "Enregistre à l'écran ou avec les vrais boutons :": ("Record on screen or with the real buttons:", "Graba en pantalla o con los botones reales:", "Am Bildschirm oder mit echten Tasten aufnehmen:", "Registra sullo schermo o con i pulsanti veri:"),
+    "appuie dans l'ordre voulu.": ("press in the order you want.", "pulsa en el orden deseado.", "drücke in der gewünschten Reihenfolge.", "premi nell'ordine voluto."),
+    "manette prise par un autre programme": ("controller used by another program", "mando usado por otro programa", "Controller von anderem Programm belegt", "controller usato da un altro programma"),
     "Manette de la Thor : pas de réponse": ("Thor's controller: no answer", "Mando de la Thor: sin respuesta", "Thor-Controller: keine Antwort", "Controller della Thor: nessuna risposta"),
     "La mini-carte du jeu": ("The game's minimap", "El minimapa del juego", "Die Minikarte des Spiels", "La minimappa del gioco"),
     "Écran du haut": ("Top screen", "Pantalla superior", "Oberer Bildschirm", "Schermo superiore"),
@@ -105,7 +111,6 @@ T = {
     "+ Autre type de touche": ("+ Another type of key", "+ Otro tipo de tecla", "+ Andere Tastenart", "+ Altro tipo di tasto"),
     "Choisis au moins une touche": ("Pick at least one key", "Elige al menos una tecla", "Mindestens eine Taste wählen", "Scegli almeno un tasto"),
     "Huit touches au plus en même temps": ("Eight keys at most together", "Ocho teclas a la vez como máximo", "Höchstens acht Tasten zugleich", "Al massimo otto tasti insieme"),
-    "Enregistrer une suite": ("Record a sequence", "Grabar una secuencia", "Folge aufnehmen", "Registra una sequenza"),
     "+ Appui": ("+ Press", "+ Pulsación", "+ Tastendruck", "+ Pressione"),
     "+ Délai": ("+ Delay", "+ Pausa", "+ Pause", "+ Pausa"),
     "Vrais délais": ("Real delays", "Pausas reales", "Echte Pausen", "Pause reali"),
@@ -144,8 +149,6 @@ T = {
     "SON ET MUSIQUE": ("SOUND AND MUSIC", "SONIDO Y MÚSICA", "TON UND MUSIK", "AUDIO E MUSICA"),
     "Étapes : {}": ("Steps: {}", "Pasos: {}", "Schritte: {}", "Passi: {}"),
     "ÉTAPES": ("STEPS", "PASOS", "SCHRITTE", "PASSI"),
-    "Touche « Enregistrer une suite », puis appuie": ("Tap “Record a sequence”, then press", "Toca «Grabar una secuencia» y pulsa", "Tippe auf „Folge aufnehmen“ und drücke", "Tocca «Registra una sequenza», poi premi"),
-    "sur les touches dans l'ordre voulu.": ("the keys in the order you want.", "las teclas en el orden deseado.", "die Tasten in der gewünschten Reihenfolge.", "i tasti nell'ordine voluto."),
     "Attendre": ("Wait", "Esperar", "Warten", "Attendi"),
     "appuyer": ("press", "pulsar", "drücken", "premi"),
     "relâcher": ("release", "soltar", "loslassen", "rilascia"),

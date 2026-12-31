@@ -402,7 +402,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
-                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list",
+                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list", "rec_shared": False,
                       "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()

@@ -4,6 +4,9 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.6.0 (2026-12-31)
+- **Added:** macros can be recorded with the Thor's own buttons, sticks and triggers, with their real timing. The screen keys stay usable meanwhile, to mix both. By default the game does not get the buttons while recording; a switch lets it. The controller always goes back to the game: when recording stops, when the page is left, or four seconds after the bottom screen stops answering.
+
 ## 1.5.2 (2026-12-31)
 - **Fixed:** the Thor's controller was not found. Its driver reports itself as USB (`gamepad-bus` in Armada's device tree) and 1.5.1 skipped USB controllers as external ones. It is now recognised by its place, and if its device file has been moved away, OmniThor opens it through its number. If it is still missing, the Controller page lists what was seen.
 - **Fixed:** opening remote control stopped the Map and Top screen tiles, and the picture of the top screen in the browser. Only one program films the top screen now: remote control hands its pictures over to the tiles, and the tiles film by themselves again when it stops (`bin/top_feed.py`).

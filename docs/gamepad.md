@@ -12,4 +12,6 @@
 
 **Sticks and triggers.** `rsinput` reports them in every packet, which would overwrite the written value within milliseconds. While a tile holds an axis, its `fuzz` (`EVIOCSABS`) is set wider than the axis, and the kernel then drops the real stick's reports. It is restored on release, when the bottom screen stops, one second after the last request, and at the next start if the service had been killed.
 
+**Listening, for macros.** The root service reads the same node and translates it into tile actions. To keep the game out, it takes the node with `EVIOCGRAB`, which works because Armada's InputPlumber shares it; the kernel lets go as soon as the file is closed, even if the service is killed. It waits for every button to be up before taking or giving back, and stops if the bottom screen has not renewed its request for four seconds.
+
 **Tested** in a virtual machine (Linux 7.0) with a `uinput` device that behaves like `rsinput`, with a shared and an exclusive reader: presses arrive within about 5 ms, last as long as asked, and a held stick shows no wrong value while the real one keeps reporting.
