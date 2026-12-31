@@ -335,8 +335,6 @@ class Hands:
         elif kind == "s":
             side, _, way = rest.partition(":")
             self.gamepad.stick(side, way, down)
-        elif kind == "y":
-            self.gamepad.turn(rest, down)
         elif kind == "p":
             finger = self.finger()
             if finger:

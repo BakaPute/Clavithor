@@ -114,8 +114,7 @@ La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page es
 **Accès → Touches → Modifier**, puis touche l'endroit où tu veux une case. Tu choisis d'abord **le type**, et seulement ensuite ses touches :
 
 - **Clavier, pavé numérique, souris**
-- **Manette** : boutons, croix, gâchettes, sticks. C'est la manette de la Thor elle-même qui répond, le jeu ne voit pas de deuxième joueur. Si un jeu ne réagit pas, l'interrupteur **À part** crée une deuxième manette
-- **Gyroscope** : pencher, tourner, rouler
+- **Manette** : boutons, croix, gâchettes, sticks. C'est la manette de la Thor elle-même qui répond, le jeu ne voit pas de deuxième joueur
 - **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
 - **Carte** : la mini-carte déjà découpée dans **Accès → Carte** ; si elle n'existe pas encore, tu la découpes et elle est retenue aux deux endroits
 - **Écran du haut** : n'importe quel autre morceau du jeu, en direct, et touchable si tu veux

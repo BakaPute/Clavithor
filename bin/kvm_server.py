@@ -12,6 +12,7 @@ import os
 import re
 import resource
 import secrets
+import signal
 import ssl
 import sys
 import tempfile
@@ -604,6 +605,7 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     stop = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())  # rendre à gamescope ses tampons avant de partir
     state.auth.save(kvm_control.FLAG)
     state.quit = stop
     boost.tell(False)

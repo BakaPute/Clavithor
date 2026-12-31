@@ -75,9 +75,6 @@ def _boxes(category: str) -> list[tuple]:
             put("g:" + name, 1022 - 45 + x * 92, 292 - 45 + y * 92, 90, 90, "", True)
         cross(lambda way: "s:L:" + way, 390, 562, 84, "g:LeftStick")
         cross(lambda way: "s:R:" + way, 822, 562, 84, "g:RightStick")
-    elif category == "gyro":
-        for way, x, y in (("up", 446, 30), ("left", 116, 170), ("right", 776, 170), ("down", 446, 310), ("rollleft", 116, 500), ("rollright", 776, 500)):
-            put("y:" + way, x, y, 320, 120)
     elif category == "other":
         for i, (name, items) in enumerate(pad_items.READY):
             put(items, (i % 4) * 306, (i // 4) * 104 + 40, 294, 94, name)
@@ -92,7 +89,6 @@ class PadsPage:
     def _pads_init(self) -> None:
         self.pads = pads.Pads(os.path.join(os.path.dirname(core.CONFIG_PATH), "pads.json"))
         self.gamepad = gamepad.Gamepad(gamepad.Link(lambda: U.GLib.idle_add(self._pad_link_changed)))
-        self.gamepad.bus.forced = bool(self.prefs["pad_apart"])
         self.hands = pads.Hands(lambda: self.bridge, self.gamepad, self._pad_finger, lambda name: U.GLib.idle_add(self._pad_command, name))
         self.player = pads.Player(lambda item, down: self.hands.act(item, down))
         self._pads_edit = False
@@ -134,9 +130,7 @@ class PadsPage:
 
     def _pad_link_changed(self) -> bool:
         link = self.gamepad.bus
-        self.logger.log(core.DebugCode.UINPUT_OK if link.way else core.DebugCode.ERR_UINPUT_SETUP, f"gamepad: {link.way or 'none'} {link.name} {link.error}")
-        if link.way == "apart" and not link.forced:
-            self.say("La manette de la Thor ne répond pas : manette à part utilisée", 5.0)
+        self.logger.log(core.DebugCode.UINPUT_OK if link.up else core.DebugCode.ERR_UINPUT_SETUP, f"gamepad: {link.name} {link.error}")
         return self._redraw()
 
     def _pads_leave(self) -> None:
@@ -323,7 +317,7 @@ class PadsPage:
         if kind == "k":
             code = int(rest)
             return "keypad" if code in pad_items.KEYPAD_NAMES else "other" if code in dict((c, n) for n, c in pad_items.MEDIA) else "keyboard"
-        return {"m": "mouse", "v": "mouse", "g": "pad", "s": "pad", "y": "gyro", "a": "other"}.get(kind, "keyboard")
+        return {"m": "mouse", "v": "mouse", "g": "pad", "s": "pad", "a": "other"}.get(kind, "keyboard")
 
     def _tile_copy(self) -> None:
         new = self.pads.duplicate(self._layout()["tiles"], self._tile)
@@ -399,13 +393,7 @@ class PadsPage:
             for side, y in (("L", 470), ("R", 546)):
                 out.append(Widget("stick_" + side, 476, y, 288, 66, "button", "Stick gauche complet" if side == "L" else "Stick droit complet",
                                   lambda side=side: self._keep_stick(side)))
-            out.append(Widget("pad_apart", 476, 622, 288, 60, "switch", "À part", self._flip_apart, lambda: self.gamepad.bus.forced))
         return out
-
-    def _flip_apart(self) -> None:
-        """Si les jeux ne réagissent pas à la manette de la Thor : une deuxième manette, vue à part."""
-        self.pref("pad_apart", not self.prefs["pad_apart"])
-        self.gamepad.bus.force(self.prefs["pad_apart"])
 
     def _show_category(self, key: str) -> None:
         self._category = key
@@ -1105,13 +1093,10 @@ class PadsPage:
                 U.text(cr, label, 14 + x, 252 + 410, 20, U.SUB, bold=False)
             self.gamepad.ready()
             link = self.gamepad.bus
-            line, ink = {"relay": ("Manette de la Thor : prête", U.GREEN), "bus": ("Manette de la Thor : prête", U.GREEN)}.get(
-                link.way, ("Manette à part : le jeu la voit comme une deuxième manette", U.AMBER) if link.way == "apart" else ("Recherche de la manette…", U.SUB))
+            line, ink = ("Manette de la Thor : prête", U.GREEN) if link.up else ("Manette de la Thor : pas de réponse" if link.error else "Recherche de la manette…", U.AMBER)
             U.text(cr, line, U.W / 2, 252 + 176, 20, ink, bold=False, max_w=500)
             if link.error:
                 U.text(cr, link.error, U.W / 2, 252 + 202, 16, U.SUB, bold=False, max_w=500)
-        elif self._category == "gyro":
-            U.text(cr, "La console fait comme si tu la penchais, tant que tu appuies.", U.W / 2, 252 + 468, 22, U.SUB, bold=False)
         elif self._category == "other":
             for label, y in (("RACCOURCIS", 18), ("SON ET MUSIQUE", 294), ("OMNITHOR", 456)):
                 U.text(cr, label, U.M + 8, 252 + y, 20, U.SUB, "l")

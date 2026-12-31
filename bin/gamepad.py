@@ -1,39 +1,39 @@
 """La manette de la Thor, commandée depuis l'écran du bas.
 
-Armada fait passer la vraie manette par InputPlumber, qui accepte aussi des événements envoyés par un programme. Ils
-sortent par la même manette virtuelle : le jeu ne voit pas de deuxième joueur. Sticks : -1 à 1, vers le bas = positif."""
+Un appui est écrit dans la manette physique elle-même (/dev/input/eventN), par la partie administrateur : le noyau le
+transmet comme un vrai bouton, à Armada puis à Steam puis au jeu, qui ne voit donc pas de deuxième joueur.
+InputPlumber a bien une commande pour cela, SendEvent, mais jusqu'à la 0.83 au moins elle plante à chaque appel (un
+envoi « bloquant » dans une tâche asynchrone) et ne répond jamais. Il n'y a donc pas de gyroscope ici.
+Sticks : -1 à 1, vers le bas = positif."""
 from __future__ import annotations
 
 import fcntl
+import glob
 import json
 import math
 import os
 import queue
-import re
 import socket
 import struct
 import threading
 import time
 
-import finger
 import pad_items
+from finger import EV_ABS, EV_KEY, EV_SYN, EVENT
 
-SERVICE = "org.shadowblip.InputPlumber"
-ROOT = "/org/shadowblip/InputPlumber"
-IFACE = "org.shadowblip.Input.CompositeDevice"
 STICKS = {"L": "Gamepad:Axis:LeftStick", "R": "Gamepad:Axis:RightStick"}
 TRIGGERS = {"L": "LeftTrigger", "R": "RightTrigger"}
 WAYS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
-# (tangage, roulis, lacet), en radians par seconde
-TURNS = {"up": (1, 0, 0), "down": (-1, 0, 0), "left": (0, 0, 1), "right": (0, 0, -1), "rollleft": (0, -1, 0), "rollright": (0, 1, 0)}
-TURN_SPEED = 1.6
-AGAIN_S = 0.03       # un stick tenu est répété : le moindre frémissement du vrai stick l'effacerait
-GYRO_AGAIN_S = 0.01  # le vrai capteur parle sans arrêt
-
-
-EVENTS = {*STICKS.values(), "Gyroscope:Center", *(f"Gamepad:Trigger:{t}" for t in TRIGGERS.values()),
-          *(f"Gamepad:Button:{b}" for b in pad_items.BUTTONS)}
+AGAIN_S = 0.1        # un stick tenu est redemandé : sans nouvelles, la partie administrateur le relâche
+EVENTS = {*STICKS.values(), *(f"Gamepad:Trigger:{t}" for t in TRIGGERS.values()), *(f"Gamepad:Button:{b}" for b in pad_items.BUTTONS)}
 RELAY = "/run/omnithor-pad.sock"
+
+# Les codes du pilote rsinput. BTN_NORTH et BTN_WEST y sont donnés par leur place, et Armada les échange (carte « ayn2 »)
+KEYS = {"South": 0x130, "East": 0x131, "West": 0x133, "North": 0x134, "LeftBumper": 0x136, "RightBumper": 0x137, "Select": 0x13A,
+        "Start": 0x13B, "Guide": 0x13C, "LeftStick": 0x13D, "RightStick": 0x13E, "QuickAccess": 0x116,
+        "DPadUp": 0x220, "DPadDown": 0x221, "DPadLeft": 0x222, "DPadRight": 0x223}
+AXES = {STICKS["L"]: (0x00, 0x01), STICKS["R"]: (0x03, 0x04), "Gamepad:Trigger:LeftTrigger": (0x02,), "Gamepad:Trigger:RightTrigger": (0x05,)}
+SOUTH = 0x130
 
 
 def allowed(event, value) -> bool:
@@ -43,79 +43,189 @@ def allowed(event, value) -> bool:
     if event.startswith("Gamepad:Button:"):
         return isinstance(value, bool)
     numbers = value if isinstance(value, (list, tuple)) else [value]
-    size = {"Gamepad:Axis": 2, "Gyroscope:Center": 3, "Gamepad:Trigger": 1}[event if event == "Gyroscope:Center" else event.rsplit(":", 1)[0]]
-    return len(numbers) == size and all(isinstance(n, (int, float)) and not isinstance(n, bool) and -10 <= n <= 10 for n in numbers)
+    return len(numbers) == len(AXES[event]) and all(isinstance(n, (int, float)) and not isinstance(n, bool) and -1 <= n <= 1 for n in numbers)
 
 
-class Bus:
-    """InputPlumber, par le bus du système. Chaque envoi attend la réponse : à utiliser hors du fil de l'écran."""
+def _has(bits: str, code: int) -> bool:
+    """Un bit d'un fichier « capabilities » : des mots de 64 bits en hexadécimal, le plus grand d'abord."""
+    words = bits.split()[::-1]
+    return code // 64 < len(words) and bool(int(words[code // 64], 16) >> code % 64 & 1)
 
-    def __init__(self) -> None:
-        self._bus = self._path = None
-        self.name = self.error = ""
 
-    def _call(self, path: str, iface: str, method: str, args, seconds: float = 1.0):
-        from gi.repository import Gio
-        return self._bus.call_sync(SERVICE, path, iface, method, args, None, Gio.DBusCallFlags.NO_AUTO_START, int(seconds * 1000), None)
+def find_real(sys_dir: str = "/sys/class/input", dev_dirs=("/dev/input", "/dev/inputplumber/sources")) -> tuple[str, str]:
+    """(chemin, nom) de la manette de la console : ni une manette virtuelle, ni une manette branchée ou Bluetooth."""
+    found = []
+    for folder in glob.glob(os.path.join(glob.escape(sys_dir), "event*")):
+        def read(name):
+            try:
+                with open(os.path.join(folder, "device", name), errors="replace") as f:
+                    return f.read().strip()
+            except OSError:
+                return ""
+        real = os.path.realpath(folder)
+        if "/virtual/" in real or read("id/bustype") in ("0003", "0005") or not _has(read("capabilities/key"), SOUTH) \
+                or not _has(read("capabilities/abs"), 0):
+            continue
+        path = next((p for p in (os.path.join(d, os.path.basename(folder)) for d in dev_dirs) if os.path.exists(p)), "")
+        if path:
+            found.append((not read("phys").startswith("rsinput"), path, read("name")))
+    return min(found)[1:] if found else ("", "")
+
+
+class RealPad:
+    """Écrit dans la manette physique. Le pilote ne signale un bouton que lorsqu'il change : l'appui tient tout seul.
+    Un stick, lui, envoie sa position sans arrêt. Tant qu'une case le tient, le noyau est réglé (« fuzz ») pour ignorer
+    ce que dit le vrai ; ce réglage est toujours rendu, au plus tard une seconde après la dernière demande."""
+
+    KEEP_S = 1.0
+
+    def __init__(self, find=find_real) -> None:
+        self._find, self.fd, self.name, self.error = find, None, "", ""
+        self.keys: set[int] = set()
+        self.held: dict[int, float] = {}          # axe tenu : moment de la dernière demande
+        self.held_value: dict[int, int] = {}
+        self.range: dict[int, tuple[int, ...]] = {}
+        self._lock = threading.RLock()
+        self._thread: threading.Thread | None = None
 
     def find(self) -> bool:
-        """La manette, parmi les appareils d'InputPlumber : leur numéro change après une veille ou un branchement."""
-        from gi.repository import Gio, GLib
-        try:
-            self._bus = self._bus or Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-            tree = self._call(ROOT, "org.freedesktop.DBus.Introspectable", "Introspect", None).unpack()[0]
-            nodes = sorted(set(re.findall(r'<node name="(CompositeDevice\d+)"', tree))) or ["CompositeDevice0"]
-            best = None
-            for node in nodes:
-                path = f"{ROOT}/{node}"
-                try:
-                    known = self._call(path, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (IFACE,)), 2.0).unpack()[0]
-                except GLib.Error:  # une propriété réservée suffit à tout refuser : le nom seul est public
-                    try:
-                        ask = GLib.Variant("(ss)", (IFACE, "Name"))
-                        known = {"Name": self._call(path, "org.freedesktop.DBus.Properties", "Get", ask, 2.0).unpack()[0]}
-                    except GLib.Error as err:
-                        self.error = err.message
-                        continue
-                able = "Gamepad:Button:South" in (known.get("TargetCapabilities") or known.get("Capabilities") or [])
-                if best is None or able and not best[0]:
-                    best = (able, path, str(known.get("Name") or node))
-            if best:
-                _, self._path, self.name = best
+        with self._lock:
+            if self.fd is not None:
                 return True
-            self.error = self.error or "aucune manette chez InputPlumber"
-        except GLib.Error as err:
-            self.error = err.message
+            path, name = self._find()
+            if not path:
+                self.error = "manette introuvable"
+                return False
+            try:
+                self.fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+                for code in (c for codes in AXES.values() for c in codes):
+                    value, low, high, fuzz, flat, res = struct.unpack("6i", fcntl.ioctl(self.fd, 0x80184540 + code, bytes(24)))  # EVIOCGABS
+                    broken = fuzz >= high - low   # laissé par un arrêt brutal de ce programme
+                    self.range[code] = (low, high, (30 if code in (2, 5) else 0) if broken else fuzz, flat, res)
+                    if broken:
+                        self._ignore(code, value, False)
+            except OSError as err:
+                self._lost(err)
+                return False
+            self.name, self.error = name, ""
+            return True
+
+    def _ignore(self, code: int, value: int, on: bool) -> None:
+        """on : le noyau garde cette valeur, quoi que dise le vrai stick."""
+        low, high, fuzz, flat, res = self.range[code]
+        fcntl.ioctl(self.fd, 0x401845C0 + code, struct.pack("6i", value, low, high, 8 * (high - low) if on else fuzz, flat, res))  # EVIOCSABS
+
+    def _lost(self, err) -> None:
+        self.error = str(err)
+        fd, self.fd = self.fd, None
+        self.keys.clear()
+        self.held.clear()
+        self.held_value.clear()
+        if fd is not None:
+            os.close(fd)
+
+    def _write(self, events) -> bool:
+        for _ in range(2):  # la manette a pu changer de numéro après une veille
+            if not self.find():
+                return False
+            try:
+                axes = [(code, value) for kind, code, value in events if kind == EV_ABS]
+                for code, value in axes:
+                    if code in self.held:
+                        self._ignore(code, self.held_value.get(code, 0), False)
+                os.write(self.fd, b"".join(EVENT.pack(0, 0, *e) for e in events) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+                for code, value in axes:
+                    if code in self.held:
+                        self._ignore(code, value, True)
+                        self.held_value[code] = value
+                self.error = ""
+                return True
+            except OSError as err:
+                self._lost(err)
         return False
 
     def send(self, event: str, value) -> bool:
-        from gi.repository import GLib
-        if not self._path and not self.find():
+        name = event.rsplit(":", 1)[1]
+        with self._lock:
+            if event in AXES:
+                return self._place(AXES[event], value if isinstance(value, (list, tuple)) else (value,))
+            if name in KEYS:
+                (self.keys.add if value else self.keys.discard)(KEYS[name])
+                return self._write([(EV_KEY, KEYS[name], int(value))])
+        if name in TRIGGERS.values():  # la course de la gâchette suffit
+            return True
+        return chord(event) if value else True
+
+    def _place(self, codes, values) -> bool:
+        if not self.find():
             return False
-        kind = "b" if isinstance(value, bool) else "ad" if isinstance(value, (tuple, list)) else "d"
-        args = GLib.Variant("(sv)", (event, GLib.Variant(kind, value)))
-        for again in (False, True):
-            try:
-                self._call(self._path, IFACE, "SendEvent", args)
-                self.error = ""
+        raws = [round(v * self.range[code][1] if v >= 0 else -v * self.range[code][0]) for code, v in zip(codes, values)]
+        now = time.monotonic()
+        if any(raws):
+            if [self.held_value.get(code) if code in self.held else None for code in codes] == raws:
+                self.held.update(dict.fromkeys(codes, now))   # déjà là : seulement prolonger
                 return True
-            except GLib.Error as err:  # l'appareil a pu changer de numéro
-                self.error = err.message
-                if again or not self.find():
-                    return False
+            self.held.update(dict.fromkeys(codes, now))
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._expire, name="pad-hold", daemon=True)
+                self._thread.start()
+            return self._write([(EV_ABS, code, raw) for code, raw in zip(codes, raws)])
+        return self._let_go([code for code in codes if code in self.held])
+
+    def _let_go(self, codes) -> bool:
+        if not codes:
+            return True
+        try:
+            for code in codes:
+                self._ignore(code, self.held_value.pop(code, 0), False)
+                self.held.pop(code)
+        except OSError as err:
+            self._lost(err)
+            return True                                       # disparue : plus rien n'est tenu
+        return self._write([(EV_ABS, code, 0) for code in codes])
+
+    def _expire(self) -> None:
+        while True:
+            time.sleep(self.KEEP_S / 4)
+            with self._lock:
+                old = time.monotonic() - self.KEEP_S
+                self._let_go([code for code, asked in self.held.items() if asked < old])
+                if not self.held:
+                    self._thread = None
+                    return
+
+    def release(self) -> None:
+        with self._lock:
+            if self.fd is not None:
+                keys = [(EV_KEY, code, 0) for code in self.keys]
+                self.keys.clear()
+                if keys:
+                    self._write(keys)
+                self._let_go(list(self.held))
+
+
+def chord(event: str) -> bool:
+    """L4, L5, R4, R5 : la Thor n'a pas ces boutons. InputPlumber sait les donner à Steam, mais seulement en appui bref."""
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        bus.call_sync("org.shadowblip.InputPlumber", "/org/shadowblip/InputPlumber/CompositeDevice0", "org.shadowblip.Input.CompositeDevice",
+                      "SendButtonChord", GLib.Variant("(as)", ([event],)), None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None)
+        return True
+    except Exception:  # sans conséquence pour les autres boutons
         return False
 
 
 class Relay:
-    """Côté administrateur : transmet à InputPlumber ce que demande l'écran du bas. InputPlumber demande son avis au
-    service des autorisations à chaque événement ; l'administrateur, lui, passe toujours, et sans remplir le journal."""
+    """Côté administrateur : reçoit les appuis de l'écran du bas, et de lui seul, et les écrit dans la manette."""
 
-    def __init__(self, owner: int, path: str = RELAY, bus=None) -> None:
-        self.path, self.bus = path, bus or Bus()
+    def __init__(self, owner: int, path: str = RELAY, pad=None) -> None:
+        self.path, self.pad = path, pad or RealPad()
         try:
             os.unlink(path)
         except FileNotFoundError:
             pass
+        self.pad.find()  # rend aussi aux sticks leur réglage, si ce programme avait été tué
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         old = os.umask(0o177)
         try:
@@ -137,25 +247,25 @@ class Relay:
     def _talk(self, link: socket.socket) -> None:
         rest, told = b"", None
         with link:
-            while True:
-                try:
+            try:
+                while True:
                     data = link.recv(16384)
-                except OSError:
-                    return
-                if not data or len(rest) > 65536:
-                    return
-                *lines, rest = (rest + data).split(b"\n")
-                for event, value in latest(lines):
-                    ok = self.bus.find() if event is None else self.bus.send(event, value)
-                    now = {"ok": ok, "name": self.bus.name, "error": "" if ok else self.bus.error[:200]}
-                    if now != told or event is None:
-                        told = now
-                        try:
+                    if not data or len(rest) > 65536:
+                        return
+                    *lines, rest = (rest + data).split(b"\n")
+                    for event, value in latest(lines):
+                        ok = self.pad.find() if event is None else self.pad.send(event, value) or not self.pad.error
+                        now = {"ok": ok, "name": self.pad.name, "error": "" if ok else self.pad.error[:200]}
+                        if now != told or event is None:
+                            told = now
                             link.sendall(json.dumps(now).encode() + b"\n")
-                        except OSError:
-                            return
+            except OSError:
+                return
+            finally:
+                self.pad.release()  # l'écran du bas s'est arrêté : rien ne reste appuyé
 
     def close(self) -> None:
+        self.pad.release()
         self.server.close()
         try:
             os.unlink(self.path)
@@ -186,175 +296,78 @@ def latest(lines) -> list[tuple]:
     return found
 
 
-class ApartPad:
-    """Une deuxième manette, de type Xbox 360, si celle de la Thor n'est pas joignable. Le jeu la voit à part."""
-
-    KEYS = {"South": 0x130, "East": 0x131, "West": 0x133, "North": 0x134, "LeftBumper": 0x136, "RightBumper": 0x137, "Select": 0x13A,
-            "Start": 0x13B, "Guide": 0x13C, "LeftStick": 0x13D, "RightStick": 0x13E}
-    HATS = {"DPadLeft": (0x10, -1), "DPadRight": (0x10, 1), "DPadUp": (0x11, -1), "DPadDown": (0x11, 1)}
-    AXES = {STICKS["L"]: (0x00, 0x01), STICKS["R"]: (0x03, 0x04)}
-    PULLS = {"Gamepad:Trigger:LeftTrigger": 0x02, "Gamepad:Trigger:RightTrigger": 0x05}
-
-    def __init__(self, fd: int | None = None) -> None:
-        self.fd = self._create() if fd is None else fd
-
-    def _create(self) -> int:
-        fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-        try:
-            fcntl.ioctl(fd, finger.UI_SET_EVBIT, finger.EV_KEY)
-            for code in self.KEYS.values():
-                fcntl.ioctl(fd, finger.UI_SET_KEYBIT, code)
-            fcntl.ioctl(fd, finger.UI_SET_EVBIT, finger.EV_ABS)
-            axes = [(c, -32768, 32767, 16, 128) for pair in self.AXES.values() for c in pair]
-            axes += [(c, 0, 255, 0, 0) for c in self.PULLS.values()] + [(0x10, -1, 1, 0, 0), (0x11, -1, 1, 0, 0)]
-            for code, *_ in axes:
-                fcntl.ioctl(fd, finger.UI_SET_ABSBIT, code)
-            fcntl.ioctl(fd, finger.UI_DEV_SETUP, struct.pack("=4H80sI", 3, 0x045E, 0x028E, 0x110, b"Microsoft X-Box 360 pad", 0))
-            for code, low, high, fuzz, flat in axes:
-                fcntl.ioctl(fd, finger.UI_ABS_SETUP, struct.pack("=H2x6i", code, 0, low, high, fuzz, flat, 0))
-            fcntl.ioctl(fd, finger.UI_DEV_CREATE)
-        except OSError:
-            os.close(fd)
-            raise
-        return fd
-
-    def events(self, event: str, value) -> list[tuple[int, int, int]]:
-        name = event.rsplit(":", 1)[1]
-        if event in self.AXES:
-            return [(finger.EV_ABS, code, round(max(-1.0, min(1.0, v)) * 32767)) for code, v in zip(self.AXES[event], value)]
-        if event in self.PULLS:
-            return [(finger.EV_ABS, self.PULLS[event], round(max(0.0, min(1.0, value)) * 255))]
-        if name in self.HATS:
-            code, way = self.HATS[name]
-            return [(finger.EV_ABS, code, way if value else 0)]
-        return [(finger.EV_KEY, self.KEYS[name], int(value))] if name in self.KEYS and event.startswith("Gamepad:Button:") else []
-
-    def send(self, event: str, value) -> None:
-        events = self.events(event, value)
-        if events:
-            os.write(self.fd, b"".join(finger.EVENT.pack(0, 0, *e) for e in events) + finger.EVENT.pack(0, 0, finger.EV_SYN, 0, 0))
-
-    def close(self) -> None:
-        try:
-            fcntl.ioctl(self.fd, finger.UI_DEV_DESTROY)
-        except OSError:
-            pass
-        os.close(self.fd)
-
-
 class Link:
-    """Le chemin vers la manette, vu de l'écran du bas : la partie administrateur, sinon le bus directement, sinon une
-    manette à part. send() ne bloque jamais."""
+    """Le chemin vers la partie administrateur, vu de l'écran du bas. send() ne bloque jamais."""
 
-    def __init__(self, on_change=lambda: None, path: str = RELAY, bus=Bus, apart=ApartPad) -> None:
-        self.on_change, self.path, self._new_bus, self._new_apart = on_change, path, bus, apart
-        self.way = ""            # "relay", "bus" ou "apart"
+    def __init__(self, on_change=lambda: None, path: str = RELAY) -> None:
+        self.on_change, self.path = on_change, path
+        self.up = False
         self.name = self.error = ""
-        self.forced = False      # manette à part, choisie par l'utilisateur
         self._jobs: queue.Queue = queue.Queue()
-        self._apart = self._socket = self._bus = None
+        self._socket: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._try_at = self._open_at = 0.0
 
     def ready(self) -> bool:
-        """Se prépare sans attendre ; vrai dès qu'un chemin marche."""
-        if not self.way and time.monotonic() >= self._try_at:
-            self._try_at = time.monotonic() + 5
-            self._put(None, None)
-        return bool(self.way)
+        """Se prépare sans attendre ; vrai dès que la manette répond."""
+        if not self.up and time.monotonic() >= self._try_at:
+            self._try_at = time.monotonic() + 3
+            self.send(None, None)
+        return self.up
 
-    def send(self, event: str, value) -> None:
-        self._put(event, value)
-
-    def _put(self, event, value) -> None:
+    def send(self, event, value) -> None:
         self._jobs.put((event, value))
         if self._thread is None:
             self._thread = threading.Thread(target=self._work, name="pad-link", daemon=True)
             self._thread.start()
 
-    def force(self, apart: bool) -> None:
-        self.forced, self._socket, self.way, self._try_at = apart, None, "", 0.0
-        self.ready()
-
-    def _set(self, way: str, name: str = "", error: str = "") -> None:
-        if (way, name, error) != (self.way, self.name, self.error):
-            self.way, self.name, self.error = way, name, error
+    def _set(self, up: bool, name: str = "", error: str = "") -> None:
+        if (up, name, error) != (self.up, self.name, self.error):
+            self.up, self.name, self.error = up, name, error
             self.on_change()
 
     def _open(self) -> None:
-        """Choisit un chemin."""
-        problem = ""
-        if self._apart and not self.forced:  # la vraie manette d'abord ; pas deux manettes dans le jeu
-            self.close()
-        if not self.forced:
-            try:
-                link = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                link.settimeout(6)
-                link.connect(self.path)
-                link.sendall(b'{"e": null}\n')
-                said = json.loads(link.makefile("rb").readline() or b"{}")
-                if said.get("ok"):
-                    link.settimeout(1)
-                    self._socket = link
-                    threading.Thread(target=self._listen, args=(link,), daemon=True).start()
-                    return self._set("relay", said.get("name", ""))
-                problem = said.get("error", "")
-                link.close()
-            except (OSError, ValueError) as err:
-                problem = str(err)
-            self._bus = self._new_bus()
-            if self._bus.find():
-                return self._set("bus", self._bus.name)
-            problem = self._bus.error or problem
+        link = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
-            self._apart = self._apart or self._new_apart()
-            self._set("apart", "", problem)
-        except OSError as err:
-            self._set("", "", problem or str(err))
-
-    def _listen(self, link: socket.socket) -> None:
-        """La partie administrateur dit si un envoi a été refusé."""
+            link.settimeout(3)
+            link.connect(self.path)
+            link.sendall(b'{"e": null}\n')
+            answers = link.makefile("rb")
+            said = json.loads(answers.readline() or b"{}")
+        except (OSError, ValueError) as err:
+            link.close()
+            return self._set(False, "", str(err))
         link.settimeout(None)
+        self._socket = link
+        threading.Thread(target=self._listen, args=(link, answers), daemon=True).start()
+        self._set(bool(said.get("ok")), said.get("name", ""), said.get("error", ""))
+
+    def _listen(self, link: socket.socket, answers) -> None:
         try:
-            for line in link.makefile("rb"):
+            for line in answers:
                 said = json.loads(line)
-                if not said.get("ok") and self._socket is link:
-                    self._refused(said.get("error", ""))
+                self._set(bool(said.get("ok")), said.get("name", ""), said.get("error", ""))
         except (OSError, ValueError):
             pass
         if self._socket is link:  # Decky redémarre
-            self._socket, self.way = None, ""
-
-    def _refused(self, error: str) -> None:
-        self._socket = self._bus = None
-        try:
-            self._apart = self._apart or self._new_apart()
-            self._set("apart", "", error)
-        except OSError:
-            self._set("", "", error)
+            self._socket = None
+            self._set(False)
 
     def _work(self) -> None:
         while True:
             event, value = self._jobs.get()
-            if not self.way and (event is None or time.monotonic() >= self._open_at):
+            if self._socket is None and (event is None or time.monotonic() >= self._open_at):
                 self._open()
                 self._open_at = time.monotonic() + 3  # sans manette, chaque appui n'attend pas à nouveau
-            if event is None or not self.way:
-                continue
-            try:
-                if self.way == "relay" and self._socket:
-                    self._socket.sendall(json.dumps({"e": event, "v": value}).encode() + b"\n")
-                elif self.way == "bus" and not self._bus.send(event, value):
-                    self._refused(self._bus.error)
-                if self.way == "apart":
-                    self._apart.send(event, value)
-            except OSError:
-                self._socket, self.way = None, ""
-
-    def close(self) -> None:
-        if self._apart:
-            self._apart.close()
-            self._apart = None
+                if event is None:
+                    continue
+            link = self._socket
+            if link:
+                try:
+                    link.sendall(json.dumps({"e": event, "v": value}).encode() + b"\n")
+                except OSError:
+                    self._socket = None
+                    self._set(False)
 
 
 class Gamepad:
@@ -363,7 +376,6 @@ class Gamepad:
         self.buttons: set[str] = set()
         self.ways: dict[str, set[str]] = {"L": set(), "R": set()}
         self.free: dict[str, tuple] = {}  # stick à l'écran : sa position exacte
-        self.turns: set[str] = set()
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
 
@@ -376,6 +388,7 @@ class Gamepad:
             if name in TRIGGERS.values():  # la gâchette est analogique, et certains jeux ne lisent que sa course
                 self.bus.send("Gamepad:Trigger:" + name, 1.0 if down else 0.0)
             self.bus.send("Gamepad:Button:" + name, down)
+        self._run()
 
     def stick(self, side: str, way: str, down: bool) -> None:
         with self._lock:
@@ -404,17 +417,8 @@ class Gamepad:
     def _send_stick(self, side: str) -> None:
         self.bus.send(STICKS[side], tuple(float(v) for v in self._position(side)))
 
-    def turn(self, way: str, down: bool) -> None:
-        with self._lock:
-            (self.turns.add if down else self.turns.discard)(way)
-            self._send_turn()
-        self._run()
-
-    def _send_turn(self) -> None:
-        self.bus.send("Gyroscope:Center", tuple(float(TURN_SPEED * sum(TURNS[t][i] for t in self.turns)) for i in range(3)))
-
     def _busy(self) -> bool:
-        return bool(self.turns or self.free or self.ways["L"] or self.ways["R"])
+        return bool(self.buttons & set(TRIGGERS.values()) or self.free or self.ways["L"] or self.ways["R"])
 
     def _run(self) -> None:
         if self._busy() and not (self._thread and self._thread.is_alive()):
@@ -422,21 +426,17 @@ class Gamepad:
             self._thread.start()
 
     def _repeat(self) -> None:
-        sticks_at = 0.0
         while True:
             with self._lock:
                 if not self._busy():
                     self._thread = None
                     return
-                if time.monotonic() >= sticks_at:
-                    sticks_at = time.monotonic() + AGAIN_S
-                    for side in STICKS:
-                        if side in self.free or self.ways[side]:
-                            self._send_stick(side)
-                if self.turns:
-                    self._send_turn()
-                pause = GYRO_AGAIN_S if self.turns else AGAIN_S
-            time.sleep(pause)
+                for side in STICKS:
+                    if side in self.free or self.ways[side]:
+                        self._send_stick(side)
+                    if TRIGGERS[side] in self.buttons:
+                        self.bus.send("Gamepad:Trigger:" + TRIGGERS[side], 1.0)
+            time.sleep(AGAIN_S)
 
     def release(self) -> None:
         with self._lock:
@@ -447,6 +447,3 @@ class Gamepad:
                     self.free.pop(side, None)
                     self.ways[side].clear()
                     self._send_stick(side)
-            if self.turns:
-                self.turns.clear()
-                self._send_turn()

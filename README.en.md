@@ -105,8 +105,7 @@ The area is remembered for each game. The capture only runs while the page is sh
 **Quick → Keys → Edit**, then tap where you want a tile. You choose **the type** first, and only then its keys:
 
 - **Keyboard, numpad, mouse**
-- **Controller**: buttons, D-pad, triggers, sticks. The Thor's own controller answers, so the game sees no second player. If a game does not react, the **Separate** switch creates a second controller
-- **Gyroscope**: tilt, turn, roll
+- **Controller**: buttons, D-pad, triggers, sticks. The Thor's own controller answers, so the game sees no second player
 - **Touch**: a mini trackpad, a point or an area of the top screen
 - **Map**: the minimap already cut out in **Quick → Map**; if there is none yet, you cut it out and it is kept in both places
 - **Top screen**: any other part of the game, live, and touchable if you like

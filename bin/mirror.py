@@ -7,10 +7,13 @@ from __future__ import annotations
 import json
 import mmap
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
+
+import capture_stall
 
 FPS = 25
 SLOTS = 2
@@ -42,7 +45,7 @@ def fit(box, width: float, height: float, source=SOURCE_SIZE) -> tuple[int, int]
 # -- la capture, dans son propre programme -----------------------------------------------------------------
 def pipeline(src: dict, box, size: tuple[int, int]) -> str:
     # Une seule capture par format chez gamescope : on prend celui qui est en cours si le contrôle à distance filme déjà
-    read = src.get("desc") or f"pipewiresrc path={src['path']} do-timestamp=true keepalive-time=1000"
+    read = src.get("desc") or f"pipewiresrc path={src['path']} do-timestamp=true"  # sans « keepalive » : il garde un tampon de gamescope, qui n'en a que quatre
     return (f"{read} ! video/x-raw,format=(string){{NV12,BGRx}} ! identity name=entry ! "
             "queue max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream ! videocrop name=crop ! "
             f"videoconvert n-threads=2 ! videoscale n-threads=2 ! video/x-raw,format=BGRx,width={size[0]},height={size[1]},"
@@ -71,7 +74,8 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
     pipe.use_clock(Gst.SystemClock.obtain())
     pipe.set_start_time(Gst.CLOCK_TIME_NONE)  # comme le contrôle à distance : voir kvm_media.Capture
     pipe.set_base_time(0)
-    crop, state = pipe.get_by_name("crop"), {"due": 0.0, "slot": 0, "seen": 0, "wanted": list(box), "size": None, "done": None, "sent": []}
+    crop, state = pipe.get_by_name("crop"), {"due": 0.0, "slot": 0, "seen": 0, "wanted": list(box), "size": None, "done": None, "sent": [], "beat": 0}
+    watch = capture_stall.Watch(capture_stall.poker())
 
     def measured(_pad, info):
         event = info.get_event()
@@ -94,6 +98,7 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         return Gst.PadProbeReturn.OK
 
     def limited(_pad, _info):
+        watch.saw()
         now = time.monotonic()
         if now < state["due"] - 0.3 / FPS:
             return Gst.PadProbeReturn.DROP
@@ -134,6 +139,22 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
             pass
         return True
 
+    def look() -> bool:
+        if watch.step():  # bloquée : tout le monde lâche gamescope un instant, puis reprend
+            pipe.set_state(Gst.State.NULL)
+            state.update(seen=0, size=None, done=None)
+            GLib.timeout_add(int(watch.pause() * 1000), again)
+        elif state["seen"] and not watch.waiting:
+            state["beat"] = (state["beat"] + 1) % 4
+            if not state["beat"]:
+                tell(alive=True)  # l'écran est immobile, mais la capture marche
+        return True
+
+    def again() -> bool:
+        pipe.set_state(Gst.State.PLAYING)
+        GLib.timeout_add(300, wake)
+        return False
+
     def failed(_bus, message) -> None:
         if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
             tell(error=message.parse_error()[0].message if message.type == Gst.MessageType.ERROR else "capture arrêtée")
@@ -152,6 +173,8 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
         GLib.idle_add(loop.quit)
     threading.Thread(target=orders, daemon=True).start()
     GLib.timeout_add(300, wake)
+    GLib.timeout_add(250, look)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)  # tué net, il garderait ses tampons
     if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
         raise RuntimeError("capture refusée")
     try:
@@ -222,6 +245,9 @@ class Mirror:
             if "frame" in said:
                 self.box = said.get("box") or list(self.wanted[0] if self.wanted else (0, 0, 1, 1))
                 self._slot, self.frame_at, self.message = said["frame"], time.monotonic(), ""
+            elif said.get("alive"):
+                self.frame_at = time.monotonic()
+                continue
             else:
                 self.message = str(said.get("error") or said.get("progress") or "")[:160]
             self.on_frame()
@@ -257,9 +283,10 @@ class Mirror:
     @staticmethod
     def _end(proc) -> None:
         try:
-            proc.wait(timeout=3)
+            proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+            capture_stall.ask()  # il emporte ses tampons : tout le monde repart avec des neufs
 
 
 if __name__ == "__main__":

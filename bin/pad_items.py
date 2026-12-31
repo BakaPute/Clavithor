@@ -2,7 +2,7 @@
 
   k:30         touche du clavier (code Linux)         m:left, m:up…   bouton ou molette de la souris
   v:left…      bouger la souris                       g:South…        bouton de la manette
-  s:L:up       stick dans une direction               y:left…         tourner, vu par le gyroscope
+  s:L:up       stick dans une direction               y:left…         gyroscope, de la 1.4.0 : sans effet
   p:0.51,0.32  toucher un point de l'écran du haut    a:page:map      action d'OmniThor
 """
 from __future__ import annotations
@@ -35,13 +35,12 @@ TYPES = (("keyboard", "Clavier", "Lettres, chiffres, F1 à F12, Ctrl, Alt…", "
          ("keypad", "Pavé numérique", "Les chiffres et les opérations", "select"),
          ("mouse", "Souris", "Clics, molette, mouvements", "trackpad"),
          ("pad", "Manette", "Boutons, croix, sticks et gâchettes", "game"),
-         ("gyro", "Gyroscope", "Pencher et tourner la console", "undo"),
          ("touch", "Tactile", "Pavé tactile, point ou zone du haut", "top"),
          ("map", "Carte", "La mini-carte du jeu", "windows"),
          ("view", "Écran du haut", "N'importe quel morceau du jeu, en direct", "camera"),
          ("macro", "Macro", "Une suite d'appuis, enregistrée ou montée", "play"),
          ("other", "Autre", "Raccourcis, son, pages d'OmniThor", "quick"))
-MIXED = ("keyboard", "keypad", "mouse", "pad", "gyro", "other")  # ceux qui se combinent
+MIXED = ("keyboard", "keypad", "mouse", "pad", "other")  # ceux qui se combinent
 
 
 def ready_name(items) -> str:

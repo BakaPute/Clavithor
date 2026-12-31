@@ -402,7 +402,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
-                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list", "pad_apart": False,
+                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list",
                       "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
@@ -742,7 +742,6 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def cleanup(self) -> None:
         self.receiver.stop()
         self._pads_release()
-        self.gamepad.bus.close()
         for live in self._tile_mirrors.values():
             live.stop()
         self.mirror.stop()
@@ -771,7 +770,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             return
         except OSError:
             pass
-        if self.gamepad.ready() and self.gamepad.bus.way != "apart":
+        if self.gamepad.ready():
             button = "Guide" if which == "steam" else "QuickAccess"
             self.gamepad.button(button, True)
             GLib.timeout_add(80, lambda: self.gamepad.button(button, False) and False)

@@ -18,6 +18,7 @@ gi.require_version("GstWebRTC", "1.0")
 gi.require_version("GstSdp", "1.0")
 from gi.repository import Gio, GLib, Gst, GstSdp, GstWebRTC  # noqa: E402
 
+import capture_stall  # noqa: E402
 import kvm_audio  # noqa: E402
 import rtp_delay  # noqa: E402
 
@@ -530,6 +531,7 @@ class Capture:
         self._handlers: list = []
         self._leave_at: float | None = None  # écran caché : le moment d'arrêter sa capture
         self.still = False  # la capture marche, mais l'écran est immobile et n'a encore rien envoyé
+        self._watch = capture_stall.Watch(capture_stall.poker()) if limit and names == ("top",) else None
         self._change = threading.Condition()
         self._thread = threading.Thread(target=self._run, name="kvm-capture", daemon=True)
         self._thread.start()
@@ -574,7 +576,7 @@ class Capture:
         while True:
             with self._change:
                 if not self._closed and self._wanted == self._running:
-                    self._change.wait(0.1 if self._running and not self._complete() else 1.0)
+                    self._change.wait(0.1 if self._running and not self._complete() else 0.25 if self._running and self._watch else 1.0)
                 now = time.monotonic()
                 if self._leave_at and now > self._leave_at:
                     self._wanted, self._leave_at = None, None
@@ -596,6 +598,11 @@ class Capture:
             broken = self._failure()
             if self._complete() and not broken:
                 tries, self.still = 0, False
+                if self._watch and self._watch.step():  # bloquée : voir capture_stall
+                    self._guard(self._stop)
+                    time.sleep(self._watch.pause())
+                    self._guard(self._start, wanted, 0)
+                    began, nudged = time.monotonic(), 0.0
                 continue
             # Raccordée mais sans image : l'écran est immobile. Une seule relance, avec l'autre format, puis on patiente.
             linked = not broken and all(self._linked(name) for name in self._active())
@@ -661,6 +668,8 @@ class Capture:
     def _start(self, settings: dict, attempt: int) -> None:
         self._first, self._waiting, self._entered = set(), set(self.names), {}
         self._unknown_shift = set(self.names)
+        if self._watch:
+            self._watch.last = None
         pipe = Gst.parse_launch(self.describe(self.names, settings, attempt))
         # l'horloge du système, jamais celle d'un flux : gamescope arrête la sienne quand l'image est immobile
         pipe.use_clock(Gst.SystemClock.obtain())
@@ -757,6 +766,8 @@ class Capture:
             now, buffer = time.monotonic(), info.get_buffer()
             repeated = buffer.offset != Gst.BUFFER_OFFSET_NONE and buffer.offset == last  # gamescope numérote ses images
             last = buffer.offset
+            if self._watch and not repeated:
+                self._watch.saw()
             if repeated:
                 if not missed and name not in self._waiting and now - sent_at < REPEAT_S:
                     return Gst.PadProbeReturn.DROP

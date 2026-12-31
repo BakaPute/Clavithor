@@ -4,6 +4,11 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.5.1 (2026-12-31)
+- **Fixed:** controller tiles. InputPlumber's `SendEvent` crashes on every call, up to 0.83 at least (a blocking send inside an async task), and never answers, so neither 1.4.0 nor 1.5.0 could work. OmniThor's administrator part now writes the press into the console's physical controller, and it travels like a real button through Armada and Steam. A held stick is kept steady by the kernel and is always given back, one second after the last request at most (`bin/gamepad.py`, `docs/gamepad.md`).
+- **Removed:** the separate controller of 1.5.0, which single-player games ignore, and the gyroscope tiles, which had no other way than `SendEvent`.
+- **Fixed:** the copy of the top screen, and remote control with it, could freeze or drop to one picture per second. gamescope has only four buffers for everyone who films the screen, and some were lost for good. The copy no longer keeps any, programs give them back when they stop, and if the picture still freezes both captures let go together and start again within about two seconds (`bin/capture_stall.py`).
+
 ## 1.5.0 (2026-12-31)
 - **Changed:** controller tiles, which did nothing on a real Thor, take a new path: the bottom screen asks OmniThor's administrator part, which InputPlumber always accepts, through a socket that carries controller events only (`bin/gamepad.py`). The right device is looked up instead of assumed. If it fails, the reason is shown on the Controller page and a separate virtual controller takes over; it can also be chosen by hand.
 - **Fixed:** "Steam menu" and "Quick menu" no longer send Ctrl + 1 or Ctrl + 2, which the game received too. The Decky plugin opens them in Steam; without it, the controller's own buttons are used. Their tiles carry their name. Tiles made with 1.4.0 are converted.

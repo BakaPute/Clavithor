@@ -194,7 +194,7 @@ def test_each_action_goes_to_the_right_device():
         hands.act(item, False)
     assert log == [("clavier", "key", 30, True), ("clavier", "key", 30, False), ("clavier", "mouse_button", 0x111, True), ("clavier", "mouse_button", 0x111, False),
                    ("manette", "button", "North", True), ("manette", "button", "North", False), ("manette", "stick", "R", "up", True), ("manette", "stick", "R", "up", False),
-                   ("manette", "turn", "left", True), ("manette", "turn", "left", False), ("doigt", "touch", 0.5, 0.25), ("doigt", "lift"), "a:page:map"]
+                   ("doigt", "touch", 0.5, 0.25), ("doigt", "lift"), "a:page:map"]
     log.clear()
     hands.act("v:right", True)
     hands.act("m:down", True)
@@ -235,34 +235,18 @@ def test_the_stick_adds_its_directions_and_comes_back_to_rest():
     assert pad._position("R") == (1.0, 0.0)
     pad.button("RightTrigger", True)
     assert pad.bus.sent[-2:] == [("Gamepad:Trigger:RightTrigger", 1.0), ("Gamepad:Button:RightTrigger", True)]
-    pad.turn("left", True)
     pad.release()
     last = {}
     for event, value in pad.bus.sent:
         last[event] = value
     assert last["Gamepad:Axis:RightStick"] == (0.0, 0.0) and last["Gamepad:Button:RightTrigger"] is False
-    assert last["Gamepad:Trigger:RightTrigger"] == 0.0 and last["Gyroscope:Center"] == (0.0, 0.0, 0.0)
+    assert last["Gamepad:Trigger:RightTrigger"] == 0.0
 
 
-def test_the_values_travel_in_the_form_armada_reads():
-    GLib = pytest.importorskip("gi.repository.GLib")
-    calls = []
-
-    class System:
-        def call_sync(self, *args):
-            calls.append(args[4].print_(True))
-    bus = gamepad.Bus()
-    bus._bus, bus._path = System(), "/x"
-    bus.send("Gamepad:Button:South", True)
-    bus.send("Gamepad:Axis:LeftStick", (0.0, -1.0))
-    bus.send("Gamepad:Trigger:LeftTrigger", 1.0)
-    assert calls == ["('Gamepad:Button:South', <true>)", "('Gamepad:Axis:LeftStick', <[0.0, -1.0]>)", "('Gamepad:Trigger:LeftTrigger', <1.0>)"] and GLib
-
-
-class Plumber:
-    """InputPlumber, vu du relais."""
+class Kernel:
+    """La manette physique : retient ce qu'on y écrit. (Vérifié avec un vrai noyau : voir docs/gamepad.md)"""
     def __init__(self, ok=True):
-        self.ok, self.sent, self.name, self.error = ok, [], "Thor", "" if ok else "refusé"
+        self.ok, self.sent, self.name, self.error, self.released = ok, [], "AYN Odin2 Gamepad", "" if ok else "absente", 0
 
     def find(self):
         return self.ok
@@ -271,22 +255,15 @@ class Plumber:
         self.sent.append((event, value))
         return self.ok
 
-
-class Apart:
-    def __init__(self):
-        self.sent, self.closed = [], False
-
-    def send(self, event, value):
-        self.sent.append((event, value))
-
-    def close(self):
-        self.closed = True
+    def release(self):
+        self.released += 1
 
 
 def test_only_controller_events_go_through_the_administrator_part():
-    good = [("Gamepad:Button:South", True), ("Gamepad:Axis:LeftStick", [0, -1.0]), ("Gamepad:Trigger:LeftTrigger", 0.5), ("Gyroscope:Center", [0, 1, 0])]
+    good = [("Gamepad:Button:South", True), ("Gamepad:Axis:LeftStick", [0, -1.0]), ("Gamepad:Trigger:LeftTrigger", 0.5)]
     bad = [("Keyboard:KeyA", True), ("Gamepad:Button:South", 1), ("Gamepad:Button:Turbo", True), ("Gamepad:Axis:LeftStick", [0]), (["a"], True),
-           ("Gamepad:Axis:LeftStick", [0, float("nan")]), ("Gamepad:Trigger:LeftTrigger", True), ("Gamepad:Axis:LeftStick", ["a", "b"]), ({}, 1), (3, 1)]
+           ("Gamepad:Axis:LeftStick", [0, float("nan")]), ("Gamepad:Axis:LeftStick", [0, 1.5]), ("Gamepad:Trigger:LeftTrigger", True),
+           ("Gamepad:Axis:LeftStick", ["a", "b"]), ({}, 1), (3, 1)]
     assert all(gamepad.allowed(*g) for g in good) and not any(gamepad.allowed(*b) for b in bad)
     lines = [json.dumps({"e": e, "v": v}).encode() for e, v in (("Gamepad:Axis:LeftStick", [0, 1]), ("Gamepad:Axis:RightStick", [0, 1]), ("Gamepad:Axis:LeftStick", [1, 0]),
              ("Gamepad:Button:South", True), ("Gamepad:Axis:LeftStick", [0, 0]), ("Gamepad:Button:South", False), ("Keyboard:KeyA", True))]
@@ -294,45 +271,80 @@ def test_only_controller_events_go_through_the_administrator_part():
                                                            ("Gamepad:Axis:LeftStick", [0, 0]), ("Gamepad:Button:South", False)]
 
 
-def test_the_relay_carries_the_buttons_and_says_when_it_is_refused(tmp_path):
+def test_the_relay_carries_the_buttons_and_nothing_stays_pressed(tmp_path):
     import os
-    plumber, apart, path = Plumber(), Apart(), str(tmp_path / "pad.sock")
-    relay = gamepad.Relay(os.getuid(), path, plumber)
+    kernel, path = Kernel(), str(tmp_path / "pad.sock")
+    relay = gamepad.Relay(os.getuid(), path, kernel)
     assert os.stat(path).st_mode & 0o777 == 0o600
-    link = gamepad.Link(path=path, bus=lambda: Plumber(False), apart=lambda: apart)
+    link = gamepad.Link(path=path)
     pad = gamepad.Gamepad(link)
     assert not pad.ready()                                                     # l'écran n'attend pas
-    until(lambda: link.way == "relay")
+    until(lambda: link.up)
     pad.button("South", True)
     pad.button("South", False)
-    until(lambda: len(plumber.sent) == 2)
-    assert plumber.sent == [("Gamepad:Button:South", True), ("Gamepad:Button:South", False)] and not apart.sent
-    plumber.ok, plumber.error = False, "non autorisé"
+    until(lambda: len(kernel.sent) == 2)
+    assert kernel.sent == [("Gamepad:Button:South", True), ("Gamepad:Button:South", False)] and link.name == kernel.name
+    kernel.ok, kernel.error = False, "absente"
     pad.button("East", True)
-    until(lambda: link.way == "apart")
-    assert link.error == "non autorisé"
-    pad.button("East", False)
-    until(lambda: apart.sent == [("Gamepad:Button:East", False)])
+    until(lambda: not link.up)
+    assert link.error == "absente"
+    before = kernel.released
+    link._socket.shutdown(2)                                                   # l'écran du bas s'arrête
+    until(lambda: kernel.released > before)
     relay.close()
 
 
-def test_the_choice_of_a_separate_controller_can_be_taken_back(tmp_path):
-    apart, plumber = Apart(), Plumber()
-    link = gamepad.Link(path=str(tmp_path / "none"), bus=lambda: plumber, apart=lambda: apart)
-    link.force(True)
-    until(lambda: link.way == "apart")
-    link.force(False)
-    until(lambda: link.way == "bus")
-    assert apart.closed
-    link.send("Gamepad:Button:South", True)
-    until(lambda: plumber.sent)
+def test_the_console_s_own_controller_is_found(tmp_path):
+    devices = tmp_path / "devices"
+    sys_dir, dev = tmp_path / "input", tmp_path / "dev"
+    sys_dir.mkdir()
+    dev.mkdir()
+    key = " ".join(f"{sum(1 << c % 64 for c in gamepad.KEYS.values() if c // 64 == word):x}" for word in range(8, -1, -1))
+    rows = (("event1", "virtual/input/input1", "Microsoft X-Box 360 pad", "", "0003", key, "3f"),
+            ("event2", "platform/usb/input2", "Manette USB", "usb-1", "0003", key, "3f"),
+            ("event3", "platform/keys/input3", "gpio-keys-ayn", "gpio-keys/input0", "0019", "0", "0"),
+            ("event4", "platform/uart/input4", "AYN Odin2 Gamepad", "rsinput-gamepad/input0", "0000", key, "3f"))
+    for event, where, name, phys, bus, keys, axes in rows:
+        folder = devices / where / event
+        for file, text in (("name", name), ("phys", phys), ("id/bustype", bus), ("capabilities/key", keys), ("capabilities/abs", axes)):
+            path = folder / "device" / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + "\n")
+        (sys_dir / event).symlink_to(folder)
+        (dev / event).touch()
+    assert gamepad.find_real(str(sys_dir), (str(dev),)) == (str(dev / "event4"), "AYN Odin2 Gamepad")
+    (dev / "event4").unlink()
+    assert gamepad.find_real(str(sys_dir), (str(dev),)) == ("", "")
 
 
-def test_the_separate_controller_speaks_like_an_xbox_one():
-    pad = gamepad.ApartPad(fd=-1)
-    assert pad.events("Gamepad:Button:South", True) == [(1, 0x130, 1)] and pad.events("Gamepad:Button:DPadUp", True) == [(3, 0x11, -1)]
-    assert pad.events("Gamepad:Axis:RightStick", (0.0, -1.0)) == [(3, 3, 0), (3, 4, -32767)] and pad.events("Gamepad:Trigger:LeftTrigger", 1.0) == [(3, 2, 255)]
-    assert pad.events("Gyroscope:Center", (0, 0, 0)) == [] == pad.events("Gamepad:Button:LeftPaddle1", True)
+def test_a_held_stick_is_kept_by_the_kernel_and_always_given_back(tmp_path, monkeypatch):
+    import struct
+    fuzz, wrote = {}, []
+
+    def ioctl(_fd, request, data):
+        code = request & 0x3F
+        if request >> 30 == 2:                                                 # EVIOCGABS
+            return struct.pack("6i", 0, *((0, 1552, 30) if code in (2, 5) else (-1408, 1400, 0)), 0, 0)
+        fuzz[code] = struct.unpack("6i", data)[3]
+        return data
+    monkeypatch.setattr(gamepad.fcntl, "ioctl", ioctl)
+    monkeypatch.setattr(gamepad.os, "write", lambda _fd, data: wrote.extend(e[2:] for e in gamepad.EVENT.iter_unpack(data) if e[2]) or len(data))
+    (tmp_path / "event4").touch()
+    pad = gamepad.RealPad(lambda: (str(tmp_path / "event4"), "x"))
+    pad.KEEP_S = 0.2
+    pad.send("Gamepad:Axis:LeftStick", [0.5, -1])
+    assert wrote == [(3, 0, 700), (3, 1, -1408)] and fuzz[0] > 2808 and fuzz[1] > 2808
+    pad.send("Gamepad:Axis:LeftStick", [0.5, -1])
+    assert len(wrote) == 2                                                     # déjà là
+    pad.send("Gamepad:Axis:LeftStick", [0, 0])
+    assert wrote[2:] == [(3, 0, 0), (3, 1, 0)] and fuzz[0] == fuzz[1] == 0 and not pad.held
+    pad.send("Gamepad:Trigger:RightTrigger", 1.0)
+    assert wrote[-1] == (3, 5, 1552) and fuzz[5] > 1552
+    until(lambda: not pad.held)                                                # sans nouvelles : rendu
+    assert wrote[-1] == (3, 5, 0) and fuzz[5] == 30
+    pad.send("Gamepad:Button:West", True)
+    pad.release()
+    assert wrote[-2:] == [(1, 0x133, 1), (1, 0x133, 0)]
 
 
 # -- choisir une zone ---------------------------------------------------------------------------------------
