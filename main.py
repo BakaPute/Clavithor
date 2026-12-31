@@ -359,14 +359,17 @@ REPO = os.environ.get("OMNITHOR_REPO", "BakaPute/OmniThor")
 VERSION_FILE = PLUGIN_DIR / "VERSION"
 
 
+def _system_env(**more: str) -> dict:
+    """Decky embarque ses propres bibliothèques, qui casseraient les outils du système."""
+    return {**{k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}, **more}
+
+
 def _run(cmd: list[str], timeout: int = 120) -> str:
-    """Outils du système. Decky embarque ses propres bibliothèques, qui casseraient curl et python."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
-    return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, check=True).stdout
+    return subprocess.run(cmd, env=_system_env(), capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
 def _call(cmd: list[str]) -> int:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
+    env = _system_env()
     try:
         return subprocess.run(cmd, env=env, capture_output=True, timeout=20).returncode
     except subprocess.SubprocessError:
@@ -436,7 +439,7 @@ def _start_root_service() -> subprocess.Popen | None:
     script = folder / "root_service.py"
     if not script.is_file():
         return None
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("LD_", "PYTHON", "_MEI"))}
+    env = _system_env()
     return subprocess.Popen(["/usr/bin/python3", "-I", "-B", str(script), str(HOME), str(PLUGIN_DIR)], env=env)
 
 
@@ -536,7 +539,7 @@ class Plugin:
 
     def _user_systemctl(self, *args: str) -> None:
         """Attend la fin, contrairement à _run_systemctl : l'ancien service doit être arrêté avant de déplacer ses fichiers."""
-        env = dict(os.environ, XDG_RUNTIME_DIR="/run/user/1000", DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus")
+        env = _system_env(XDG_RUNTIME_DIR="/run/user/1000", DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus")
         for where in ("--machine=armada@.host", None):
             try:
                 if subprocess.run(["systemctl", *([where] if where else []), "--user", *args], env=env,
@@ -546,9 +549,7 @@ class Plugin:
                 pass
 
     def _run_systemctl(self, action: str, unit: str | None = "omnithor.service") -> bool:
-        env = dict(os.environ)
-        env["XDG_RUNTIME_DIR"] = "/run/user/1000"
-        env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/user/1000/bus"
+        env = _system_env(XDG_RUNTIME_DIR="/run/user/1000", DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus")
 
         # un démarrage dure 5 s (réveil de l'écran) : ne pas retenir Decky pendant ce temps
         wait = ["--no-block"] if action in ("start", "restart") else []

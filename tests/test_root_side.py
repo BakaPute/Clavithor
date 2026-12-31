@@ -251,3 +251,15 @@ def test_a_refusal_is_told_even_when_another_request_followed(tmp_path):
     tuning.serve(store.charge_path, store.charge_result, None, charge=refuse)
     assert store.answer()["error"] == "non"
     assert store.waiting and not store.pending() == []                         # l'autre attend toujours
+
+
+def test_system_tools_never_get_deckys_own_libraries(module, monkeypatch):
+    seen = []
+    for name in ("LD_LIBRARY_PATH", "PYTHONHOME", "_MEIPASS2"):
+        monkeypatch.setenv(name, "/tmp/_MEI123")
+    monkeypatch.setattr(module.subprocess, "run", lambda cmd, env=None, **kw: seen.append(env) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    one = module.Plugin()
+    one._run_systemctl("start")
+    one._user_systemctl("stop", "x.service")
+    assert len(seen) == 2 and all(env["XDG_RUNTIME_DIR"] == "/run/user/1000" for env in seen)
+    assert not [k for env in seen for k in env if k.startswith(("LD_", "PYTHON", "_MEI"))]
