@@ -140,6 +140,7 @@ class Writer:
 
     def close(self) -> None:
         self.release()
+        self._map, self._size = None, 0  # la même capture peut repartir : il lui faudra un nouveau fichier
         try:
             os.unlink(_file("omnithor-top-feed"))
         except OSError:

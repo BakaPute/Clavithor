@@ -1,10 +1,10 @@
 """Accès → Carte : un morceau de l'écran du haut recopié en bas. Partie de l'écran du bas (voir ui.ModernApp)."""
 from __future__ import annotations
 
-import threading
 import json
 import math
 import os
+import threading
 
 import atomic_json
 import mirror

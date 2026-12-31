@@ -81,3 +81,13 @@ def test_the_pictures_travel_whole_and_once(runtime):
     assert writer.due(True)                                                       # sauf par la case qui vient de s'ouvrir
     writer.close()
     assert reader.get() is None
+
+
+def test_pictures_come_back_when_the_same_capture_starts_again(runtime):
+    """Top screen, then bottom only, then top again: the tiles must see the pictures again."""
+    writer, reader = top_feed.Writer(), top_feed.Reader()
+    writer.put(b"a" * 6000, "NV12", 64, 32, [0, 4096], [128, 128])
+    assert reader.get()
+    writer.close()
+    writer.put(b"b" * 6000, "NV12", 64, 32, [0, 4096], [128, 128])
+    assert (runtime / "omnithor-top-feed").exists() and reader.get()[0] == b"b" * 6000
