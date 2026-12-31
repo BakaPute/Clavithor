@@ -302,6 +302,7 @@ class Listener:
     fichier se ferme, même si ce programme est tué. Sans nouvelles de l'écran du bas, il s'arrête de lui-même."""
 
     LEASE_S = 4.0
+    PATIENCE_S = 2.0     # le temps laissé pour relâcher les boutons avant de prendre ou de rendre la manette
 
     def __init__(self, pad, tell) -> None:
         self.pad, self.tell, self.mode = pad, tell, ""
@@ -328,10 +329,14 @@ class Listener:
             if not self.pad.find():
                 return self.tell({"heard": "", "error": self.pad.error[:200]})
             fd = os.open(self.pad.path, os.O_RDONLY | os.O_NONBLOCK)
-            translate, taken, told, began = Translator(self.pad.range), False, None, time.monotonic()
+            translate, taken, told, since = Translator(self.pad.range), False, None, None
             while self.mode and time.monotonic() < self._until:
                 alone = self.mode == "alone"
-                if alone != taken and (self._quiet(fd) or time.monotonic() - began > 2.0):
+                if alone == taken:
+                    since = None
+                elif since is None:
+                    since = time.monotonic()
+                if alone != taken and (self._quiet(fd) or time.monotonic() - since > self.PATIENCE_S):
                     try:
                         fcntl.ioctl(fd, 0x40044590, int(alone))  # EVIOCGRAB
                     except OSError:  # déjà prise par un autre programme : on ne l'entendrait pas

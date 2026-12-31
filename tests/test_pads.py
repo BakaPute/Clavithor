@@ -439,6 +439,36 @@ def test_listening_stops_by_itself_and_gives_the_controller_back(tmp_path, monke
     relay.close()
 
 
+def test_the_controller_is_not_taken_in_the_middle_of_a_press(tmp_path, monkeypatch):
+    import os
+    held, calls = bytearray(96), []
+
+    def ioctl(_fd, request, data):
+        if request == 0x40044590:
+            calls.append(data)
+        return bytes(held)
+    pipe = str(tmp_path / "event4")
+    os.mkfifo(pipe)
+    write = os.open(pipe, os.O_RDWR)
+    monkeypatch.setattr(gamepad.fcntl, "ioctl", ioctl)
+    monkeypatch.setattr(gamepad.Listener, "PATIENCE_S", 0.6)
+    kernel = Kernel()
+    kernel.path, kernel.range = pipe, {}
+    told = []
+    ears = gamepad.Listener(kernel, told.append)
+    ears.ask("shared")
+    time.sleep(0.8)    # l'enregistrement dure depuis un moment
+    held[0x130 // 8] |= 1 << 0x130 % 8
+    ears.ask("alone")
+    time.sleep(0.3)
+    assert calls == []
+    held[0x130 // 8] = 0
+    until(lambda: calls == [1])
+    ears.stop()
+    ears._thread.join(2)
+    os.close(write)
+
+
 # -- choisir une zone ---------------------------------------------------------------------------------------
 @pytest.fixture
 def picker():
