@@ -1,0 +1,88 @@
+"""Tous les réglages d'OmniThor dans un seul fichier, à garder, à donner à une autre Thor ou à remettre plus tard.
+
+Le code d'accès et le certificat du contrôle à distance n'y sont jamais."""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import time
+import zipfile
+
+import atomic_json
+
+FILES = ("config.json", "ui.json", "rgb.json", "tuning.json", "per-game.json", "maps.json", "pads.json", "history.json")
+PROFILES = "lsfg/conf.toml"
+MARK = "omnithor.json"
+MAX_FILE = 4 << 20
+NAME = "OmniThor reglages {}.zip"
+
+
+def make(settings: str, folder: str, now: float | None = None) -> str:
+    os.makedirs(folder, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%d %H.%M.%S", time.localtime(now))
+    path = os.path.join(folder, NAME.format(stamp))
+    with zipfile.ZipFile(path + ".part", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(MARK, json.dumps({"omnithor": 1, "made": stamp}))
+        for name in (*FILES, PROFILES):
+            source = os.path.join(settings, name)
+            if os.path.isfile(source) and os.path.getsize(source) <= MAX_FILE:
+                z.write(source, name)
+    os.replace(path + ".part", path)
+    return path
+
+
+def read(path: str) -> dict[str, bytes]:
+    """Le contenu d'une sauvegarde, seulement ce qu'on attend. ValueError si ce n'en est pas une."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if json.loads(z.read(MARK)).get("omnithor") != 1:
+                raise ValueError("version inconnue")
+            found = {}
+            for name in (*FILES, PROFILES):
+                try:
+                    info = z.getinfo(name)
+                except KeyError:
+                    continue
+                if info.file_size > MAX_FILE:
+                    raise ValueError("fichier trop grand")
+                data = found[name] = z.read(name)
+                if name.endswith(".json"):
+                    json.loads(data)
+            return found
+    except (OSError, KeyError, zipfile.BadZipFile, UnicodeDecodeError, AttributeError, RuntimeError, NotImplementedError) as err:
+        raise ValueError("Ce fichier n'est pas une sauvegarde d'OmniThor") from err
+
+
+def listing(folder: str) -> list[str]:
+    """Les sauvegardes du dossier, la plus récente d'abord. Elles peuvent avoir été renommées ou venir d'une autre Thor."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(glob.escape(folder), "*.zip")), key=os.path.getmtime, reverse=True)[:40]:
+        try:
+            with zipfile.ZipFile(path) as z:
+                if MARK in z.namelist():
+                    found.append(path)
+        except (OSError, zipfile.BadZipFile):
+            continue
+    return found
+
+
+def restore(path: str, settings: str, lsfg=None) -> None:
+    """lsfg : le Framegen de la console, qui réécrit lui-même les profils avec les chemins d'ici."""
+    found = read(path)
+    os.makedirs(settings, exist_ok=True)
+    for name, data in found.items():
+        if name == PROFILES:
+            continue
+        content = json.loads(data)
+        if name == "per-game.json" and isinstance(content, dict):
+            content.update(usual=None, active=None)  # la partie en cours là-bas n'est pas celle d'ici
+        atomic_json.write_json_atomic(os.path.join(settings, name), content)
+    if PROFILES in found and lsfg is not None:
+        lsfg.adopt(found[PROFILES].decode("utf-8", "replace"))
+
+
+def label(path: str) -> str:
+    name = os.path.basename(path)[:-4]
+    return re.sub(r"^OmniThor reglages (\d{4})-(\d\d)-(\d\d) (\d\d)\.(\d\d)\.\d\d", r"\3/\2/\1 à \4:\5", name)

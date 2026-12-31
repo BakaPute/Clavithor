@@ -81,19 +81,9 @@ Aucun autre module à installer, aucune option de lancement à écrire.
 
 <br clear="both">
 
-<img src="docs/images/anim-games.gif" width="430" align="right" alt="La liste des jeux en liste, en carrousel et en grille">
+**Ta liste de jeux, à ta façon**, avec les images de ta bibliothèque Steam : une liste, un carrousel, ou une grille sur 2 ou 3 lignes. Tout se fait glisser au doigt. Ça se choisit dans **Réglages → Apparence → Liste des jeux (LSFG)**.
 
-**Ta liste de jeux, à ta façon** 🆕
-
-Avec les images de ta bibliothèque Steam, et tout se fait glisser au doigt :
-
-- **Liste**, de haut en bas
-- **Carrousel** : le jeu du milieu est le jeu choisi
-- **Grille**, sur 2 ou 3 lignes
-
-Ça se choisit dans **Réglages → Apparence → Liste des jeux (LSFG)**.
-
-<br clear="both">
+<div align="center"><img src="docs/images/games.jpg" width="860" alt="La liste des jeux en liste, en carrousel et en grille, sur une vraie Thor"></div>
 
 <details>
 <summary>Bon à savoir sur LSFG</summary>
@@ -104,6 +94,32 @@ Avec les images de ta bibliothèque Steam, et tout se fait glisser au doigt :
 - Un jeu a déjà des options de lancement ? Elles sont gardées. Si tu en colles pendant que Steam tourne, redémarre la console : Armada y remet son lanceur, dont OmniThor a besoin. Pour un jeu qui a un profil, un appel à un ancien outil LSFG désinstallé (`~/.lsfg`) est retiré des options.
 - Tu avais Decky LSFG-VK ? Installe d'abord le moteur dans OmniThor (tes profils sont repris), puis désinstalle le module.
 </details>
+
+## 🗺️ La mini-carte sur l'écran du bas
+
+<div align="center"><img src="docs/images/map.png" width="860" alt="À gauche, le choix de la zone sur l'image du jeu ; à droite, la mini-carte en grand"></div>
+
+**OmniThor recopie en direct un morceau de l'écran du haut** : la mini-carte, l'inventaire, la vie, ce que tu veux. Aucun réglage du jeu à toucher.
+
+1. Lance ton jeu, puis **Accès → Carte → Choisir la zone**.
+2. Déplace le cadre avec le doigt, tire ses coins, puis **Valider**. **Carte ronde** découpe un cercle.
+3. **Plein écran** lui donne tout l'écran du bas ; un toucher en sort.
+
+La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page est affichée, en mode jeu.
+
+## 🎛️ Tes boutons, tes réglages, jeu par jeu
+
+<div align="center"><img src="docs/images/pads.png" width="860" alt="Des boutons placés sur une grille, et le choix de leurs touches"></div>
+
+**Accès → Touches** : place tes propres boutons où tu veux, d'une à quatre cases. Une touche, un raccourci, un clic, ou une **suite de touches** jouée d'un coup. Maintenue tant que tu appuies, ou verrouillée d'un toucher à l'autre. Les mêmes pour tous les jeux, ou un jeu avec les siens.
+
+<img src="docs/images/history.png" width="430" align="right" alt="Temps de jeu, FPS, températures et batterie par jeu">
+
+**Des réglages propres à chaque jeu** : pendant une partie, **Jeu → Profils → Réglages propres à ce jeu**. Mode d'énergie, ventilateur, lumières et page affichée sont retenus pour lui, repris à son lancement, et tes réglages habituels reviennent quand tu le fermes.
+
+**L'historique de tes parties** (**Jeu → Parties**) : temps de jeu, FPS, températures et batterie par heure, jeu par jeu.
+
+<br clear="both">
 
 ## 🌀 Silence ou pleine puissance
 
@@ -174,6 +190,18 @@ Le bouton **Jouer** passe la page sur une liaison réglée pour le retard le plu
 En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **choisis les deux écrans**.
 
 > **Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 5 minutes sans personne. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
+
+### Tes sauvegardes de jeux 🆕
+
+Sur la page, **Partage → Parties** : copie les sauvegardes d'un jeu, garde-les sur ton PC, et **reviens en arrière** quand tu veux. Avant chaque retour, l'état actuel est copié à part.
+
+Les jeux Windows qui enregistrent dans Documents, Saved Games ou AppData sont couverts, ainsi que le dossier du cloud de Steam. Un jeu qui enregistre à côté de son programme ne l'est pas. Si un jeu utilise le cloud de Steam, celui-ci peut proposer de choisir une version au lancement : prends la locale.
+
+### Entre deux Thor 🆕
+
+**Réglages → Partage** : **Recevoir** sur l'une, **Envoyer** sur l'autre, un code à 6 chiffres, et tes réglages, une capture d'écran, un fichier ou ton presse-papiers passent directement par le Wi-Fi.
+
+Au même endroit, **Enregistrer tous mes réglages** les met dans un seul fichier, à remettre plus tard.
 
 ## 👆 Un vrai clavier sous tes pouces
 
@@ -399,7 +427,7 @@ Ou refais simplement l'installation, avec la méthode de ton choix : tes réglag
 curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/uninstall.sh | bash
 ```
 
-Puis redémarre. L'écran du bas d'origine d'Armada est réactivé. Tes réglages sont gardés ; pour les effacer aussi :
+Puis redémarre. L'écran du bas d'origine d'Armada est réactivé. Tes réglages sont gardés, comme les copies de tes sauvegardes de jeux (`~/.local/share/omnithor-saves`) ; pour effacer aussi les réglages :
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/uninstall.sh | bash -s -- --tout

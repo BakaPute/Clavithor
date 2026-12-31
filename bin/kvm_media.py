@@ -419,6 +419,10 @@ def fit_game(game: dict, codec: str, works=hardware_h264_works) -> dict:
     return dict(game, height=720, fps=min(60, game["fps"]))
 
 
+def mirrored() -> bool:
+    return bool(glob.glob(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-mirror-*")))
+
+
 def direct_video(name: str, src: dict, codec: str, payload: int, game: dict | None, fast: bool) -> str:
     """Rien d'inutile entre l'écran et l'encodeur. « fast » : gamescope prépare lui-même les couleurs, sur la puce graphique."""
     playing = game if name == "top" else None
@@ -429,7 +433,9 @@ def direct_video(name: str, src: dict, codec: str, payload: int, game: dict | No
         width, height, bitrate = 1920, 1080, 8_000_000  # taille d'origine : aucune réduction à calculer
     read = src.get("desc") or f"pipewiresrc path={src.get('path')} do-timestamp=true keepalive-time=100"
     if "desc" not in src:
-        read += " ! video/x-raw,format=" + ("NV12" if fast else "BGRx")
+        wanted, other = ("NV12", "BGRx") if fast else ("BGRx", "NV12")
+        # La carte de l'écran du bas lit peut-être déjà cet écran, et gamescope n'a qu'un format à la fois : accepter le sien
+        read += " ! video/x-raw,format=" + (f"(string){{{wanted},{other}}}" if name == "top" and mirrored() else wanted)
     # gamescope n'annonce pas de cadence ; l'encodeur en a besoin pour répartir le débit. Placé avant les
     # conversions : plus loin, cet élément cacherait à celles-ci le format que l'encodeur demande.
     fps = game["fps"] if playing else NORMAL_FPS

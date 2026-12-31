@@ -24,7 +24,12 @@ import game_info
 import i18n
 import keyboard_layout
 import kvm_gamescope
+import history
 import kvm_control
+import page_map
+import page_pads
+import page_share
+import per_game
 import pen_mode as pm
 import thor_app as core
 import rgb
@@ -36,7 +41,7 @@ W, H = core.SCREEN_WIDTH, core.SCREEN_HEIGHT
 TOP_H, NAV_Y = 84.0, 968.0
 M = 14.0
 
-core.MODES = tuple(core.MODES) + ("dash", "game", "quick", "kvm")  # before ThorApp() loads the saved mode
+core.MODES = tuple(core.MODES) + ("dash", "game", "quick", "map", "pads", "kvm")  # before ThorApp() loads the saved mode
 
 ACCENTS = {"Cyan": (0.20, 0.80, 0.90), "Bleu": (0.38, 0.62, 1.00), "Violet": (0.66, 0.52, 0.98),
            "Rose": (0.98, 0.45, 0.62), "Rouge": (1.00, 0.38, 0.36), "Orange": (1.00, 0.55, 0.20),
@@ -61,6 +66,8 @@ BLANK_CHOICES, HIDE_CHOICES = (0, 15, 30, 60, 120, 300), (0, 5, 10, 30)
 REPEAT = {"Lente": (500, 110), "Normale": (350, 60), "Rapide": (250, 35)}
 PREFS_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "ui.json")
 REPORT_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "last_session.json")
+HISTORY_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "history.json")
+PER_GAME_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "per-game.json")
 
 # Linux key codes. Letters are physical positions on the French layout.
 ESC, TAB, ENTER, CTRL, SHIFT, ALT, META = 1, 15, 28, 29, 42, 56, 125
@@ -79,21 +86,21 @@ QUICK = (
 CHIPS = ("Menu Steam", "Menu rapide", "Échap", "Alt + Tab", "Entrée")  # au-dessus du pavé, à défaut de choix
 TABS = (("dash", "Infos", "dash"), ("game", "Jeu", "game"), ("input", "Saisie", "keyboard"),
         ("quick", "Accès", "quick"), ("settings", "Réglages", "settings"))
-GROUPS = {"input": ("trackpad", "keyboard", "split"), "quick": ("quick", "kvm")}
+GROUPS = {"input": ("trackpad", "keyboard", "split"), "quick": ("quick", "pads", "map", "kvm")}
 INPUT_PAGES = (("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"))
-QUICK_PAGES = (("quick", "Raccourcis"), ("kvm", "IPKVM"))
-GAME_PAGES = (("profiles", "Profils"), ("fan", "Ventilo"), ("lsfg", "LSFG"), ("charge", "Batterie"))
+QUICK_PAGES = (("quick", "Raccourcis"), ("pads", "Touches"), ("map", "Carte"), ("kvm", "IPKVM"))
+GAME_PAGES = (("profiles", "Profils"), ("fan", "Ventilo"), ("lsfg", "LSFG"), ("charge", "Batterie"), ("history", "Parties"))
 SHELF = (M + 22, 134.0, W - 2 * M - 44, 398.0)  # la liste des jeux de la page LSFG
 # Réglages : les catégories à gauche, leurs réglages dans une colonne qui défile à droite.
 SETTINGS_PAGES = (("pointer", "Pointeur", "trackpad"), ("keyboard", "Clavier", "keyboard"), ("screen", "Écran", "bottom"),
-                  ("look", "Apparence", "layers"), ("lights", "Lumières", "light"))
+                  ("look", "Apparence", "layers"), ("lights", "Lumières", "light"), ("share", "Partage", "copy"))
 CAT_W = 300.0
 PANE_X = M * 2 + CAT_W
 PANE_W = W - PANE_X - M
 PANE_TOP, PANE_BOTTOM = 102.0, 948.0
 DRAG_PX = 16.0  # en deçà, c'est un toucher ; au-delà, un glissement
 WAKE_PAGES = (("dash", "Infos"), ("game", "Jeu"), ("trackpad", "Pavé"), ("keyboard", "Clavier"), ("quick", "Raccourcis"),
-              ("last", "La dernière utilisée"))
+              ("pads", "Touches"), ("map", "Carte"), ("last", "La dernière utilisée"))
 SWATCHES = ("FF0000", "FF5000", "FFB000", "FFF000", "00FF30", "00FFC0", "00C8FF", "0040FF", "8000FF", "FF2D6F", "FFFFFF")
 EFFECT_NAMES = {"static": "Fixe", "zones": "Zone par zone", "duo": "Deux couleurs", "gradient": "Dégradé",
                 "breathe": "Respiration", "fade": "Fondu", "rotate": "Rotation", "rainbow": "Arc-en-ciel",
@@ -386,7 +393,7 @@ def heat(temp):
 AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-awake")
 
 
-class ModernApp(core.ThorApp):
+class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
@@ -415,7 +422,15 @@ class ModernApp(core.ThorApp):
         self.has_lights = rgb.Leds().available()
         self.kvm = kvm_control.KvmControl(self._kvm_changed)
         self.game = game_info.GameWatch(lambda: self.stats.get_stats(), dash_stats.FrameMeter(), REPORT_PATH,
-                                        self._kvm_changed, lambda message: GLib.idle_add(self._alert, message))
+                                        self._kvm_changed, lambda message: GLib.idle_add(self._alert, message),
+                                        on_game=lambda appid: GLib.idle_add(self._game_changed, appid),
+                                        on_report=lambda report: GLib.idle_add(self._game_over, report))
+        self.own = per_game.PerGame(PER_GAME_PATH)
+        self.past = history.by_game(history.load(HISTORY_PATH))
+        self._past_pick: str | None = None
+        self._map_init()
+        self._pads_init()
+        self._share_init()
         self._flow: float | None = None  # glissière LSFG en cours de réglage
         self.tune = tuning.Store(os.path.dirname(core.CONFIG_PATH))
         self._tune_asked = 0.0
@@ -603,7 +618,7 @@ class ModernApp(core.ThorApp):
         self.screen_off = True
 
     def update_mode_bounds(self) -> None:
-        if self.mode == "split":
+        if self.mode == "split" or self.mode == "pads" and self._pad_open is not None:
             self.kb_layout.update_bounds(0, 450.0, W, NAV_Y - 450.0)
         else:
             self.kb_layout.update_bounds(0, TOP_H + 4, W, NAV_Y - TOP_H - 4)
@@ -618,18 +633,90 @@ class ModernApp(core.ThorApp):
             self.kvm.start()
 
     def _update_screen_off_allowed(self) -> bool:
+        if self._map_awake():
+            return False
         return not (self.mode == "kvm" and self.kvm.running and not self.kvm.info.get("connected"))
 
     def _on_stats_tick(self) -> bool:
         keep = super()._on_stats_tick()
         self._watch_dash()
+        self.own.notice(self._now_set(), time.monotonic())
         return keep
 
     def _watch_dash(self) -> None:
         """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
         self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
         self.game.show(self.mode == "game" and not self.screen_off and not self.ui_hidden)
+        self._watch_map()
+        if self.mode != "pads" or self.screen_off or self.ui_hidden:
+            self.player.release()
         self._watch_tune()
+
+    def set_mode(self, mode: str, restart_hint: bool = True) -> None:
+        if mode in core.MODES and mode != self.mode:
+            self._map_leave()
+            self._pads_leave()
+        super().set_mode(mode, restart_hint)
+        self._watch_map()
+
+    # -- réglages propres à un jeu ----------------------------------------------------------------------
+    def _now_set(self) -> dict:
+        """Ce qui peut être différent d'un jeu à l'autre, tel que c'est maintenant."""
+        shown = {"dash", "game", "trackpad", "keyboard", "split", "quick", "map", "pads"}
+        return {"power": (self.game.data["power"] or {}).get("profile"), "fan": self.tune.fan, "custom": self.tune.profile,
+                "lights": json.loads(json.dumps(self.lights)), "page": self.mode if self.mode in shown else None}
+
+    def _put(self, wanted: dict) -> None:
+        now, tune = self._now_set(), self.tune
+        fan, custom = wanted.get("fan"), wanted.get("custom")
+        fan = fan if isinstance(fan, int) and fan < len(tune.curves) else None
+        custom = custom if isinstance(custom, int) and custom < len(tune.profiles) else None
+        if (fan, custom) != (tune.fan, tune.profile):
+            tune.fan, tune.profile = fan, custom
+            self._send_tune()
+        if custom is None and wanted.get("power") in game_info.PROFILES and wanted["power"] != now["power"]:
+            self.game.set_profile(wanted["power"])
+        if isinstance(wanted.get("lights"), dict) and rgb.clean(wanted["lights"]) != rgb.clean(self.lights):
+            self.lights = rgb.clean(wanted["lights"])
+            self._save_lights()
+        if wanted.get("page") and self.mode != "ps":
+            self.set_mode(wanted["page"], restart_hint=False)
+
+    def _game_changed(self, appid: str | None) -> bool:
+        known = self.own.active
+        wanted = self.own.switch(appid, self._now_set(), time.monotonic())
+        if wanted is not None:
+            self._put(wanted)
+            self.say(i18n.tf("Réglages de {} repris", self.game.data["name"] or "") if self.own.active else "Réglages habituels remis")
+        elif known != appid:
+            self._kvm_changed()
+        return False
+
+    def _flip_own(self) -> None:
+        appid = self.game.data["appid"]
+        if not appid:
+            return
+        if appid not in self.own.games:
+            self.own.keep(appid, self._now_set())
+            self.say("Ce que tu règles pendant ce jeu est retenu pour lui", 5.0)
+        elif self._sure("own", "Touche encore pour oublier les réglages de ce jeu"):
+            wanted = self.own.forget(appid, time.monotonic())
+            if wanted is not None:
+                self._put(dict(wanted, page=None))
+
+    def _sure(self, what: str, question: str) -> bool:
+        """Vrai au second toucher ; le premier pose la question."""
+        if self._confirm[0] == what and time.monotonic() <= self._confirm[1]:
+            self._confirm = ("", 0.0)
+            return True
+        self._confirm = (what, time.monotonic() + 3.0)
+        self.say(question)
+        return False
+
+    def _game_over(self, report: dict) -> bool:
+        self.past = history.by_game(history.add(HISTORY_PATH, report))
+        self.drawing_area.queue_draw()
+        return False
 
     def _watch_tune(self) -> None:
         """Ce que le module Decky a répondu à la dernière demande."""
@@ -645,6 +732,9 @@ class ModernApp(core.ThorApp):
             self.say("Le module Decky ne répond pas : redémarre la console", 6.0)
 
     def cleanup(self) -> None:
+        self.receiver.stop()
+        self.player.release()
+        self.mirror.stop()
         self.dash.set_active(False)
         self.game.stop()
         if self.finger_drag:
@@ -745,6 +835,12 @@ class ModernApp(core.ThorApp):
             out.append(Widget("kvm_toggle", 320, 830, 600, 118, "danger" if running else "primary",
                               "Désactiver" if running else "Activer le contrôle à distance", self._toggle_kvm,
                               icon="power"))
+        elif self.mode == "map":
+            if self._map_full:
+                return []
+            out += self._map_widgets()
+        elif self.mode == "pads":
+            out += self._pads_widgets()
         elif self.mode == "dash":
             out.append(Widget("dash_kvm", 832, 708, 394, 246, "area", "", lambda: self.set_mode("kvm", restart_hint=False)))
         return out
@@ -823,12 +919,15 @@ class ModernApp(core.ThorApp):
     def _game_widgets(self) -> list[Widget]:
         page = self.prefs["game_page"]
         return {"profiles": self._profile_widgets, "fan": self._fan_widgets, "lsfg": self._lsfg_widgets,
-                "charge": self._charge_widgets}.get(page, self._profile_widgets)()
+                "history": lambda: [], "charge": self._charge_widgets}.get(page, self._profile_widgets)()
 
     def _profile_widgets(self) -> list[Widget]:
         data, tune, inner = self.game.data, self.tune, W - 2 * M - 44
         out = [Widget("alerts", W - M - 312, 722, 290, 56, "switch", "Alertes", self._flip_alerts,
                       lambda: self.prefs["alerts"])]
+        if data["appid"]:
+            out.append(Widget("own", M + 22 + inner - 560, 257, 560, 46, "switch", "Réglages propres à ce jeu", self._flip_own,
+                              lambda: self.game.data["appid"] in self.own.games))
         if not data["power"]:
             return out
         out += self._row("p", M + 22, 146, inner, 80, [
@@ -907,14 +1006,22 @@ class ModernApp(core.ThorApp):
         return False
 
     def _shelf_on(self) -> bool:
-        return (self.mode == "game" and self.prefs["game_page"] == "lsfg" and not self.ui_hidden
-                and bool(self.game.data["lsfg_installed"]))
+        if self.mode != "game" or self.ui_hidden:
+            return False
+        return self.prefs["game_page"] == "history" or self.prefs["game_page"] == "lsfg" and bool(self.game.data["lsfg_installed"])
+
+    def _shelf_items(self) -> tuple[list, str | None]:
+        """Les jeux montrés, et celui qui est choisi."""
+        if self.prefs["game_page"] == "history":
+            games = [(appid, g["name"]) for appid, g in self.past.items()]
+            return games, self._past_pick if self._past_pick in self.past else next(iter(self.past), None)
+        return self.game.data["games"], self.game.selected
 
     def _sync_shelf(self) -> list:
         """Suit la liste des jeux et le jeu choisi, sans jamais bouger sous le doigt."""
-        games, chosen, s = self.game.data["games"], self.game.selected, self.shelf
+        (games, chosen), s = self._shelf_items(), self.shelf
         s.setup(self.prefs["game_view"], len(games))
-        seen = (s.view, tuple(g[0] for g in games), chosen)
+        seen = ((s.view, self.prefs["game_page"]), tuple(g[0] for g in games), chosen)
         if seen != self._shelf_seen and not s.finger:
             smooth = self._shelf_seen[:2] == seen[:2]
             self._shelf_seen = seen
@@ -942,9 +1049,12 @@ class ModernApp(core.ThorApp):
         return moving
 
     def _pick_game(self, index: int) -> None:
-        games = self.game.data["games"]
-        if 0 <= index < len(games) and games[index][0] != self.game.selected:
-            self.game.pick(games[index][0])
+        games, chosen = self._shelf_items()
+        if 0 <= index < len(games) and games[index][0] != chosen:
+            if self.prefs["game_page"] == "history":
+                self._past_pick = games[index][0]
+            else:
+                self.game.pick(games[index][0])
 
     def _shelf_touch(self, x: float, y: float, tid: int, now: float) -> None:
         self.last_event_time = time.time()
@@ -989,7 +1099,7 @@ class ModernApp(core.ThorApp):
         cr.save()
         cr.rectangle(s.x - 6, s.y - 4, s.w + 12, s.h + 8)
         cr.clip()
-        chosen = self.game.selected
+        chosen = self._shelf_items()[1]
         order = s.seen()
         if s.view == "carousel":
             order.sort(key=lambda i: -abs(i - s.offset / s.pitch))  # celui du milieu par-dessus
@@ -1024,6 +1134,8 @@ class ModernApp(core.ThorApp):
             text(cr, game_art.initials(name), x + size / 2, y + size / 2, size * 0.38, TXT)
 
     def _factor(self, appid: str) -> tuple[str, tuple]:
+        if self.prefs["game_page"] == "history":
+            return history.length(self.past[appid]["seconds"]) if appid in self.past else "", self.accent
         factor = self.game.data["profiles"].get(appid)
         return ("" if factor is None else "Désactivé" if factor == 1 else f"× {factor}",
                 self.accent if factor and factor > 1 else SUB)
@@ -1049,11 +1161,12 @@ class ModernApp(core.ThorApp):
         shown, ink = self._factor(appid)
         if shown:  # le réglage du jeu, dans un coin
             big = 24 if self.shelf.lines < 3 else 19
-            shown = "×1" if shown == "Désactivé" else shown.replace(" ", "")
-            rrect(cr, x + w - big * 2.3 - 6, y + 6, big * 2.3, big * 1.5, big * 0.75)
+            shown = "×1" if shown == "Désactivé" else shown.replace("× ", "×")
+            wide = big * (1.0 + 0.62 * max(2, len(shown)))
+            rrect(cr, x + w - wide - 6, y + 6, wide, big * 1.5, big * 0.75)
             cr.set_source_rgba(0, 0, 0, 0.72)
             cr.fill()
-            text(cr, shown, x + w - big * 1.15 - 6, y + 6 + big * 0.75, big, ink)
+            text(cr, shown, x + w - wide / 2 - 6, y + 6 + big * 0.75, big, ink, max_w=wide - 10)
         if on:
             rrect(cr, x + 2, y + 2, w - 4, h - 4, radius)
             cr.set_source_rgb(*self.accent)
@@ -1061,11 +1174,8 @@ class ModernApp(core.ThorApp):
             cr.stroke()
 
     def _remove_engine(self) -> None:
-        if self._confirm[0] != "engine" or time.monotonic() > self._confirm[1]:
-            self._confirm = ("engine", time.monotonic() + 3.0)
-            self.say("Touche encore pour retirer le moteur")
+        if not self._sure("engine", "Touche encore pour retirer le moteur"):
             return
-        self._confirm = ("", 0.0)
         self.game.remove_lsfg()
 
     def _charge_state(self) -> str:
@@ -1133,7 +1243,7 @@ class ModernApp(core.ThorApp):
 
     def _draw_game(self, cr) -> None:
         page = self.prefs["game_page"]
-        {"fan": self._draw_fan, "lsfg": self._draw_lsfg, "charge": self._draw_charge}.get(page, self._draw_profiles)(cr)
+        {"fan": self._draw_fan, "lsfg": self._draw_lsfg, "history": self._draw_history, "charge": self._draw_charge}.get(page, self._draw_profiles)(cr)
 
     def _draw_profiles(self, cr) -> None:
         data, width, power = self.game.data, W - 2 * M, self.game.data["power"]
@@ -1237,6 +1347,42 @@ class ModernApp(core.ThorApp):
         if data["launched"]:
             return "Au dernier lancement, le jeu a bien reçu ces réglages.", SUB
         return "Les réglages seront pris au prochain lancement du jeu.", SUB
+
+    def _draw_history(self, cr) -> None:
+        width = W - 2 * M
+        card(cr, M, 92, width, 446, "PARTIES")
+        card(cr, M, 550, width, 408)
+        games, chosen = self._shelf_items()
+        if not chosen:
+            text(cr, "Chaque partie d'au moins une minute s'ajoute ici.", W / 2, 300, 28, SUB, bold=False)
+            text(cr, "Temps de jeu, images par seconde, chaleur et batterie, jeu par jeu.", W / 2, 750, 26, SUB, bold=False, max_w=width - 60)
+            return
+        self._draw_shelf(cr)
+        g = self.past[chosen]
+        text(cr, g["name"], M + 22, 586, 30, self.accent, "l", max_w=width - 460)
+        day = time.strftime("%d/%m/%Y", time.localtime(g["ended"]))
+        text(cr, i18n.tf("Dernière partie le {}", day), W - M - 22, 586, 23, SUB, "r", False)
+        shown = lambda key, unit="": "—" if g.get(key) is None else f"{g[key]}{unit}"
+        cells = (("Temps de jeu", history.length(g["seconds"])), ("Parties", str(g["count"])), ("FPS moyen", shown("fps_avg")),
+                 ("Processeur max", shown("cpu_max", " °C")), ("Puce max", shown("gpu_max", " °C")), ("Batterie par heure", shown("battery_hour", " %")))
+        step = (width - 44) / len(cells)
+        for i, (label, value) in enumerate(cells):
+            cx = M + 22 + step * (i + 0.5)
+            text(cr, value, cx, 648, 34, TXT, max_w=step - 12)
+            text(cr, label, cx, 690, 20, SUB, bold=False, max_w=step - 12)
+        # une barre par partie, les plus récentes à droite
+        played, base, high = g["sessions"], 926.0, 160.0
+        most = max(s["seconds"] for s in played)
+        slot = (width - 44) / 20
+        text(cr, i18n.tf("Dernières parties, avec les FPS moyens · la plus longue : {}", history.length(most)), M + 22, 736, 20, SUB, "l", False)
+        for i, s in enumerate(played):
+            tall = max(6.0, high * s["seconds"] / most)
+            x = W - M - 22 - (len(played) - i) * slot
+            rrect(cr, x + 5, base - tall, slot - 10, tall, 8)
+            cr.set_source_rgb(*self.accent)
+            cr.fill()
+            if s.get("fps_avg"):
+                text(cr, str(s["fps_avg"]), x + slot / 2, base + 16, 16, SUB, bold=False, max_w=slot - 4)
 
     def _draw_lsfg(self, cr) -> None:
         data, width = self.game.data, W - 2 * M
@@ -1610,6 +1756,10 @@ class ModernApp(core.ThorApp):
         if not self.screen_off and self._shelf_on() and self.shelf.has(x, y):
             self._shelf_touch(x, y, tid, now)
             return
+        if self._map_touch_down(tid, x, y) or self._pads_touch_down(tid, x, y):
+            self.last_event_time = time.time()
+            GLib.idle_add(self.drawing_area.queue_draw)
+            return
         if not self.screen_off and self._in_pane(x, y):
             self._list_down(tid, x, y)
             return
@@ -1644,6 +1794,10 @@ class ModernApp(core.ThorApp):
         if tid == self._shelf_tid:
             self._shelf_move(x, y, now)
             return
+        if self._map_touch_move(tid, x, y) or self._pads_touch_move(tid, x, y):
+            self.last_event_time = time.time()
+            GLib.idle_add(self.drawing_area.queue_draw)
+            return
         if self._touch_owner.get(tid) == "ui":
             self.last_event_time = time.time()
             if tid in self._sliding:
@@ -1658,6 +1812,9 @@ class ModernApp(core.ThorApp):
             return
         if tid == self._shelf_tid:
             self._shelf_up(tid, now)
+            return
+        if self._map_touch_up(tid) or self._pads_touch_up(tid):
+            GLib.idle_add(self.drawing_area.queue_draw)
             return
         self._pressed.pop(tid, None)
         slid = self._sliding.pop(tid, None)
@@ -1684,6 +1841,10 @@ class ModernApp(core.ThorApp):
         cr.save()
         cr.translate(dx, dy)
         widgets = self.widgets()
+        if self.mode == "map" and self._map_full and not self.ui_hidden:
+            self._draw_map(cr)
+            cr.restore()
+            return True
         if not self.ui_hidden:
             self._draw_top(cr)
             if self.mode == "trackpad":
@@ -1699,6 +1860,10 @@ class ModernApp(core.ThorApp):
                 self._draw_kvm(cr)
             elif self.mode == "dash":
                 self._draw_dash(cr)
+            elif self.mode == "map":
+                self._draw_map(cr)
+            elif self.mode == "pads":
+                self._draw_pads(cr)
             elif self.mode == "game":
                 self._draw_game(cr)
             elif self.mode == "settings":
@@ -2080,7 +2245,7 @@ class ModernApp(core.ThorApp):
                 cr.fill()
             return
         fill = CARD_HI if down or (w.kind == "toggle" and on) else CARD
-        if w.kind in ("switch", "choice") or (w.kind == "slider" and self.mode in ("settings", "game")):
+        if w.kind in ("switch", "choice") or (w.kind == "button" and w.clip) or (w.kind == "slider" and self.mode in ("settings", "game")):
             fill = CARD_HI if down else FIELD
         if w.kind == "primary" or (w.kind == "segment" and on):
             fill = self.accent

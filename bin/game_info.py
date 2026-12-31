@@ -213,7 +213,7 @@ class Session:
         if not self.appid or self.last - self.start < MIN_SESSION_S:
             return None
         ordered = sorted(self.fps)
-        return {"name": self.name, "seconds": int(self.last - self.start), "ended": int(self.last),
+        return {"appid": self.appid, "name": self.name, "seconds": int(self.last - self.start), "ended": int(self.last),
                 "fps_avg": round(sum(ordered) / len(ordered)) if ordered else None,
                 "fps_low": round(ordered[len(ordered) // 20]) if ordered else None,
                 "cpu_max": round(self.cpu), "gpu_max": round(self.gpu), "battery_used": self.used,
@@ -272,7 +272,9 @@ class GameWatch:
 
     def __init__(self, source, meter, report_path: str, on_change=lambda: None, on_alert=lambda message: None,
                  power: Power | None = None, lsfg: framegen.Framegen | None = None, find=running_appid,
-                 name=game_name, configs=POWER_CONFIGS, home: str | None = None, gleipnir=gleipnir_view.read_status) -> None:
+                 name=game_name, configs=POWER_CONFIGS, home: str | None = None, gleipnir=gleipnir_view.read_status,
+                 on_game=lambda appid: None, on_report=lambda report: None) -> None:
+        self.on_game, self.on_report = on_game, on_report
         self.gleipnir = gleipnir
         self.source, self.meter, self.report_path = source, meter, report_path
         self.on_change, self.on_alert = on_change, on_alert
@@ -287,7 +289,7 @@ class GameWatch:
                      "gleipnir": None,
                      "report": load_report(report_path)}
         self._wake, self._stop = threading.Event(), threading.Event()
-        self._thread = None
+        self._thread, self._told = None, False
         self._lock = threading.Lock()
 
     def start(self) -> None:
@@ -342,10 +344,15 @@ class GameWatch:
         self.on_change()
 
     def step(self, now: float | None = None) -> None:
-        appid = self.find()
+        appid, changed = self.find(), False
         if appid != self.data["appid"]:
             self.picked = None  # un jeu qui démarre reprend la main sur le gestionnaire
             self.data.update(appid=appid, name=self.name(appid) if appid else None, lsfg=None)
+            changed = True
+        if changed or not self._told:  # au démarrage aussi : un jeu a pu se fermer pendant que l'écran était arrêté
+            self._told = True
+            self.data["power"] = self.power.status(power_config(self.configs))
+            self.on_game(appid)
         if self.visible:  # avant d'écouter les images : la page s'affiche sans attendre
             self.refresh()
         sample = dict(self.source())
@@ -355,6 +362,7 @@ class GameWatch:
         if report:
             save_report(self.report_path, report)
             self.data["report"] = report
+            self.on_report(report)
             self.on_change()
         message = self.alerts.check(sample)
         if message and self.alerting:

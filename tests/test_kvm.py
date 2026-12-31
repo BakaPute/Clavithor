@@ -130,7 +130,8 @@ def test_game_mode_falls_back_to_what_the_encoder_accepts():
 
 
 @pytest.mark.parametrize("fast,color", [(True, "NV12"), (False, "BGRx")])
-def test_game_mode_picture_chain(fast, color):
+def test_game_mode_picture_chain(fast, color, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     kvm_media.Gst.init(None)
     game = kvm_media.clean_game({"height": 1080, "fps": 60, "bitrate": 20e6, "fast": fast})
     text = kvm_media.direct_video("top", {"path": "83"}, "h264", 96, game, fast)

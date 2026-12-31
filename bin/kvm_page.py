@@ -89,6 +89,10 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
 #files .row:hover,#files .get:hover{background:var(--hover)}
 #files .i{width:18px;height:18px;flex:none;color:var(--sub)}
 #files b{flex:1;min-width:0;font-weight:400;overflow-wrap:anywhere}#files span{color:var(--sub);white-space:nowrap}
+#saveList{display:flex;flex-direction:column;gap:8px}
+#saveList .copy{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+#saveList .copy b{font-weight:600}#saveList .copy span{color:var(--sub);font-size:12.5px}
+#saveList .do{display:flex;gap:6px}#saveList .do button{flex:1;padding:6px;font-size:12.5px;min-height:32px}
 #files .pair{display:flex}#files .get{display:grid;place-items:center;padding:0 10px;border-radius:8px}
 
 @media(max-width:1150px){.tools .label{display:none}.brand b{display:none}}
@@ -179,7 +183,7 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
       <div id="hud" hidden></div>
     </div>
     <aside id="panel">
-      <div class="seg" id="tabs" role="tablist"><button data-tab="textTab">Texte</button><button data-tab="fileTab">Fichiers</button></div>
+      <div class="seg" id="tabs" role="tablist"><button data-tab="textTab">Texte</button><button data-tab="fileTab">Fichiers</button><button data-tab="saveTab">Parties</button></div>
       <section class="tab" id="textTab">
         <textarea id="text" placeholder="Colle ou écris ton texte ici" aria-label="Texte à envoyer"></textarea>
         <button id="type" class="primary">Taper sur la Thor</button>
@@ -195,6 +199,15 @@ textarea{width:100%;height:180px;resize:vertical;background:var(--bg);padding:10
         <div id="where" translate="no"></div>
         <div id="files"></div>
         <p class="hint">Clique sur un fichier pour le télécharger sur ce PC</p>
+      </section>
+      <section class="tab" id="saveTab" hidden>
+        <p class="hint">Copie les sauvegardes d'un jeu, garde-les sur ce PC, ou reviens en arrière</p>
+        <div class="bar"><select id="saveGame" aria-label="Jeu"></select><button id="saveReload" title="Actualiser">↻</button></div>
+        <button id="saveMake" class="primary">Copier les sauvegardes maintenant</button>
+        <div id="saveList"></div>
+        <button id="saveSend">Envoyer une copie depuis ce PC</button>
+        <input id="savePick" type="file" accept=".zip" hidden>
+        <div id="saveNote" class="hint"></div>
       </section>
     </aside>
   </main>
@@ -683,7 +696,8 @@ function showPanel(on) {
 }
 function showTab(id) {
   mark("tabs", "tab", id);
-  for (const t of ["textTab", "fileTab"]) $(t).hidden = t !== id;
+  for (const t of ["textTab", "fileTab", "saveTab"]) $(t).hidden = t !== id;
+  if (id === "saveTab") refreshSaves();
 }
 $("toggle").onclick = () => showPanel($("panel").hidden);
 $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -911,6 +925,50 @@ async function refreshFiles(dir) {
   if (!list.entries.length) rows.push(make("p", {className: "hint", textContent: "Aucun fichier ici"}));
   $("files").replaceChildren(...rows);
 }
+/* Sauvegardes des jeux */
+let saved = [];
+const dayText = s => new Date(s * 1000).toLocaleString(document.documentElement.lang, {dateStyle: "medium", timeStyle: "short"});
+async function askSaves(body, done) {
+  document.querySelectorAll("#saveTab button").forEach(b => b.disabled = true);
+  $("saveNote").textContent = body ? "Un instant…" : "";
+  try { saved = await api("/api/saves", body); showSaves(); $("saveNote").textContent = done || ""; }
+  catch (e) { $("saveNote").textContent = e.message; }
+  document.querySelectorAll("#saveTab button").forEach(b => b.disabled = false);
+}
+const refreshSaves = () => askSaves();
+const savedGame = () => saved.find(g => g.appid === $("saveGame").value);
+function showSaves() {
+  const chosen = $("saveGame").value || (saved.find(g => g.running) || saved[0] || {}).appid;
+  $("saveGame").replaceChildren(...saved.map(g => make("option", {value: g.appid, textContent: g.name, selected: g.appid === chosen, translate: false})));
+  const game = savedGame();
+  $("saveMake").hidden = $("saveSend").hidden = !game;
+  if (!game) return $("saveList").replaceChildren(make("p", {className: "hint", textContent: "Aucun jeu Windows installé"}));
+  $("saveList").replaceChildren(...game.copies.map(c => {
+    const button = (text, act) => make("button", {textContent: text, onclick: act});
+    return make("div", {className: "copy"}, make("b", {textContent: dayText(c.time), translate: false}),
+      make("span", {}, sizeText(c.size), ...(c.before ? [" · ", make("i", {textContent: "état d'avant une remise en place"})] : [])),
+      make("div", {className: "do"},
+        button("Télécharger", () => { const a = make("a", {href: `/save?appid=${game.appid}&id=${c.id}`, download: ""}); a.click(); }),
+        button("Remettre", () => confirm("Remettre ces sauvegardes ? L'état actuel est copié avant, tu pourras y revenir.") &&
+          askSaves({do: "restore", appid: game.appid, id: c.id}, "Remises en place")),
+        button("Effacer", () => confirm("Effacer cette copie ?") && askSaves({do: "delete", appid: game.appid, id: c.id}, ""))));
+  }));
+  if (!game.copies.length) $("saveList").append(make("p", {className: "hint", textContent: "Aucune copie pour ce jeu"}));
+}
+$("saveGame").onchange = () => { $("saveGame").blur(); $("saveNote").textContent = ""; showSaves(); };
+$("saveReload").onclick = refreshSaves;
+$("saveMake").onclick = () => askSaves({do: "make", appid: $("saveGame").value}, "Copie faite");
+$("saveSend").onclick = () => $("savePick").click();
+$("savePick").onchange = async () => {
+  const file = $("savePick").files[0], appid = $("saveGame").value; $("savePick").value = "";
+  if (!file) return;
+  $("saveNote").textContent = "Un instant…";
+  try {
+    const r = await fetch("/api/save-upload?appid=" + appid, {method: "POST", headers: {"X-KVM": "1"}, body: file}), data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    saved = data; showSaves(); $("saveNote").textContent = "Copie reçue : touche « Remettre » pour l'utiliser";
+  } catch (e) { $("saveNote").textContent = e.message; }
+};
 $("place").onchange = () => { $("place").blur(); refreshFiles($("place").value); };
 $("reload").onclick = () => refreshFiles();
 function upload(file) {

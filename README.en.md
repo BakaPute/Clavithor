@@ -73,19 +73,9 @@ No other plugin to install, no launch options to type.
 
 <br clear="both">
 
-<img src="docs/images/en/anim-games.gif" width="430" align="right" alt="The game list as a list, a carousel and a grid">
+**Your game list, your way**, with the pictures from your Steam library: a list, a carousel, or a grid of 2 or 3 rows. Everything slides under your finger. Choose it in **Settings → Appearance → Game list (LSFG)**.
 
-**Your game list, your way** 🆕
-
-With the pictures from your Steam library, and everything slides under your finger:
-
-- **List**, up and down
-- **Carousel**: the game in the middle is the one selected
-- **Grid**, on 2 or 3 rows
-
-Choose it in **Settings → Appearance → Game list (LSFG)**.
-
-<br clear="both">
+<div align="center"><img src="docs/images/games.jpg" width="860" alt="The game list as a list, a carousel and a grid, on a real Thor (interface in French)"></div>
 
 <details>
 <summary>Good to know about LSFG</summary>
@@ -95,6 +85,32 @@ Choose it in **Settings → Appearance → Game list (LSFG)**.
 - The engine is [lsfg-vk](https://lsfg-vk.dev/) 2.1.0 by PancakeTAS (CC BY-NC-ND 4.0). It is not in this repository: it is downloaded from [virtudude's ARM64 build](https://github.com/virtudude/decky-lsfg-vk/releases/tag/lsfg-vk-2.1.0-aarch64) and checked against its hash.
 - Coming from Decky LSFG-VK? Install the engine in OmniThor first (your profiles are taken over), then remove that plugin.
 </details>
+
+## 🗺️ The minimap on the bottom screen
+
+<div align="center"><img src="docs/images/en/map.png" width="860" alt="Left, choosing the area on the game's picture; right, the minimap in large"></div>
+
+**OmniThor copies a piece of the top screen live**: the minimap, the inventory, your health, anything. Nothing to change in the game.
+
+1. Start your game, then **Quick → Map → Choose the area**.
+2. Move the frame with a finger, pull its corners, then **OK**. **Round map** cuts out a circle.
+3. **Fullscreen** gives it the whole bottom screen; a tap leaves it.
+
+The area is remembered for each game. The capture only runs while the page is shown, in Game Mode.
+
+## 🎛️ Your buttons and settings, game by game
+
+<div align="center"><img src="docs/images/en/pads.png" width="860" alt="Buttons placed on a grid, and the choice of their keys"></div>
+
+**Quick → Keys**: place your own buttons where you like, one to four cells wide. A key, a shortcut, a click, or a **sequence of keys** played in one go. Held while you press, or locked from one tap to the next. The same for every game, or a game with its own.
+
+<img src="docs/images/en/history.png" width="430" align="right" alt="Play time, FPS, temperatures and battery per game">
+
+**Own settings for each game**: during a session, **Game → Profiles → Own settings for this game**. Power mode, fan, lights and the page shown are kept for it, applied when it starts, and your usual settings come back when you close it.
+
+**Your play history** (**Game → Sessions**): play time, FPS, temperatures and battery per hour, game by game.
+
+<br clear="both">
 
 ## 🌀 Silent or full power
 
@@ -155,6 +171,14 @@ The **Play** button switches the page to a link tuned for the shortest delay, wi
 From the page you control both screens, hear the sound, resize the views, send text and files, and take screenshots or videos. Files sent to the console arrive in the folder shown, `Downloads/OmniThor` at first; click a file of the Thor to download it, or a folder's arrow to get it as a zip. In Desktop Mode, KDE asks on the Thor to share the screen: **pick both screens**.
 
 > **Security.** Off by default. Local network only, encrypted, a new code at each start, one person at a time. It blocks after 5 wrong codes, stops after 20, or after 5 minutes with nobody connected. Whoever gets in controls the whole console, so do not use it on public Wi-Fi and do not forward the port on your router.
+
+### Your game saves 🆕
+
+On the page, **Share → Saves**: copy a game's saves, keep them on your PC, and **go back** whenever you like. The current state is copied aside before each restore. Windows games that save in Documents, Saved Games or AppData are covered, and Steam's cloud folder too; a game that saves next to its program is not.
+
+### Between two Thors 🆕
+
+**Settings → Sharing**: **Receive** on one, **Send** on the other, a 6-digit code, and your settings, a screenshot, a file or your clipboard go straight over the Wi-Fi. In the same place, **Save all my settings** puts them in a single file to restore later.
 
 ## 👆 A real keyboard under your thumbs
 

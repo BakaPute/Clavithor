@@ -7,16 +7,14 @@ s'arrête quand son entrée se ferme (donc dès que le clavier s'arrête).
 from __future__ import annotations
 
 import hmac
-import ipaddress
 import json
 import os
 import re
 import resource
 import secrets
-import socket
 import ssl
-import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,10 +30,13 @@ import kvm_media
 import i18n
 import i18n_web
 import keyboard_layout
+import game_info
+import lan
+import saves
+from lan import certificate, host_allowed, lan_address, local_client
 from kvm_page import PAGE
 
 PORT = int(os.environ.get("OMNITHOR_KVM_PORT", "8443"))
-STATE_DIR = os.path.expanduser("~/.config/omnithor/kvm")
 IDLE_OFF_S = 5 * 60           # personne de connecté : le serveur s'éteint
 SESSION_IDLE_S = 60 * 60
 SILENT_OFF_S = 90             # page disparue sans prévenir : la capture s'arrête
@@ -98,46 +99,6 @@ class Auth:
     @property
     def burned(self) -> bool:
         return self.failures >= 20
-
-
-def lan_address() -> str:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("10.255.255.255", 1))  # aucun paquet envoyé : choisit seulement l'interface
-            return s.getsockname()[0]
-        except OSError:
-            return "127.0.0.1"
-
-
-def local_client(address: str) -> bool:
-    ip = ipaddress.ip_address(address.split("%")[0])
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    return ip.is_private or ip.is_loopback or ip.is_link_local
-
-
-def host_allowed(host: str) -> bool:
-    """Refuse les noms de domaine : un site piégé ne peut pas viser la console par « DNS rebinding »."""
-    name = re.sub(r":\d+$", "", host or "").strip("[]")
-    if name in ("localhost",) or name.endswith(".local"):
-        return True
-    try:
-        ipaddress.ip_address(name)
-        return True
-    except ValueError:
-        return False
-
-
-def certificate() -> tuple[str, str]:
-    cert, key = os.path.join(STATE_DIR, "cert.pem"), os.path.join(STATE_DIR, "key.pem")
-    if not (os.path.exists(cert) and os.path.exists(key)):
-        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
-        old = os.umask(0o077)
-        try:
-            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj",
-                            "/CN=OmniThor", "-keyout", key, "-out", cert], check=True, capture_output=True, timeout=60)
-        finally:
-            os.umask(old)
-    return cert, key
 
 
 class Taken(Exception):
@@ -372,6 +333,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(403, {"error": "Dossier protégé"})
             except OSError:
                 self.reply(404, {"error": "Dossier introuvable"})
+        elif url.path == "/api/saves":
+            self.reply(200, saves.overview(os.path.expanduser("~"), game_info.running_appid()))
+        elif url.path == "/save":
+            query = parse_qs(url.query)
+            appid, home = query.get("appid", [""])[0], os.path.expanduser("~")
+            path = saves.path_of(appid, query.get("id", [""])[0], home)
+            name = kvm_files.safe_name(game_info.game_name(appid, home)) if path else ""
+            self.send_open(path, f"{name} {os.path.basename(path)}" if path else "")
         elif url.path == "/file":
             self.send_path(parse_qs(url.query).get("path", [""])[0])
         elif url.path == "/api/stats":
@@ -406,6 +375,9 @@ class Handler(BaseHTTPRequestHandler):
         path = kvm_files.allowed(asked)
         if path and os.path.isdir(path):
             return self.send_folder(path)
+        self.send_open(path, os.path.basename(path or ""))
+
+    def send_open(self, path: str | None, name: str) -> None:
         try:
             f = open(path, "rb") if path and os.path.isfile(path) else None
         except OSError:
@@ -414,7 +386,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "introuvable"})
         with f:
             left = os.fstat(f.fileno()).st_size
-            self.download_headers(os.path.basename(path), left)
+            self.download_headers(name, left)
             while left and (chunk := f.read(min(left, 1 << 16))):  # un fichier qui grandit ne dépasse pas la taille annoncée
                 self.wfile.write(chunk)
                 left -= len(chunk)
@@ -468,7 +440,11 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/upload":
                 query = parse_qs(url.query)
                 return self.upload(query.get("name", ["fichier"])[0], query.get("dir", [""])[0])
+            if url.path == "/api/save-upload":
+                return self.save_upload(parse_qs(url.query).get("appid", [""])[0])
             data = self.body()
+            if url.path == "/api/saves":
+                return self.saves(data)
             if url.path == "/api/offer":
                 codec = "h264" if data.get("codec") == "h264" and self.state.codec == "h264" else "vp8"
                 try:
@@ -508,6 +484,50 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def saves(self, data: dict) -> None:
+        home, appid, ident = os.path.expanduser("~"), str(data.get("appid", "")), str(data.get("id", ""))
+        try:
+            if data.get("do") == "make":
+                saves.make(appid, home)
+            elif data.get("do") == "restore":
+                saves.restore(appid, ident, home, game_info.running_appid())
+            elif data.get("do") == "delete":
+                saves.delete(appid, ident, home)
+            else:
+                return self.reply(400, {"error": "introuvable"})
+        except saves.SavesError as err:
+            return self.reply(409, {"error": str(err)})
+        self.reply(200, saves.overview(home, game_info.running_appid()))
+
+    def save_upload(self, appid: str) -> None:
+        length, home = int(self.headers.get("Content-Length", "-1")), os.path.expanduser("~")
+        if not appid.isdigit() or not 0 < length <= saves.MAX_TOTAL:
+            return self.reply(413, {"error": "Ce zip n'est pas une copie de sauvegardes"})
+        folder = os.path.join(home, ".local/share")
+        stat = os.statvfs(folder)
+        if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
+            return self.reply(413, {"error": "pas assez de place sur la Thor"})
+        fd, path = tempfile.mkstemp(prefix=".omnithor-", suffix=".zip", dir=folder)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                self.receive(f, length)
+            saves.adopt(appid, path, home)
+        except saves.SavesError as err:
+            return self.reply(409, {"error": str(err)})
+        finally:
+            if os.path.exists(path):
+                os.remove(path)
+        self.reply(200, saves.overview(home, game_info.running_appid()))
+
+    def receive(self, f, left: int) -> None:
+        while left:
+            chunk = self.rfile.read(min(left, 1 << 16))
+            if not chunk:
+                raise OSError("envoi interrompu")
+            f.write(chunk)
+            left -= len(chunk)
+            self.state.last_active = time.monotonic()
+
     def upload(self, name: str, asked: str = "") -> None:
         length = int(self.headers.get("Content-Length", "-1"))
         if not 0 <= length <= MAX_UPLOAD:
@@ -526,14 +546,7 @@ class Handler(BaseHTTPRequestHandler):
         part = path + ".part"
         try:
             with open(part, "xb") as f:
-                left = length
-                while left:
-                    chunk = self.rfile.read(min(left, 1 << 16))
-                    if not chunk:
-                        raise OSError("envoi interrompu")
-                    f.write(chunk)
-                    left -= len(chunk)
-                    self.state.last_active = time.monotonic()
+                self.receive(f, length)
             os.replace(part, path)
         finally:
             if os.path.exists(part):
@@ -559,7 +572,7 @@ class Server(ThreadingHTTPServer):
 
 def page_language() -> str:
     """La langue choisie sur la console (ou celle du système)."""
-    chosen = i18n.preferences(os.path.join(os.path.dirname(STATE_DIR), "ui.json")).get("lang")
+    chosen = i18n.preferences(os.path.join(os.path.dirname(lan.STATE_DIR), "ui.json")).get("lang")
     return i18n.choose(chosen, i18n.system_language())
 
 

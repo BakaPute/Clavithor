@@ -244,6 +244,22 @@ class Framegen:
         """Les profils déjà faits avec Decky LSFG-VK, repris à la première installation."""
         return self._profiles(self.decky_config)
 
+    @_locked
+    def adopt(self, text: str) -> bool:
+        """Les profils d'une sauvegarde, ou d'une autre Thor. Sans moteur ici, ils attendent son installation."""
+        fd, temp = tempfile.mkstemp(suffix=".toml")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            profiles = self._profiles(temp)
+        finally:
+            os.unlink(temp)
+        if not profiles:
+            return False
+        if os.path.isfile(self.next_config):
+            os.unlink(self.next_config)
+        return self._save(profiles) if self.installed() else self._write_config(self.config, profiles)
+
     def render(self, profiles: dict) -> str:
         lines = ["version = 2", "", "[global]", "allow_fp16 = true"]
         dll = self.lossless()["dll"]

@@ -1,0 +1,196 @@
+"""Sauvegarde des réglages, des parties, et échange entre deux Thor."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
+import framegen  # noqa: E402
+import peer  # noqa: E402
+import saves  # noqa: E402
+import settings_backup as sb  # noqa: E402
+
+
+# -- réglages -----------------------------------------------------------------------------------------------
+def test_settings_travel_without_the_remote_control_secrets(tmp_path):
+    here, there = tmp_path / "ici", tmp_path / "la-bas"
+    (here / "kvm").mkdir(parents=True)
+    (here / "kvm/key.pem").write_text("secret")
+    (here / "ui.json").write_text('{"accent": "Rose"}')
+    (here / "per-game.json").write_text('{"games": {"1": {"fan": 0}}, "usual": {"fan": 1}, "active": "1"}')
+    path = sb.make(str(here), str(tmp_path / "echange"), 0)
+    assert not any("kvm" in n or "key" in n for n in zipfile.ZipFile(path).namelist())
+    (tmp_path / "echange/autre.zip").write_bytes(b"pas un zip")
+    assert sb.listing(str(tmp_path / "echange")) == [path]
+    sb.restore(path, str(there))
+    assert json.loads((there / "ui.json").read_text()) == {"accent": "Rose"}
+    assert json.loads((there / "per-game.json").read_text()) == {"games": {"1": {"fan": 0}}, "usual": None, "active": None}
+    assert " à " in sb.label(path)
+
+
+@pytest.mark.parametrize("content", [{}, {sb.MARK: '{"omnithor": 2}'}, {sb.MARK: "[]"}, {sb.MARK: '{"omnithor": 1}', "ui.json": "{"}])
+def test_a_wrong_file_changes_nothing(tmp_path, content):
+    path = tmp_path / "x.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        for name, text in content.items():
+            z.writestr(name, text)
+    with pytest.raises(ValueError):
+        sb.restore(str(path), str(tmp_path / "la"))
+    assert not (tmp_path / "la").exists()
+
+
+def test_a_backup_writes_only_the_files_it_should(tmp_path):
+    path = tmp_path / "x.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(sb.MARK, '{"omnithor": 1}')
+        z.writestr("../dehors.json", "{}")
+        z.writestr("kvm/key.pem", "x")
+        z.writestr("config.json", '{"a": 1}')
+    sb.restore(str(path), str(tmp_path / "la"))
+    assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == ["x.zip", "config.json"]
+
+
+def test_lsfg_profiles_are_rewritten_for_this_console(tmp_path):
+    there, here = framegen.Framegen(str(tmp_path / "a")), framegen.Framegen(str(tmp_path / "b"))
+    text = there.render({"42": dict(framegen.DEFAULTS, name="Jeu", multiplier=3)})
+    assert here.adopt(text) and here.all() == {"42": 3}
+    assert not here.adopt("n'importe quoi") and here.all() == {"42": 3}
+
+
+# -- parties ------------------------------------------------------------------------------------------------
+@pytest.fixture
+def console(tmp_path):
+    steam = tmp_path / ".local/share/Steam"
+    user = steam / "steamapps/compatdata/42/pfx/drive_c/users/steamuser"
+    for name, text in (("Documents/Jeu/partie1.sav", "un"), ("AppData/Local/Jeu/reglages.ini", "r"), ("AppData/Local/Temp/gros.tmp", "x"),
+                       ("AppData/Roaming/Microsoft/x", "x")):
+        (user / name).parent.mkdir(parents=True, exist_ok=True)
+        (user / name).write_text(text)
+    (steam / "userdata/7/42/remote").mkdir(parents=True)
+    (steam / "userdata/7/42/remote/nuage.dat").write_text("n")
+    (steam / "steamapps/appmanifest_42.acf").write_text('"name" "Jeu"')
+    (user / "Documents/lien").symlink_to("/etc")
+    return tmp_path, user
+
+
+def test_going_back_restores_the_exact_state_and_can_be_undone(console):
+    home, user = console
+    first = saves.make("42", str(home))
+    with zipfile.ZipFile(saves.path_of("42", first, str(home))) as z:
+        assert z.namelist() == ["cloud/7/nuage.dat", "pc/AppData/Local/Jeu/reglages.ini", "pc/Documents/Jeu/partie1.sav"]
+    (user / "Documents/Jeu/partie1.sav").write_text("deux")
+    (user / "Documents/Jeu/partie2.sav").write_text("nouvelle")
+    before = saves.restore("42", first, str(home), None)
+    assert (user / "Documents/Jeu/partie1.sav").read_text() == "un" and not (user / "Documents/Jeu/partie2.sav").exists()
+    assert (user / "AppData/Local/Temp/gros.tmp").exists()  # pas copié, donc pas touché
+    saves.restore("42", before, str(home), None)
+    assert (user / "Documents/Jeu/partie1.sav").read_text() == "deux" and (user / "Documents/Jeu/partie2.sav").exists()
+    game = saves.overview(str(home), "42")[0]
+    assert game["name"] == "Jeu" and game["running"] and [c["before"] for c in game["copies"]].count(True) == 2
+
+
+def test_a_running_game_is_left_alone(console):
+    home, user = console
+    first = saves.make("42", str(home))
+    (user / "Documents/Jeu/partie1.sav").write_text("deux")
+    with pytest.raises(saves.SavesError):
+        saves.restore("42", first, str(home), "42")
+    assert (user / "Documents/Jeu/partie1.sav").read_text() == "deux"
+
+
+def test_only_the_latest_copies_are_kept(console):
+    home, _ = console
+    made = [saves.make("42", str(home), now=1_000_000 + i * 60) for i in range(saves.KEPT + 3)]
+    assert [c["id"] for c in saves.copies("42", str(home))] == made[::-1][:saves.KEPT]
+
+
+@pytest.mark.parametrize("name", ["../../.bashrc", "pc/../../x", "/etc/passwd", "pc//x", "autre/a/b", "pc/Documents\\..\\x"])
+def test_a_trapped_zip_from_the_pc_is_refused(console, name):
+    home, _ = console
+    path = home / "recu.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(name, "x")
+    with pytest.raises(saves.SavesError):
+        saves.adopt("42", str(path), str(home))
+
+
+def test_a_copy_from_another_console_comes_back(console):
+    home, user = console
+    path = home / "recu.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("pc/Documents/Jeu/partie1.sav", "ailleurs")
+        z.writestr("cloud/999/nuage.dat", "autre compte")
+    ident = saves.adopt("42", str(path), str(home))
+    saves.restore("42", ident, str(home), None)
+    assert (user / "Documents/Jeu/partie1.sav").read_text() == "ailleurs"
+    assert (home / ".local/share/Steam/userdata/7/42/remote/nuage.dat").read_text() == "n"  # ce dossier n'était pas dans la copie
+    assert saves.path_of("42", "../../x", str(home)) is None and saves.path_of("../42", ident, str(home)) is None
+
+
+# -- entre deux Thor ----------------------------------------------------------------------------------------
+@pytest.fixture
+def receiver(tmp_path):
+    cert, key, folder = tmp_path / "c.pem", tmp_path / "k.pem", tmp_path / "recus"
+    folder.mkdir()
+    subprocess.check_call(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=OmniThor",
+                           "-keyout", str(key), "-out", str(cert)], stderr=subprocess.DEVNULL)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    one = peer.Receiver(port=port, folder=lambda: str(folder), certificate=lambda: (str(cert), str(key)))
+    one.start()
+    yield one, folder, tmp_path
+    one.stop()
+
+
+def test_a_file_and_a_text_cross_over(receiver):
+    one, folder, tmp = receiver
+    sent = tmp / "é partie.bin"
+    sent.write_bytes(os.urandom(700_000))
+    parts = []
+    sender = peer.Sender("127.0.0.1", one.port)
+    sender.login(one.code)
+    sender.file(str(sent), parts.append)
+    sender.file(str(sent))
+    sender.text("bonjour é")
+    assert sorted(p.name for p in folder.iterdir()) == ["é partie (2).bin", "é partie.bin"]
+    assert (folder / "é partie.bin").read_bytes() == sent.read_bytes() and parts[-1] == 1.0
+    assert one.text == "bonjour é"
+
+
+def test_wrong_codes_close_the_door(receiver):
+    one, folder, tmp = receiver
+    (tmp / "x").write_text("x")
+    wrong = "000000" if one.code != "000000" else "111111"
+    with pytest.raises(OSError):
+        peer.Sender("127.0.0.1", one.port).file(str(tmp / "x"))     # sans code
+    for _ in range(peer.TRIES):
+        with pytest.raises(OSError):
+            peer.Sender("127.0.0.1", one.port).login(wrong)
+    assert not one.open and not list(folder.iterdir())
+
+
+def test_the_answer_to_one_question_is_useless_for_another(receiver):
+    one, _, _ = receiver
+    sender = peer.Sender("127.0.0.1", one.port)
+    nonce = sender._post("/nonce", b"", 0)["nonce"]
+    body = json.dumps({"nonce": nonce, "proof": peer.proof(one.code, sender._der, nonce)}).encode()
+    assert sender._post("/hello", body, len(body))["token"]
+    with pytest.raises(OSError):
+        sender._post("/hello", body, len(body))                      # rejouée
+    fake = json.dumps({"nonce": "x", "proof": peer.proof(one.code, b"autre certificat", "x")}).encode()
+    with pytest.raises(OSError):
+        sender._post("/hello", fake, len(fake))
+
+
+def test_the_other_console_is_found(receiver):
+    one, _, _ = receiver
+    found = peer.discover(1.5, port=one.port, where=("127.0.0.1",))
+    assert [(f["address"], f["port"]) for f in found] in ([("127.0.0.1", one.port)], [])  # [] si c'est notre propre adresse
+    one.stop()
+    assert peer.discover(0.4, port=one.port, where=("127.0.0.1",)) == []

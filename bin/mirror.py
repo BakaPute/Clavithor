@@ -1,0 +1,239 @@
+"""Compagnon de jeu : un morceau de l'écran du haut (une mini-carte, par exemple) recopié sur l'écran du bas.
+
+Deux moitiés. Lancé seul, ce fichier capture l'écran du haut comme le contrôle à distance, garde la zone voulue et la
+dépose en mémoire partagée. La classe Mirror, elle, vit dans l'écran du bas : si la capture plante, l'écran reste."""
+from __future__ import annotations
+
+import json
+import mmap
+import os
+import subprocess
+import sys
+import threading
+import time
+
+FPS = 25
+SLOTS = 2
+SILENT_S = 4.0
+MIN_PART = 0.05
+SOURCE_SIZE = (1920, 1080)
+MAX_SIZE = (1240, 1080)
+
+
+def clean_box(raw) -> list[float]:
+    """[x, y, largeur, hauteur] en fractions de l'écran, toujours à l'intérieur."""
+    try:
+        x, y, w, h = (float(v) for v in raw)
+        if not all(-9 < v < 9 for v in (x, y, w, h)):  # écarte aussi « nan »
+            raise ValueError
+    except (TypeError, ValueError):
+        return [0.0, 0.0, 1.0, 1.0]
+    w, h = min(1.0, max(MIN_PART, w)), min(1.0, max(MIN_PART, h))
+    return [round(v, 4) for v in (min(1 - w, max(0.0, x)), min(1 - h, max(0.0, y)), w, h)]
+
+
+def fit(box, width: float, height: float, source=SOURCE_SIZE) -> tuple[int, int]:
+    """La plus grande image de cette zone, sans la déformer, dans width × height. En nombres pairs."""
+    w, h = box[2] * source[0], box[3] * source[1]
+    scale = min(width / w, height / h)
+    return max(2, int(w * scale) // 2 * 2), max(2, int(h * scale) // 2 * 2)
+
+
+# -- la capture, dans son propre programme -----------------------------------------------------------------
+def pipeline(src: dict, box, size: tuple[int, int]) -> str:
+    # Une seule capture par format chez gamescope : on prend celui qui est en cours si le contrôle à distance filme déjà
+    read = src.get("desc") or f"pipewiresrc path={src['path']} do-timestamp=true keepalive-time=1000"
+    return (f"{read} ! video/x-raw,format=(string){{NV12,BGRx}} ! identity name=entry ! "
+            "queue max-size-buffers=1 max-size-time=0 max-size-bytes=0 leaky=downstream ! videocrop name=crop ! "
+            f"videoconvert n-threads=2 ! videoscale n-threads=2 ! video/x-raw,format=BGRx,width={size[0]},height={size[1]},"
+            "pixel-aspect-ratio=1/1 ! appsink name=out emit-signals=true sync=false async=false max-buffers=1 drop=true")
+
+
+def margins(box, width: int, height: int) -> dict:
+    left, top = int(box[0] * width) // 2 * 2, int(box[1] * height) // 2 * 2
+    wide, high = max(2, int(box[2] * width) // 2 * 2), max(2, int(box[3] * height) // 2 * 2)
+    return {"left": left, "top": top, "right": max(0, width - left - wide), "bottom": max(0, height - top - high)}
+
+
+def capture(path: str, box, size: tuple[int, int]) -> None:
+    import kvm_gamescope
+    import kvm_media
+    from kvm_media import GLib, Gst
+
+    def tell(**message) -> None:
+        print(json.dumps(message), flush=True)
+
+    kvm_media.ensure_pipewiresrc(lambda text: tell(progress=text))
+    stride = size[0] * 4
+    with open(path, "r+b") as f:
+        shared = mmap.mmap(f.fileno(), SLOTS * stride * size[1])
+    pipe = Gst.parse_launch(pipeline(kvm_media.sources(None)["top"], box, size))
+    pipe.use_clock(Gst.SystemClock.obtain())
+    pipe.set_start_time(Gst.CLOCK_TIME_NONE)  # comme le contrôle à distance : voir kvm_media.Capture
+    pipe.set_base_time(0)
+    crop, state = pipe.get_by_name("crop"), {"due": 0.0, "slot": 0, "seen": 0}
+
+    def measured(_pad, info):
+        event = info.get_event()
+        if event.type == Gst.EventType.CAPS:  # la vraie taille n'est connue qu'ici
+            shape = event.parse_caps().get_structure(0)
+            for side, value in margins(box, shape.get_value("width"), shape.get_value("height")).items():
+                crop.set_property(side, value)
+        return Gst.PadProbeReturn.OK
+
+    def limited(_pad, _info):
+        now = time.monotonic()
+        if now < state["due"] - 0.3 / FPS:
+            return Gst.PadProbeReturn.DROP
+        state["due"] = max(state["due"] + 1 / FPS, now)
+        return Gst.PadProbeReturn.OK
+
+    entry = pipe.get_by_name("entry")
+    entry.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, measured)
+    entry.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, limited)
+
+    def ready(sink):
+        sample = sink.emit("pull-sample")
+        ok, data = sample.get_buffer().map(Gst.MapFlags.READ) if sample else (False, None)
+        if not ok:
+            return Gst.FlowReturn.OK
+        try:
+            slot = state["slot"] = (state["slot"] + 1) % SLOTS
+            wanted = stride * size[1]
+            shared[slot * wanted:(slot + 1) * wanted] = bytes(data.data[:wanted])
+        finally:
+            sample.get_buffer().unmap(data)
+        state["seen"] += 1
+        tell(frame=slot)
+        return Gst.FlowReturn.OK
+
+    pipe.get_by_name("out").connect("new-sample", ready)
+    loop, waker = GLib.MainLoop(), None
+
+    def wake() -> bool:
+        nonlocal waker
+        if state["seen"]:
+            return False
+        try:  # écran immobile : gamescope n'envoie rien tant que l'image ne change pas
+            waker = waker or kvm_gamescope.Waker()
+            waker.poke()
+        except Exception:
+            pass
+        return True
+
+    def failed(_bus, message) -> None:
+        if message.type in (Gst.MessageType.ERROR, Gst.MessageType.EOS):
+            tell(error=message.parse_error()[0].message if message.type == Gst.MessageType.ERROR else "capture arrêtée")
+            loop.quit()
+
+    pipe.get_bus().add_signal_watch()
+    pipe.get_bus().connect("message", failed)
+    # l'écran du bas ferme notre entrée pour nous arrêter, et le système la ferme s'il disparaît
+    GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
+                      lambda *args: loop.quit())
+    GLib.timeout_add(300, wake)
+    if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+        raise RuntimeError("capture refusée")
+    try:
+        loop.run()
+    finally:
+        pipe.set_state(Gst.State.NULL)
+
+
+# -- côté écran du bas -------------------------------------------------------------------------------------
+class Mirror:
+    """want(zone, taille) ou want(None). picture() rend la dernière image reçue, prête à dessiner."""
+
+    def __init__(self, on_frame=lambda: None, command=(sys.executable, os.path.abspath(__file__))) -> None:
+        self.on_frame, self.command = on_frame, list(command)
+        self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), f"omnithor-mirror-{os.getpid()}")
+        self.wanted: tuple | None = None
+        self.proc: subprocess.Popen | None = None
+        self.message, self.frame_at, self._retry_at = "", 0.0, 0.0
+        self._surfaces: list = []
+        self._slot = -1
+
+    def want(self, box, size: tuple[int, int] | None = None) -> None:
+        wanted = None if box is None else (tuple(clean_box(box)), tuple(size))
+        if wanted != self.wanted:
+            self.stop()
+            self.wanted, self.message, self._retry_at = wanted, "", 0.0
+        if wanted and self.proc is None and time.monotonic() >= self._retry_at:
+            self._start()
+
+    def _start(self) -> None:
+        import cairo
+        box, (width, height) = self.wanted
+        length = width * height * 4
+        try:
+            with open(os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600), "r+b") as f:
+                f.truncate(length * SLOTS)
+                shared = mmap.mmap(f.fileno(), length * SLOTS)
+            view = memoryview(shared)
+            self._surfaces = [cairo.ImageSurface.create_for_data(view[i * length:(i + 1) * length], cairo.FORMAT_RGB24,
+                                                                 width, height, width * 4) for i in range(SLOTS)]
+            self._slot = -1
+            self.proc = subprocess.Popen([*self.command, self.path, json.dumps([list(box), [width, height]])],
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        except OSError as err:
+            self.message, self._retry_at = str(err)[:120], time.monotonic() + 10
+            return
+        threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
+
+    def _read(self, proc) -> None:
+        for line in proc.stdout:
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            if proc is not self.proc:
+                break
+            if "frame" in said:
+                self._slot, self.frame_at, self.message = said["frame"], time.monotonic(), ""
+            else:
+                self.message = str(said.get("error") or said.get("progress") or "")[:160]
+            self.on_frame()
+        proc.wait()
+        if proc is self.proc:  # arrêtée toute seule : un nouvel essai un peu plus tard
+            self.proc, self._retry_at = None, time.monotonic() + 3
+            self.on_frame()
+
+    def picture(self):
+        surface = self._surfaces[self._slot] if self._slot >= 0 and self._surfaces else None
+        if surface:
+            surface.mark_dirty()
+        return surface
+
+    @property
+    def live(self) -> bool:
+        return time.monotonic() - self.frame_at < SILENT_S
+
+    def stop(self) -> None:
+        proc, self.proc, self.wanted, self._slot = self.proc, None, None, -1
+        if proc:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+            threading.Thread(target=self._end, args=(proc,), daemon=True).start()
+        self._surfaces = []
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _end(proc) -> None:
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+if __name__ == "__main__":
+    zone, shape = json.loads(sys.argv[2])
+    try:
+        capture(sys.argv[1], clean_box(zone), (min(MAX_SIZE[0], int(shape[0])), min(MAX_SIZE[1], int(shape[1]))))
+    except Exception as error:
+        print(json.dumps({"error": str(error)[:160]}), flush=True)
+        sys.exit(1)

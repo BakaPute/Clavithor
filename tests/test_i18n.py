@@ -24,16 +24,16 @@ def test_every_line_has_all_languages_and_keeps_its_blanks():
 
 def test_texts_drawn_on_the_bottom_screen_are_translated():
     """Toute phrase française avec accent ou de plusieurs mots passée à l'écran doit être dans la table."""
-    source = (ROOT / "bin/ui.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
     missing = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in ("text", "say", "tf", "Widget", "card"):
-            for arg in node.args:
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    v = arg.value
-                    if re.search(r"[éèàçÉÊ]| [a-zé]{3,}", v) and v not in i18n.T:
-                        missing.append(v)
+    for name in ("ui", "page_map", "page_pads", "page_share"):
+        for node in ast.walk(ast.parse((ROOT / f"bin/{name}.py").read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in (
+                    "text", "say", "tf", "Widget", "card", "_sure", "_r_note", "_r_select", "_r_switch", "_r_button", "_r_shown"):
+                for arg in node.args:
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                        v = arg.value
+                        if re.search(r"[éèàçÉÊ]| [a-zé]{3,}", v) and v not in i18n.T:
+                            missing.append(v)
     assert not missing
 
 

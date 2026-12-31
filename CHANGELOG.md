@@ -4,6 +4,15 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.3.0 (2026-12-31)
+- **Added:** Quick → Map: a piece of the top screen (a minimap, for instance) copied live on the bottom screen, with an area chosen by finger, round or not, and remembered per game (`bin/mirror.py`, `bin/page_map.py`). The capture is its own program, runs at 25 frames per second only while the page is shown, and works together with remote control: gamescope serves one format at a time, so each accepts the one in use.
+- **Added:** Quick → Keys: buttons placed on a 6 × 4 grid, for every game or for one: held, locked, or a sequence of keys (`bin/pads.py`, `bin/page_pads.py`).
+- **Added:** own settings for a game: power mode, custom profile, fan curve, lights and page shown are applied when it starts, and the usual ones come back when it closes, also after a power cut (`bin/per_game.py`).
+- **Added:** Game → Sessions: play time, FPS, temperatures and battery per hour for each game (`bin/history.py`).
+- **Added:** all settings in one file, to restore later or on another console, without the remote-control code or certificate (`bin/settings_backup.py`).
+- **Added:** the web page copies a game's saves, downloads them, and restores a copy exactly; the current state is copied first (`bin/saves.py`).
+- **Added:** exchange between two Thors on the same network: files, text and settings (`bin/peer.py`). The receiver listens for five minutes at most, on the local network only, and closes after five wrong codes; the code itself is never sent.
+
 ## 1.2.0 (2026-12-31)
 - **Changed:** in the browser's game mode, Esc goes to the game, in a window as well as in fullscreen. Two presses within 0.4 s release the mouse and leave fullscreen; a click in the picture resumes. Holding Esc in fullscreen still works. Outside fullscreen the browser keeps the first press for itself and refuses the mouse for about a second: the page passes that press on, and aiming carries on meanwhile.
 - **Fixed:** files could no longer be sent once `Downloads/OmniThor` had been deleted. The folder is created again. Sending the same file twice in a row now works.
