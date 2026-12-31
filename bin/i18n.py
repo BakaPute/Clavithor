@@ -265,8 +265,11 @@ T = {
     "VENTILATEUR": ("FAN", "VENTILADOR", "LÜFTER", "VENTOLA"),
     # LSFG
     "JEUX": ("GAMES", "JUEGOS", "SPIELE", "GIOCHI"),
-    "Précédents": ("Previous", "Anteriores", "Zurück", "Precedenti"),
-    "Suivants": ("Next", "Siguientes", "Weiter", "Successivi"),
+    "Liste des jeux (LSFG)": ("Game list (LSFG)", "Lista de juegos (LSFG)", "Spieleliste (LSFG)", "Elenco giochi (LSFG)"),
+    "Liste": ("List", "Lista", "Liste", "Elenco"),
+    "Carrousel": ("Carousel", "Carrusel", "Karussell", "Carosello"),
+    "Grille, 2 lignes": ("Grid, 2 rows", "Cuadrícula, 2 filas", "Raster, 2 Reihen", "Griglia, 2 righe"),
+    "Grille, 3 lignes": ("Grid, 3 rows", "Cuadrícula, 3 filas", "Raster, 3 Reihen", "Griglia, 3 righe"),
     "Qualité du flux": ("Flow scale", "Calidad del flujo", "Flussqualität", "Qualità del flusso"),
     "Mode léger": ("Performance mode", "Modo ligero", "Leichtmodus", "Modalità leggera"),
     "Supprimer le profil": ("Delete profile", "Borrar perfil", "Profil löschen", "Elimina profilo"),

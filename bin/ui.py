@@ -19,6 +19,7 @@ import charge
 import dash_stats
 import finger
 import framegen
+import game_art
 import game_info
 import i18n
 import keyboard_layout
@@ -27,6 +28,7 @@ import kvm_control
 import pen_mode as pm
 import thor_app as core
 import rgb
+import shelf
 import tuning
 from thor_app import GLib
 
@@ -81,7 +83,7 @@ GROUPS = {"input": ("trackpad", "keyboard", "split"), "quick": ("quick", "kvm")}
 INPUT_PAGES = (("trackpad", "Pavé"), ("keyboard", "Clavier"), ("split", "Mixte"))
 QUICK_PAGES = (("quick", "Raccourcis"), ("kvm", "IPKVM"))
 GAME_PAGES = (("profiles", "Profils"), ("fan", "Ventilo"), ("lsfg", "LSFG"), ("charge", "Batterie"))
-LSFG_ROWS = 5
+SHELF = (M + 22, 134.0, W - 2 * M - 44, 398.0)  # la liste des jeux de la page LSFG
 # Réglages : les catégories à gauche, leurs réglages dans une colonne qui défile à droite.
 SETTINGS_PAGES = (("pointer", "Pointeur", "trackpad"), ("keyboard", "Clavier", "keyboard"), ("screen", "Écran", "bottom"),
                   ("look", "Apparence", "layers"), ("lights", "Lumières", "light"))
@@ -388,7 +390,7 @@ class ModernApp(core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
-                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer",
+                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list",
                       "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
@@ -419,7 +421,12 @@ class ModernApp(core.ThorApp):
         self._tune_asked = 0.0
         self._draft: list[int] | None = None  # courbe en cours de dessin
         self._target: int | None = None  # limite de charge en cours de réglage
-        self._lsfg_page = 0
+        self.shelf = shelf.Shelf(*SHELF)
+        self._shelf_tid: int | None = None
+        self._shelf_seen: tuple = ()  # (présentation, jeux, jeu choisi) déjà montrés
+        self._shelf_clock: float | None = None
+        self._shelf_down, self._shelf_at = -1, (0.0, 0.0)
+        self.art = game_art.Art(lambda: GLib.idle_add(self._redraw))
         self._started = False
         asleep = not os.path.exists(AWAKE_FLAG)
         super().__init__()
@@ -872,17 +879,7 @@ class ModernApp(core.ThorApp):
             if not self.game.installing:
                 out.append(Widget("engine", 320, 760, 600, 100, "primary", "Installer le moteur", self.game.install_lsfg))
             return out
-        games, selected = data["games"], self.game.selected
-        pages = max(1, math.ceil(len(games) / LSFG_ROWS))
-        self._lsfg_page = min(self._lsfg_page, pages - 1)
-        start = self._lsfg_page * LSFG_ROWS
-        for i, (appid, name) in enumerate(games[start:start + LSFG_ROWS]):
-            out.append(Widget(f"g{appid}", M + 22, 140 + i * 66, W - 2 * M - 44, 60, "row", name,
-                              lambda a=appid: self.game.pick(a), lambda a=appid: a == self.game.selected))
-        if pages > 1:
-            turn = lambda d: setattr(self, "_lsfg_page", (self._lsfg_page + d) % pages)
-            out += [Widget("prev", M + 22, 476, 250, 54, "button", "Précédents", lambda: turn(-1)),
-                    Widget("next", W - M - 272, 476, 250, 54, "button", "Suivants", lambda: turn(1))]
+        selected = self.game.selected
         remove = Widget("drop_engine", W - M - 312, 888, 290, 56, "danger", "Retirer le moteur", self._remove_engine)
         if data["lossless"] != "ok" or not selected:
             return out + [remove]
@@ -903,6 +900,165 @@ class ModernApp(core.ThorApp):
             (model, "LSFG " + model[5:].removesuffix(".0"), *choose("model", model)[1:]) for model in framegen.MODELS])
         out.append(Widget("drop_lsfg", W - M - 312, 879, 290, 56, "danger", "Désactiver ce jeu", self.game.delete_lsfg))
         return out
+
+    # -- la liste des jeux qu'on fait glisser -----------------------------------------------------------
+    def _redraw(self) -> bool:
+        self.drawing_area.queue_draw()
+        return False
+
+    def _shelf_on(self) -> bool:
+        return (self.mode == "game" and self.prefs["game_page"] == "lsfg" and not self.ui_hidden
+                and bool(self.game.data["lsfg_installed"]))
+
+    def _sync_shelf(self) -> list:
+        """Suit la liste des jeux et le jeu choisi, sans jamais bouger sous le doigt."""
+        games, chosen, s = self.game.data["games"], self.game.selected, self.shelf
+        s.setup(self.prefs["game_view"], len(games))
+        seen = (s.view, tuple(g[0] for g in games), chosen)
+        if seen != self._shelf_seen and not s.finger:
+            smooth = self._shelf_seen[:2] == seen[:2]
+            self._shelf_seen = seen
+            index = next((i for i, g in enumerate(games) if g[0] == chosen), None)
+            if index is not None:
+                s.reveal(index, smooth)
+                if smooth:
+                    self._run_shelf()
+        return games
+
+    def _run_shelf(self) -> None:
+        if self._shelf_clock is None:
+            self._shelf_clock = time.monotonic()
+            GLib.timeout_add(16, self._shelf_step)
+
+    def _shelf_step(self) -> bool:
+        now, before = time.monotonic(), self._shelf_clock or time.monotonic()
+        self._shelf_clock = now
+        moving = self.shelf.step(min(0.05, now - before))
+        if not moving:
+            self._shelf_clock = None
+            if self.shelf.view == "carousel" and not self.shelf.finger:
+                self._pick_game(self.shelf.middle)  # au carrousel, le jeu du milieu est le jeu choisi
+        self.drawing_area.queue_draw()
+        return moving
+
+    def _pick_game(self, index: int) -> None:
+        games = self.game.data["games"]
+        if 0 <= index < len(games) and games[index][0] != self.game.selected:
+            self.game.pick(games[index][0])
+
+    def _shelf_touch(self, x: float, y: float, tid: int, now: float) -> None:
+        self.last_event_time = time.time()
+        if self._shelf_tid in self._touch_owner:  # un seul doigt fait glisser
+            self._touch_owner[tid] = "none"
+            return
+        self._touch_owner[tid] = "shelf"
+        self._shelf_tid = tid
+        self._sync_shelf()
+        self.shelf.down(x, y, now)
+        index = None if self.shelf.finger[3] else self.shelf.at(x, y)
+        self._shelf_down = -1 if index is None else index
+        self._shelf_at = (x, y)
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _shelf_move(self, x: float, y: float, now: float) -> None:
+        self.last_event_time = time.time()
+        middle = self.shelf.middle
+        self.shelf.move(x, y, now)
+        if self.shelf.finger and self.shelf.finger[3]:
+            self._shelf_down = -1
+        if self.shelf.view == "carousel" and self.shelf.middle != middle:
+            self._haptic()
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _shelf_up(self, tid: int, now: float) -> None:
+        self._touch_owner.pop(tid, None)
+        self._shelf_tid, self._shelf_down = None, -1
+        if self.shelf.up(now):
+            index = self.shelf.at(*self._shelf_at)
+            if index is not None:
+                self._haptic()
+                self._pick_game(index)
+                self.shelf.reveal(index, True)
+        GLib.idle_add(self._run_shelf)
+        GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _draw_shelf(self, cr) -> None:
+        games, s = self._sync_shelf(), self.shelf
+        if not games:
+            return
+        cr.save()
+        cr.rectangle(s.x - 6, s.y - 4, s.w + 12, s.h + 8)
+        cr.clip()
+        chosen = self.game.selected
+        order = s.seen()
+        if s.view == "carousel":
+            order.sort(key=lambda i: -abs(i - s.offset / s.pitch))  # celui du milieu par-dessus
+        for i in order:
+            (self._draw_game_row if s.view == "list" else self._draw_game_tile)(cr, i, *games[i], *s.place(i), games[i][0] == chosen)
+        cr.restore()
+        if s.view == "carousel":
+            text(cr, games[s.middle][1], s.x + s.w / 2, s.y + 326, 34, TXT, max_w=s.w - 80)
+        if s.limit > 0:  # où l'on est
+            along = s.h if s.upright else s.w
+            part = max(60.0, along * along / (along + s.limit))
+            at = (along - part) * min(1.0, max(0.0, s.offset / s.limit))
+            rrect(cr, *((s.x + s.w - 6, s.y + at, 6, part) if s.upright else (s.x + at, s.y + s.h - 6, part, 6)), 3)
+            cr.set_source_rgb(*SUB)
+            cr.fill()
+
+    def _draw_art(self, cr, appid: str, name: str, x: float, y: float, size: float, radius: float, kept: int) -> None:
+        image = self.art.get(appid, kept)
+        rrect(cr, x, y, size, size, radius)
+        if image:
+            cr.save()
+            cr.clip()
+            cr.translate(x, y)
+            cr.scale(size / kept, size / kept)
+            cr.set_source_surface(image, 0, 0)
+            cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+            cr.paint()
+            cr.restore()
+        else:
+            cr.set_source_rgb(*game_art.color(appid))
+            cr.fill()
+            text(cr, game_art.initials(name), x + size / 2, y + size / 2, size * 0.38, TXT)
+
+    def _factor(self, appid: str) -> tuple[str, tuple]:
+        factor = self.game.data["profiles"].get(appid)
+        return ("" if factor is None else "Désactivé" if factor == 1 else f"× {factor}",
+                self.accent if factor and factor > 1 else SUB)
+
+    def _draw_game_row(self, cr, i, appid, name, x, y, w, h, on) -> None:
+        rrect(cr, x, y, w, h, 14)
+        cr.set_source_rgb(*(CARD_HI if on or i == self._shelf_down else FIELD))
+        cr.fill()
+        if on:
+            rrect(cr, x, y + 12, 8, h - 24, 4)
+            cr.set_source_rgb(*self.accent)
+            cr.fill()
+        self._draw_art(cr, appid, name, x + 20, y + 8, h - 16, 10, 56)
+        text(cr, name, x + h + 22, y + h / 2, 26, TXT, "l", max_w=w - h - 200)
+        shown, ink = self._factor(appid)
+        text(cr, shown or "—", x + w - 24, y + h / 2, 26, ink, "r")
+
+    def _draw_game_tile(self, cr, i, appid, name, x, y, w, h, on) -> None:
+        radius = 26 if self.shelf.lines < 3 else 18
+        if i == self._shelf_down:
+            x, y, w, h = x + 5, y + 5, w - 10, h - 10
+        self._draw_art(cr, appid, name, x, y, w, radius, 270 if self.shelf.lines == 1 else 192 if self.shelf.lines == 2 else 124)
+        shown, ink = self._factor(appid)
+        if shown:  # le réglage du jeu, dans un coin
+            big = 24 if self.shelf.lines < 3 else 19
+            shown = "×1" if shown == "Désactivé" else shown.replace(" ", "")
+            rrect(cr, x + w - big * 2.3 - 6, y + 6, big * 2.3, big * 1.5, big * 0.75)
+            cr.set_source_rgba(0, 0, 0, 0.72)
+            cr.fill()
+            text(cr, shown, x + w - big * 1.15 - 6, y + 6 + big * 0.75, big, ink)
+        if on:
+            rrect(cr, x + 2, y + 2, w - 4, h - 4, radius)
+            cr.set_source_rgb(*self.accent)
+            cr.set_line_width(5)
+            cr.stroke()
 
     def _remove_engine(self) -> None:
         if self._confirm[0] != "engine" or time.monotonic() > self._confirm[1]:
@@ -1097,9 +1253,7 @@ class ModernApp(core.ThorApp):
         selected = self.game.selected
         if not selected:
             text(cr, "Aucun jeu installé trouvé.", W / 2, 300, 28, SUB, bold=False)
-        elif len(data["games"]) > LSFG_ROWS:
-            pages = math.ceil(len(data["games"]) / LSFG_ROWS)
-            text(cr, f"{self._lsfg_page + 1} / {pages}", W / 2, 503, 24, SUB, bold=False)
+        self._draw_shelf(cr)
         if data["lossless"] != "ok":
             text(cr, "Il manque un fichier de Lossless Scaling.", W / 2, 640, 30, AMBER, max_w=width - 44)
             lines = (("Installe Lossless Scaling depuis Steam, puis choisis sa version « lsfg-vk » :",
@@ -1251,6 +1405,8 @@ class ModernApp(core.ThorApp):
                                lambda: self.prefs["theme"], lambda v: self._set_look("theme", v))
         rows += self._r_select("corners", "Coins", [(k, name) for k, (name, _) in CORNERS.items()],
                                lambda: self.prefs["corners"], lambda v: self._set_look("corners", v))
+        rows += self._r_select("game_view", "Liste des jeux (LSFG)", list(shelf.VIEWS.items()),
+                               lambda: self.prefs["game_view"], lambda v: self.pref("game_view", v))
         rows += self._r_note("chips_title", "Raccourcis au-dessus du pavé tactile")
         for i in range(len(CHIPS)):
             rows += self._r_select(f"chipset{i}", i18n.tf("Bouton {}", i + 1), [(n, n) for n, _ in QUICK],
@@ -1451,6 +1607,9 @@ class ModernApp(core.ThorApp):
         GLib.idle_add(self.drawing_area.queue_draw)
 
     def _handle_touch_down(self, tid: int, x: float, y: float, now: float) -> None:
+        if not self.screen_off and self._shelf_on() and self.shelf.has(x, y):
+            self._shelf_touch(x, y, tid, now)
+            return
         if not self.screen_off and self._in_pane(x, y):
             self._list_down(tid, x, y)
             return
@@ -1482,6 +1641,9 @@ class ModernApp(core.ThorApp):
         if tid in self._list_touch:
             self._list_move(tid, x, y)
             return
+        if tid == self._shelf_tid:
+            self._shelf_move(x, y, now)
+            return
         if self._touch_owner.get(tid) == "ui":
             self.last_event_time = time.time()
             if tid in self._sliding:
@@ -1493,6 +1655,9 @@ class ModernApp(core.ThorApp):
     def _handle_touch_up(self, tid: int, now: float) -> None:
         if tid in self._list_touch:
             self._list_up(tid)
+            return
+        if tid == self._shelf_tid:
+            self._shelf_up(tid, now)
             return
         self._pressed.pop(tid, None)
         slid = self._sliding.pop(tid, None)
@@ -1894,23 +2059,10 @@ class ModernApp(core.ThorApp):
         if self._draw_list_widget(cr, w):
             return
         down = w.wid in self._pressed.values()
-        on = w.kind in ("tab", "toggle", "switch", "segment", "row") and bool(w.value())
+        on = w.kind in ("tab", "toggle", "switch", "segment") and bool(w.value())
         cx, cy = w.x + w.w / 2, w.y + w.h / 2
         if w.kind == "vslider":
             return  # dessiné avec le graphique
-        if w.kind == "row":
-            rrect(cr, w.x, w.y, w.w, w.h, 14)
-            cr.set_source_rgb(*(CARD_HI if on or down else FIELD))
-            cr.fill()
-            if on:
-                rrect(cr, w.x, w.y + 10, 8, w.h - 20, 4)
-                cr.set_source_rgb(*self.accent)
-                cr.fill()
-            text(cr, w.label, w.x + 26, cy, 26, TXT, "l", max_w=w.w - 200)
-            factor = self.game.data["profiles"].get(w.wid[1:])
-            text(cr, "—" if factor is None else "Désactivé" if factor == 1 else f"× {factor}", w.x + w.w - 24, cy, 26,
-                 self.accent if factor and factor > 1 else SUB, "r")
-            return
         if w.wid == "dash_kvm":
             self._draw_dash_link(cr, w)
             return
