@@ -441,3 +441,14 @@ def test_an_unreadable_pointer_keeps_the_guess():
     warp = warp_to(fake)
     warp.move(0.5, 0.5)
     assert fake.at == (960, 540) and warp._measured is None
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_the_server_leaves_only_once_its_capture_has_stopped(ended):
+    from types import SimpleNamespace
+    done = []
+    session = SimpleNamespace(close=lambda wait=False: (done.append(wait), ended)[1])
+    keys = SimpleNamespace(release_all=lambda: done.append("released"), dev=SimpleNamespace(close=lambda: done.append("closed")))
+    assert kvm_server.leave(SimpleNamespace(session=session, input=keys)) is ended
+    assert done == ["released", True, "closed"]
+    assert kvm_server.leave(SimpleNamespace(session=None, input=None))

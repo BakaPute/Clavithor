@@ -585,6 +585,17 @@ def more_files() -> None:
         resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
 
 
+def leave(state) -> bool:
+    """Relâche tout, puis attend que la capture soit arrêtée. Faux si elle ne s'arrête pas."""
+    if state.input:
+        state.input.release_all()
+    ended = state.session.close(wait=True) if state.session else True
+    if state.input:
+        state.input.dev.close()
+    time.sleep(0.3)
+    return ended
+
+
 def main() -> None:
     more_files()
     keyboard_layout.current = keyboard_layout.system_layout()  # pour taper le texte envoyé par le navigateur
@@ -630,12 +641,8 @@ def main() -> None:
         if os.path.exists(kvm_control.FLAG):
             os.remove(kvm_control.FLAG)
         print(json.dumps({"fatal": "Arrêté depuis la page web"}), flush=True)
-    if state.session:
-        state.session.close()
-    if state.input:
-        state.input.release_all()
-        state.input.dev.close()
-    time.sleep(0.3)
+    if not leave(state):
+        os._exit(1)  # parti sans rendre ses tampons : l'écran du bas demande alors à tout le monde de lâcher gamescope
 
 
 if __name__ == "__main__":
