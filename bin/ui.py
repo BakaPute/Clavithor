@@ -1740,6 +1740,20 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             return "trackpad"
         return "none"
 
+    def _drop_touches(self) -> None:
+        super()._drop_touches()
+        self._pressed.clear()
+        self._sliding.clear()
+        self._list_touch.clear()
+        self._flow = self._target = None  # une glissière en cours : rien n'est enregistré
+        if isinstance(self._draft, list):  # une courbe ; sur la page Touches, c'est la case en cours de réglage
+            self._draft = None
+        if self._shelf_tid is not None:
+            self._shelf_tid, self._shelf_down, self.shelf.finger = None, -1, None
+        self._pads_lose_fingers()
+        for tid in list(self._map_pick.fingers) if self._map_pick else ():
+            self._map_pick.up(tid)
+
     def _in_pane(self, x: float, y: float) -> bool:
         return (self.mode == "settings" and not self.ui_hidden and x >= PANE_X and PANE_TOP <= y <= PANE_BOTTOM)
 

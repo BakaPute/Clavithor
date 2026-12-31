@@ -84,6 +84,15 @@ class ModifierState:
                 events.append((CODES[mod], False))
         return events
 
+    def lose_fingers(self) -> list[Event]:
+        """The touch state was lost: a modifier held by a finger goes up; a locked one stays."""
+        lost = {m for m in self.held_by if self.state[m] != LOCKED}
+        for m in lost:
+            self.state[m] = OFF
+        self.held_by.clear()
+        self.used_while_held.clear()
+        return [(CODES[m], False) for m in CODES if m in lost]
+
     def release_all(self) -> list[Event]:
         """Leave the keyboard (mode switch, stop): every modifier goes up."""
         events = [(CODES[m], False) for m, st in self.state.items() if st != OFF]

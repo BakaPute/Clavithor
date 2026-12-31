@@ -228,6 +228,7 @@ class Player:
 
     def down(self, tid: int, tile: dict) -> None:
         with self._lock:
+            self.up(tid)  # déjà posé (un relâchement perdu) : sans cela, la touche compterait deux doigts
             self.touched[tid] = tile
             if tile["kind"] == "macro":
                 running = [stop for t, stop in self.macros if t is tile]

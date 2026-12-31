@@ -148,6 +148,23 @@ class PadsPage:
             self._pad_finger().lift()
         self.gamepad.release()
 
+    def _pads_lose_fingers(self) -> None:
+        """L'écran tactile a perdu le fil : lâcher ce que des doigts tiennent. Une case verrouillée le reste."""
+        for tid in list(self.player.touched):
+            self.player.up(tid)
+        held, self._pad_fingers = list(self._pad_fingers.values()), {}
+        for tile in (h[0] for h in held):
+            if tile["kind"] == "stick":
+                self.gamepad.place(tile["side"], 0, 0)
+            elif tile["kind"] in ("area", "map") and self._pad_finger():
+                self._pad_finger().lift()
+        self._tile_drag = self._steps_tid = None
+        for tid in list(self._picker.fingers) if self._picker else ():
+            self._picker.up(tid)
+        if self._recording:
+            for tid in [t for t in self._recording["held"] if not isinstance(t, tuple)]:
+                self._recording["events"] += [(time.monotonic(), "up", item) for item in reversed(self._recording["held"].pop(tid))]
+
     def _pads_on(self) -> bool:
         return self.mode == "pads" and not self.screen_off and not self.ui_hidden
 

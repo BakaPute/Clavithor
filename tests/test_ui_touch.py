@@ -83,3 +83,72 @@ def test_the_same_game_announced_again_changes_nothing(tmp_path):
     app._handle_touch_up(1, 0)
     _changes_game(app, "42")
     assert app.bridge.down == {42}
+
+
+def _overflow(app, still):
+    """The kernel's touch buffer overflowed; `still` is what its slot table says is down: {tid: (x, y)}."""
+    import touch_frames
+    app._parser = touch_frames.TouchFrameParser(lambda x, y: (float(x), float(y)))
+    app.touch_fd = 99
+    app._read_mt_slots = lambda: {i: (tid, int(x), int(y)) for i, (tid, (x, y)) in enumerate(still.items())}
+    app._dispatch_frame(touch_frames.Frame(ts=time.time(), dropped=True))
+
+
+@pytest.mark.parametrize("still_down", [True, False])
+def test_a_tile_held_through_an_overflow_is_released(tmp_path, still_down):
+    app = M.make(tmp_path)
+    at = M.middle(app, M.tile(app, items=["k:17", "g:South"]))
+    app._handle_touch_down(5, *at, 0)
+    _overflow(app, {5: at} if still_down else {})
+    assert app.bridge.down == ({17} if still_down else set())
+    app._handle_touch_up(5, 1)
+    assert app.bridge.down == set() and app.gamepad.bus.last["Gamepad:Button:South"] is False
+    assert not any(app.player.count.values())
+
+
+def test_a_locked_tile_stays_locked_through_an_overflow(tmp_path):
+    app = M.make(tmp_path)
+    at = M.middle(app, M.tile(app, items=["k:17"], how="toggle"))
+    app._handle_touch_down(5, *at, 0)
+    app._handle_touch_up(5, 0)
+    _overflow(app, {})
+    assert app.bridge.down == {17}
+
+
+def test_a_modifier_held_through_an_overflow_is_released(tmp_path):
+    app = M.make(tmp_path, "keyboard")
+    key = next(k for row in app.kb_layout.rows for k in row if k.special == "ctrl")
+    app._handle_touch_down(5, key.x + 5, key.y + 5, 0)
+    assert app.bridge.down == {key.code}
+    _overflow(app, {})
+    assert app.bridge.down == set()
+
+
+def test_what_the_page_remembers_of_a_lost_finger_is_forgotten(tmp_path):
+    app = M.make(tmp_path)
+    app._pads_edit = True
+    app._handle_touch_down(5, *M.middle(app, M.tile(app, items=["k:17"])), 0)
+    assert app._tile_drag
+    _overflow(app, {})
+    assert app._tile_drag is None and not app._pressed and not app._touch_owner
+
+
+def test_the_same_finger_never_counts_twice(tmp_path):
+    app = M.make(tmp_path)
+    tile = M.tile(app, items=["k:17"])
+    app.player.down(5, tile)
+    app.player.down(5, tile)
+    app.player.up(5)
+    assert app.bridge.down == set()
+
+
+def test_frames_older_than_the_slot_table_are_not_played_after_an_overflow(tmp_path):
+    import touch_frames
+    app = M.make(tmp_path)
+    at = M.middle(app, M.tile(app, items=["k:17"]))
+    app._parser = touch_frames.TouchFrameParser(lambda x, y: (float(x), float(y)))
+    app.touch_fd, app._read_mt_slots = 99, lambda: {0: (5, int(at[0]), int(at[1]))}
+    now = time.time()
+    app._dispatch_frames([touch_frames.Frame(ts=now, dropped=True), touch_frames.Frame(ts=now, downs=[(5, *at)], live=1)])
+    app._handle_touch_up(5, now)
+    assert app.bridge.ev == [(17, True), (17, False)]

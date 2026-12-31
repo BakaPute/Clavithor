@@ -704,8 +704,7 @@ class ThorApp:
                 self.burn_in.record_touch()
                 try:
                     with self.input_lock:
-                        for frame in parser.feed(data):
-                            self._dispatch_frame(frame)
+                        self._dispatch_frames(parser.feed(data))
                 except Exception as err:  # one bad frame must not end touch input while the grab is still held
                     now = time.monotonic()
                     if now - last_error_log > 5.0:
@@ -721,7 +720,23 @@ class ThorApp:
             self._start_touch_reader()
         return False
 
-    def _dispatch_frame(self, frame) -> None:
+    def _dispatch_frames(self, frames) -> None:
+        for frame in frames:
+            if self._dispatch_frame(frame):
+                return  # the slot table just read is newer than what is left of this batch
+
+    def _drop_touches(self) -> None:
+        """The touch state was lost: let go of everything a finger holds. Fingers still down press again just after."""
+        self.gesture.reset_all()
+        self._end_key_press()
+        self._send_keys(self.mods.lose_fingers())
+        self._release_ui_button()
+        self.ps.release_all()
+        self._slider_drag = None
+        self._touch_owner.clear()
+
+    def _dispatch_frame(self, frame) -> bool:
+        """True when the frame ended with a fresh read of every touch slot."""
         self._lag_ms_max = max(self._lag_ms_max, (time.time() - frame.ts) * 1000.0)
         self.gesture.expire_stale(frame.ts)
         if frame.dropped:
@@ -729,13 +744,8 @@ class ThorApp:
                 DebugCode.ERR_TOUCH_READ,
                 f"SYN_DROPPED: the kernel's touch buffer overflowed; contact state discarded (engine held {len(self.gesture.active_contacts)})",
             )
-            self.gesture.reset_all()
-            self._end_key_press()
-            self._release_ui_button()
-            self.ps.release_all()
-            self._touch_owner.clear()
-            self._resync_contacts()
-            return
+            self._drop_touches()
+            return self._resync_contacts()
         for tid in frame.ups:
             self._handle_touch_up(tid, frame.ts)
         for tid, x, y in frame.downs:
@@ -752,6 +762,7 @@ class ThorApp:
                 f"digitizer reports {counts[0]} contact(s), gesture engine holds {counts[1]}; downs={[(t, round(x), round(y)) for t, x, y in frame.downs]} ups={frame.ups} mode={self.mode}",
             )
         self._last_contacts = counts
+        return False
 
     def _read_mt_slots(self) -> dict[int, tuple[int, int, int]]:
         """Current kernel state of every touch slot: {slot: (tracking id, raw x, raw y)}, live slots only."""
@@ -768,19 +779,20 @@ class ThorApp:
             for slot in range(n) if values[ABS_MT_TRACKING_ID][slot] >= 0
         }
 
-    def _resync_contacts(self) -> None:
+    def _resync_contacts(self) -> bool:
         """After SYN_DROPPED the parser knows nothing; read the slots back so fingers already down are not lost."""
         if self._parser is None or self.touch_fd < 0:
-            return
+            return False
         try:
             slots = self._read_mt_slots()
         except (OSError, struct.error) as err:
             self.logger.log(DebugCode.ERR_TOUCH_READ, f"could not read the touch slots after SYN_DROPPED: {err}")
-            return
+            return False
         frame = self._parser.resync(slots, time.time())
         self.logger.log(DebugCode.STATUS_TOUCH_DOWN, f"resynced {len(frame.downs)} contact(s) after SYN_DROPPED")
         for tid, x, y in frame.downs:
             self._handle_touch_down(tid, x, y, frame.ts)
+        return True
 
     def _device_lost(self) -> bool:
         self.exit_code = 1
