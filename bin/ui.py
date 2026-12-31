@@ -692,6 +692,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def _game_changed(self, appid: str | None) -> bool:
         known = self.own.active
+        if appid != self._pads_game:  # ses cases disparaissent de l'écran : rien ne doit rester enfoncé derrière elles
+            self._pads_game = appid
+            self._pads_release()
         wanted = self.own.switch(appid, self._now_set(), time.monotonic())
         if wanted is not None:
             self._put(wanted)

@@ -91,6 +91,7 @@ class PadsPage:
         self.gamepad = gamepad.Gamepad(gamepad.Link(lambda: U.GLib.idle_add(self._pad_link_changed)))
         self.hands = pads.Hands(lambda: self.bridge, self.gamepad, self._pad_finger, lambda name: U.GLib.idle_add(self._pad_command, name))
         self.player = pads.Player(lambda item, down: self.hands.act(item, down))
+        self._pads_game: str | None = None    # le jeu dont les cases sont à l'écran
         self._pads_edit = False
         self._tile: dict | None = None        # la case choisie sur la page
         self._tile_drag: list | None = None   # [doigt, case, "move" ou "size", x, y, place visée, a bougé]
@@ -141,7 +142,7 @@ class PadsPage:
 
     def _pads_release(self) -> None:
         self.player.release()
-        follows = any(held[0]["kind"] in ("area", "map") for held in self._pad_fingers.values())
+        follows = any(held[0]["kind"] in ("area", "map") for held in list(self._pad_fingers.values()))
         self._pad_fingers.clear()
         if follows and self._pad_finger():  # une zone ou une carte tactile : l'écran du haut resterait touché
             self._pad_finger().lift()
