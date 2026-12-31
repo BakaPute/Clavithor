@@ -99,3 +99,20 @@ def test_a_lost_touch_screen_is_looked_for_again(tmp_path, monkeypatch):
     app.desktop = False                                                        # en mode jeu, le système relance tout
     app._device_lost()
     assert quits and app.exit_code == 1
+
+
+def test_a_transparent_picture_is_prepared_quickly():
+    """Prepared while the page is drawn: point by point, the touch screen froze for a good second on the console."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    import game_art
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 1240, 1080)
+    pixbuf.fill(0x80402080)
+    began = time.process_time()
+    surface = game_art._surface(pixbuf)
+    assert time.process_time() - began < 0.15
+    assert bytes(surface.get_data()[:4]) == b"\x10\x20\x40\x80" and (surface.get_width(), surface.get_height()) == (1240, 1080)
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 3, 2)
+    pixbuf.fill(0x80402000)
+    assert bytes(game_art._surface(pixbuf).get_data()[:4]) == b"\x20\x40\x80\xff"

@@ -53,18 +53,16 @@ def load_square(path: str, size: int):
 
 def _surface(pixbuf):
     import cairo
+    import gi
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
     width, height = pixbuf.get_width(), pixbuf.get_height()
-    if not pixbuf.get_has_alpha():
-        pixbuf = pixbuf.add_alpha(False, 0, 0, 0)
-    # GdkPixbuf range R V B A ; cairo veut B V R A, couleurs multipliées par l'opacité
-    stride, pixels = pixbuf.get_rowstride(), pixbuf.get_pixels()
-    data = bytearray(b"".join(pixels[y * stride:y * stride + width * 4] for y in range(height)))
-    if any(a != 255 for a in data[3::4]):
-        for i in range(0, len(data), 4):
-            a = data[i + 3]
-            data[i], data[i + 1], data[i + 2] = data[i] * a // 255, data[i + 1] * a // 255, data[i + 2] * a // 255
-    data[0::4], data[2::4] = data[2::4], data[0::4]
-    return cairo.ImageSurface.create_for_data(data, cairo.FORMAT_ARGB32, width, height, width * 4)
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+    cr = cairo.Context(surface)
+    Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+    cr.paint()
+    surface.flush()
+    return surface
 
 
 def _fitted(path: str, width: int, height: int):
