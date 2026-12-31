@@ -132,6 +132,19 @@ def test_a_copy_from_another_console_comes_back(console):
     assert saves.path_of("42", "../../x", str(home)) is None and saves.path_of("../42", ident, str(home)) is None
 
 
+def test_going_back_to_the_oldest_copy_does_not_delete_it(console):
+    """The safety copy made just before pushed the oldest ones out, including the one being restored."""
+    home, user = console
+    save = user / "Documents/Jeu/partie1.sav"
+    made = []
+    for i in range(saves.KEPT):
+        save.write_text(f"avant {i}")
+        made.append(saves.make("42", str(home), now=1_000_000 + i * 60, before=True))
+    save.write_text("maintenant")
+    kept = saves.restore("42", made[0], str(home), None)
+    assert save.read_text() == "avant 0" and saves.path_of("42", kept, str(home)) and saves.path_of("42", made[0], str(home))
+
+
 # -- entre deux Thor ----------------------------------------------------------------------------------------
 @pytest.fixture
 def receiver(tmp_path):

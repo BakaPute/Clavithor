@@ -105,8 +105,8 @@ def _free_name(folder: str, now: float | None, end: str) -> str:
         now += 1
 
 
-def make(appid: str, home: str, now: float | None = None, before: bool = False) -> str:
-    """Copie les sauvegardes actuelles ; rend l'identifiant de la copie."""
+def make(appid: str, home: str, now: float | None = None, before: bool = False, spare: str = "") -> str:
+    """Copie les sauvegardes actuelles ; rend l'identifiant de la copie. spare : une copie dont on a encore besoin."""
     if not appid.isdigit():
         raise SavesError("Jeu inconnu")
     with _lock:
@@ -127,7 +127,7 @@ def make(appid: str, home: str, now: float | None = None, before: bool = False) 
             if os.path.exists(path + ".part"):
                 os.remove(path + ".part")
         for kind in (True, False):  # les plus anciennes partent, les copies de sécurité à part
-            for old in [c for c in copies(appid, home) if c["before"] is kind][KEPT:]:
+            for old in [c for c in copies(appid, home) if c["before"] is kind and c["id"] != spare][KEPT:]:
                 os.remove(os.path.join(folder, old["id"] + ".zip"))
         return os.path.basename(path)[:-4]
 
@@ -180,7 +180,7 @@ def restore(appid: str, ident: str, home: str, running: str | None) -> str | Non
     if not targets:
         raise SavesError("Lance le jeu une fois sur cette Thor, puis recommence")
     now = files(appid, home)
-    kept = make(appid, home, before=True) if now else None
+    kept = make(appid, home, before=True, spare=ident) if now else None
     with _lock, zipfile.ZipFile(path) as z:
         for name, target in targets.items():
             os.makedirs(os.path.dirname(target), exist_ok=True)
