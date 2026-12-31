@@ -274,6 +274,38 @@ def test_a_file_and_a_text_cross_over(receiver):
     assert one.text == "bonjour é"
 
 
+def test_the_reason_of_a_refusal_reaches_the_other_console(receiver, monkeypatch):
+    one, folder, tmp = receiver
+    sender = peer.Sender("127.0.0.1", one.port)
+    sender.login(one.code)
+    (tmp / "gros").write_bytes(bytes(40 << 20))
+    monkeypatch.setattr(peer.os, "statvfs", lambda path: os.statvfs_result((4096, 4096, 10, 1, 1, 1, 1, 1, 0, 255)))
+    with pytest.raises(OSError, match="Pas assez de place sur l'autre Thor"):
+        sender.file(str(tmp / "gros"))
+
+
+def test_a_console_reopened_at_once_can_be_found(receiver):
+    import time
+    one, _, _ = receiver
+    port, found, end = one.port, [], time.monotonic() + 6
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as busy:              # la réception précédente, pas encore refermée
+        one.stop()
+        time.sleep(1.4)
+        busy.bind(("0.0.0.0", port))
+        time.sleep(0.3)
+        one.start()
+        time.sleep(0.3)
+    while not found and time.monotonic() < end:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(0.3)
+            s.sendto(peer.HELLO, ("127.0.0.1", port))
+            try:
+                found = s.recv(200)
+            except OSError:
+                time.sleep(0.1)
+    assert found and json.loads(found)["port"] == port
+
+
 def test_wrong_codes_close_the_door(receiver):
     one, folder, tmp = receiver
     (tmp / "x").write_text("x")

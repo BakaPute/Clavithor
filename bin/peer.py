@@ -37,7 +37,6 @@ class Receiver:
         self.on_change, self.port, self.folder, self.certificate = on_change, port, folder, certificate
         self.code, self.status, self.text = "", "", ""
         self.server: ThreadingHTTPServer | None = None
-        self._finder: socket.socket | None = None
         self._until = 0.0
         self._lock = threading.Lock()
 
@@ -87,15 +86,21 @@ class Receiver:
 
     def _watch(self, server) -> None:
         """Répond aux Thor qui cherchent, et referme après cinq minutes."""
-        try:
-            finder = self._finder = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            finder.bind(("0.0.0.0", self.port))
-            finder.settimeout(1.0)
-        except OSError:
-            finder = None
+        def listen() -> socket.socket | None:
+            finder = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                finder.bind(("0.0.0.0", self.port))
+                finder.settimeout(1.0)
+                return finder
+            except OSError:  # la réception précédente finit de se refermer
+                finder.close()
+                return None
+
+        finder = listen()
         while server is self.server and time.monotonic() < self._until:
             if not finder:
-                time.sleep(1)
+                time.sleep(0.5)
+                finder = listen()
                 continue
             try:
                 asked, where = finder.recvfrom(64)
@@ -162,7 +167,8 @@ class Receiver:
             folder = self.folder()
             stat = os.statvfs(folder)
             if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
-                return reply(413, error="Pas assez de place sur l'autre Thor")
+                reply(413, error="Pas assez de place sur l'autre Thor")
+                return lan.drain(handler, length)
 
             def fill(f) -> None:
                 left = length
@@ -224,7 +230,10 @@ class Sender:
     def _post(self, path: str, body, length: int, headers=()) -> dict:
         link = self._connect()
         try:
-            link.request("POST", path, body=body, headers={"Content-Length": str(length), "X-Token": self.token, **dict(headers)})
+            try:
+                link.request("POST", path, body=body, headers={"Content-Length": str(length), "X-Token": self.token, **dict(headers)})
+            except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                pass  # refusé avant la fin de l'envoi : la réponse dit pourquoi
             answer = link.getresponse()
             data = json.loads(answer.read(5000) or b"{}")
             if answer.status != 200:

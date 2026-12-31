@@ -6,6 +6,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 
 STATE_DIR = os.path.expanduser("~/.config/omnithor/kvm")
 
@@ -48,3 +49,17 @@ def certificate() -> tuple[str, str]:
         finally:
             os.umask(old)
     return cert, key
+
+
+def drain(handler, length: int, seconds: float = 2.0) -> None:
+    """Après un refus : lire encore un peu ce qui arrive, sinon la connexion est coupée avant que la raison soit lue."""
+    end = time.monotonic() + seconds
+    try:
+        handler.wfile.flush()
+        while length > 0 and time.monotonic() < end:
+            chunk = handler.rfile.read(min(length, 1 << 18))
+            if not chunk:
+                break
+            length -= len(chunk)
+    except OSError:
+        pass
