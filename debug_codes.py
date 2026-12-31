@@ -7,6 +7,20 @@ import time
 from enum import IntEnum
 
 LOG_PATH = "/tmp/omnithor-debug.log"
+USER = 1000  # celui de l'écran du bas
+
+
+def _open_log() -> int:
+    """Le module Decky (administrateur) et l'écran du bas (utilisateur) écrivent dans le même fichier. Dans /tmp, demander
+    de « créer » le fichier d'un autre est refusé, même à l'administrateur : on ouvre d'abord, et on ne crée que s'il manque."""
+    flags = os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(LOG_PATH, flags)
+    except FileNotFoundError:
+        fd = os.open(LOG_PATH, flags | os.O_CREAT | os.O_EXCL, 0o644)
+    if os.getuid() == 0 and os.fstat(fd).st_uid != USER:
+        os.fchown(fd, USER, -1)
+    return fd
 
 
 class DebugCode(IntEnum):
@@ -137,7 +151,7 @@ class DebugLogger:
             msg += f" - {details}"
         print(msg, flush=True)
         try:
-            with open(LOG_PATH, "a", encoding="utf-8") as f:
+            with os.fdopen(_open_log(), "w", encoding="utf-8") as f:
                 f.write(msg + "\n")
         except OSError:
             pass
