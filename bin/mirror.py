@@ -260,6 +260,17 @@ def capture(path: str, box, size: tuple[int, int]) -> None:
 
 
 # -- côté écran du bas -------------------------------------------------------------------------------------
+def sweep() -> None:
+    """Efface les images laissées par un écran du bas disparu sans prévenir (changement de mode, plantage)."""
+    for path in top_feed.mirrors():
+        pid = path.rsplit("-", 2)[1]
+        if pid.isdigit() and not os.path.exists(f"/proc/{pid}"):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
 class Mirror:
     """want(zone, taille) ou want(None). picture() rend la dernière image reçue, prête à dessiner."""
 

@@ -24,6 +24,7 @@ class MapPage:
         except (OSError, ValueError, AttributeError):
             pass
         mirror.Mirror.log = staticmethod(lambda text: self.logger.log(core.DebugCode.DISPLAY_OK, text))
+        mirror.sweep()
         self.mirror = mirror.Mirror(lambda: U.GLib.idle_add(self._map_redraw))
         self._captures = threading.RLock()  # l'affichage et le toucher démarrent et arrêtent les captures
         self._map_pick: zonepick.ZonePicker | None = None  # la zone en cours de choix

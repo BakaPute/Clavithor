@@ -164,3 +164,17 @@ def test_the_tiles_can_be_watched_from_two_threads(tmp_path, monkeypatch):
     for thread in threads:
         thread.join()
     assert not errors and not app._tile_mirrors
+
+
+def test_pictures_left_by_a_program_that_died_are_removed(tmp_path, monkeypatch):
+    """Otherwise remote control believes a tile is open, and copies its pictures for nobody."""
+    import os
+    import subprocess
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    names = [f"omnithor-mirror-{gone.pid}-1", f"omnithor-mirror-{os.getppid()}-1", "omnithor-mirror-x", "omnithor-kvm.json"]
+    for name in names:
+        (tmp_path / name).touch()
+    mirror.sweep()
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(names[1:])
