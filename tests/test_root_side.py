@@ -220,3 +220,34 @@ def test_the_administrator_part_is_started_again_when_it_dies(tmp_path, module, 
         assert started == [1] and one._service is None                         # arrêté exprès : on ne le relance pas
         watch.cancel()
     asyncio.run(scenario())
+
+
+def test_a_fan_choice_and_a_charge_choice_do_not_erase_each_other(tmp_path):
+    from types import SimpleNamespace
+    import root_service
+    folder = tmp_path / ".config/omnithor"
+    store = tuning.Store(str(folder))
+    store.send_charge("enable")
+    folder.joinpath("tuning.json").unlink(missing_ok=True)
+    store.send()                                                               # dans la même seconde
+    fan, charge = [], []
+    real = tuning.serve.__defaults__
+    tuning.serve.__defaults__ = (fan.append, None)
+    try:
+        root_service.step(str(tmp_path), SimpleNamespace(do=lambda *a: charge.append(a)))
+    finally:
+        tuning.serve.__defaults__ = real
+    assert fan == [{"fan": None, "custom": None}] and charge == [("enable", 80, False)]
+    assert store.answer()["ok"] and store.answer()["ok"] and store.answer() is None and not store.waiting
+
+
+def test_a_refusal_is_told_even_when_another_request_followed(tmp_path):
+    store = tuning.Store(str(tmp_path))
+    store.send_charge("enable")
+    store.send()
+
+    def refuse(*a):
+        raise RuntimeError("non")
+    tuning.serve(store.charge_path, store.charge_result, None, charge=refuse)
+    assert store.answer()["error"] == "non"
+    assert store.waiting and not store.pending() == []                         # l'autre attend toujours

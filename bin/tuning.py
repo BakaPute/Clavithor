@@ -212,11 +212,14 @@ class Store:
         self.path = os.path.join(directory, "tuning.json")
         self.request_path = os.path.join(directory, "tuning-request.json")
         self.result_path = os.path.join(directory, "tuning-result.json")
+        # à part : une demande du ventilateur, écrite dans la même seconde, l'effacerait
+        self.charge_path = os.path.join(directory, "charge-request.json")
+        self.charge_result = os.path.join(directory, "charge-result.json")
         self.curves: list[list[int]] = []
         self.profiles: list[dict] = []
         self.fan: int | None = None      # courbe perso imposée à tous les modes
         self.profile: int | None = None  # profil perso actif
-        self.sent = None
+        self.waiting: dict[str, str] = {}  # fichier de réponse -> demande qui l'attend
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
@@ -246,29 +249,34 @@ class Store:
         return {"fan": self.curves[curve] if curve is not None else None,
                 "custom": {"cpu": chosen["cpu"], "gpu": chosen["gpu"]} if chosen else None}
 
+    def _ask(self, request_path: str, result_path: str, request: dict) -> None:
+        self.waiting[result_path] = os.urandom(6).hex()
+        _write(request_path, json.dumps(dict(request, id=self.waiting[result_path])))
+
     def send(self) -> None:
         self.save()
-        self.sent = os.urandom(6).hex()
-        _write(self.request_path, json.dumps(dict(self.request(), id=self.sent)))
+        self._ask(self.request_path, self.result_path, self.request())
 
     def answer(self) -> dict | None:
-        """La réponse à la dernière demande, une seule fois."""
-        if not self.sent:
-            return None
-        try:
-            with open(self.result_path, encoding="utf-8") as f:
-                result = json.load(f)
-        except (OSError, ValueError):
-            return None
-        if result.get("id") != self.sent:
-            return None
-        self.sent = None
-        return result
+        """La réponse à une demande en attente, une seule fois."""
+        for path, ident in list(self.waiting.items()):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    result = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if result.get("id") == ident:
+                del self.waiting[path]
+                return result
+        return None
+
+    def pending(self) -> list[str]:
+        """Les demandes que personne n'est venu chercher."""
+        return [path for path in (self.request_path, self.charge_path) if os.path.exists(path)]
 
     def send_charge(self, action: str, target: int = 80, sleep: bool = False) -> None:
-        self.sent = os.urandom(6).hex()
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        _write(self.request_path, json.dumps({"charge": action, "target": target, "sleep": sleep, "id": self.sent}))
+        self._ask(self.charge_path, self.charge_result, {"charge": action, "target": target, "sleep": sleep})
 
     def add_curve(self, start=None) -> int | None:
         if len(self.curves) >= MAX_CURVES:

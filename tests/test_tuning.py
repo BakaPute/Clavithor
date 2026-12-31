@@ -69,10 +69,10 @@ def test_request_is_served_once_and_links_are_not_followed(tmp_path):
     os.unlink(store.request_path)
     store.send_charge("test")
     asked = []
-    assert tuning.serve(store.request_path, store.result_path, None, do=done.append, charge=lambda *a: asked.append(a))
+    assert tuning.serve(store.charge_path, store.charge_result, None, do=done.append, charge=lambda *a: asked.append(a))
     assert asked == [("test", 80, False)] and len(done) == 1
     store.send_charge("target", 65)
-    assert tuning.serve(store.request_path, store.result_path, None, do=done.append, charge=lambda *a: asked.append(a))
+    assert tuning.serve(store.charge_path, store.charge_result, None, do=done.append, charge=lambda *a: asked.append(a))
     assert asked[-1] == ("target", 65, False)
 
 

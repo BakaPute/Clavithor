@@ -754,15 +754,15 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def _watch_tune(self) -> None:
         """Ce que le module Decky a répondu à la dernière demande."""
-        if not self.tune.sent:
+        if not self.tune.waiting:
             return
         result = self.tune.answer()
         if result:
             if not result.get("ok"):
                 self.say(i18n.tf("Refusé : {}", i18n.tr(str(result.get("error", "?")))), 6.0)
             self.game.poke()
-        elif time.monotonic() - self._tune_asked > 8:
-            self.tune.sent = None
+        elif time.monotonic() - self._tune_asked > (8 if self.tune.pending() else 240):  # prise en main : certaines durent
+            self.tune.waiting.clear()
             self.say("Le module Decky ne répond pas : redémarre la console", 6.0)
 
     def cleanup(self) -> None:

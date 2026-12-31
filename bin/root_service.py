@@ -27,8 +27,9 @@ def step(home: str, limiter) -> bool:
         st = os.stat(home)
     except OSError:
         return False
-    return tuning.serve(os.path.join(folder, "tuning-request.json"), os.path.join(folder, "tuning-result.json"),
-                        (st.st_uid, st.st_gid), charge=limiter.do)
+    served = [tuning.serve(os.path.join(folder, f"{name}-request.json"), os.path.join(folder, f"{name}-result.json"),
+                           (st.st_uid, st.st_gid), charge=limiter.do) for name in ("tuning", "charge")]
+    return any(served)
 
 
 def lend_brightness(owner: int, path: str = "/etc/armada/bottom-screen-brightness", backlight: str = device.BOTTOM_BACKLIGHT) -> None:
