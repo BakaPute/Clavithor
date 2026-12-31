@@ -96,3 +96,29 @@ def test_decky_runs_the_plugin_as_root():
     # Decky Loader ne reconnaît que "root" (sandboxed_plugin.py) : sans lui, le module ne peut pas s'écrire
     import json
     assert "root" in json.loads((ROOT / "plugin.json").read_text())["flags"]
+
+
+@pytest.mark.parametrize("step", ["copy", "swap"])
+def test_a_failed_update_leaves_the_plugin_as_it_was(monkeypatch, tmp_path, step):
+    """A full disk or a power cut in the middle must never leave half a plugin."""
+    plugin, calls = fake_github(monkeypatch, tmp_path)
+    real_copy, real_rename = main.shutil.copy2, main.os.rename
+
+    def full(src, dst, *a, **k):
+        if Path(dst).name == "main.py":
+            raise OSError(28, "No space left on device")
+        return real_copy(src, dst, *a, **k)
+
+    def refused(src, dst, *a, **k):
+        if Path(dst) == plugin and (Path(src) / "driver/bin/kvm_server.py").exists():
+            raise OSError(5, "Input/output error")
+        return real_rename(src, dst, *a, **k)
+    if step == "copy":
+        copytree = main.shutil.copytree
+        monkeypatch.setattr(main.shutil, "copytree", lambda src, dst, **k: copytree(src, dst, copy_function=full, **k))
+    else:
+        monkeypatch.setattr(main.os, "rename", refused)
+    result = asyncio.run(main.Plugin().apply_update())
+    assert "error" in result and not any(c[0] == "systemd-run" for c in calls)
+    assert {str(p.relative_to(plugin)): p.read_text() for p in plugin.rglob("*") if p.is_file()} == {"main.py": "# ancien\n", "driver/old.py": "x"}
+    assert not [p for p in tmp_path.parent.glob(".omnithor-*")] and not list(tmp_path.glob(".omnithor-*"))

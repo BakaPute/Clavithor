@@ -368,6 +368,24 @@ def _update_status(latest: str, **extra) -> dict:
     return {"current": current[:7] or "inconnue", "latest": latest[:7], "available": latest != current, **extra}
 
 
+def _replace_plugin(new: Path) -> None:
+    """Tout ou rien : la version est d'abord copiée en entier sur le même disque, puis les deux dossiers sont échangés.
+    Hors du dossier des modules : Decky y chargerait la copie comme un module de plus."""
+    parking = Path(tempfile.mkdtemp(prefix=".omnithor-", dir=PLUGIN_DIR.parent.parent))
+    try:
+        shutil.copytree(new, parking / "new")
+        os.chmod(parking / "new", PLUGIN_DIR.stat().st_mode & 0o7777)
+        os.sync()
+        os.rename(PLUGIN_DIR, parking / "old")
+        try:
+            os.rename(parking / "new", PLUGIN_DIR)
+        except OSError:
+            os.rename(parking / "old", PLUGIN_DIR)
+            raise
+    finally:
+        shutil.rmtree(parking, ignore_errors=True)
+
+
 def _install_version(sha: str) -> None:
     """Télécharge cette version, la construit, la vérifie, puis remplace le module."""
     if not os.access(PLUGIN_DIR, os.W_OK):
@@ -383,9 +401,8 @@ def _install_version(sha: str) -> None:
         new = out / FOLDER
         compile((new / "main.py").read_bytes(), "main.py", "exec")  # une version illisible n'est pas installée
         json.loads((new / "plugin.json").read_text(encoding="utf-8"))
-        shutil.rmtree(PLUGIN_DIR / "driver", ignore_errors=True)
-        shutil.copytree(new, PLUGIN_DIR, dirs_exist_ok=True)
-    VERSION_FILE.write_text(sha + "\n", encoding="utf-8")
+        (new / "VERSION").write_text(sha + "\n", encoding="utf-8")
+        _replace_plugin(new)
 
 
 def _start_root_service() -> subprocess.Popen | None:
