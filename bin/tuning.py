@@ -129,6 +129,7 @@ def _write(path: str, text: str, mode: int = 0o644, owner: tuple | None = None) 
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
+            os.fsync(f.fileno())
             os.fchmod(f.fileno(), mode)  # sur le fichier ouvert : un lien glissé à sa place n'est pas suivi
             if owner:
                 os.fchown(f.fileno(), *owner)
@@ -152,8 +153,10 @@ def apply(request: dict, config: str = CONFIG, saved_path: str = SAVED, factory:
         saved = {}
     new, before = apply_to(text, saved, request)
     os.makedirs(os.path.dirname(config), exist_ok=True)
-    _write(saved_path, json.dumps(before))  # d'abord : de quoi revenir en arrière
+    if {**before, **saved} != saved:
+        _write(saved_path, json.dumps({**before, **saved}))  # d'abord : de quoi revenir en arrière, même coupé ici
     _write(config, new)
+    _write(saved_path, json.dumps(before))
     run(["/usr/bin/armada-power", "reload"], capture_output=True, timeout=15, check=True)
     if request["custom"] is not None:
         run(["/usr/bin/armada-power", "profile", CUSTOM_SLOT], capture_output=True, timeout=10, check=True)
