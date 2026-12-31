@@ -27,8 +27,10 @@ class PerGame:
             self.games = {str(k): v for k, v in data["games"].items() if isinstance(v, dict)}
             self.usual = data["usual"] if isinstance(data.get("usual"), dict) else None
             self.active = data.get("active") if data.get("active") in self.games and self.usual else None
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except OSError:
             pass
+        except (ValueError, KeyError, TypeError, AttributeError):
+            atomic_json.aside(self.path)
 
     def save(self) -> None:
         try:

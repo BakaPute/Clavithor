@@ -21,8 +21,10 @@ class MapPage:
             with open(self._map_path, encoding="utf-8") as f:
                 self.zones = {str(k): {"box": mirror.clean_box(v.get("box")), "round": v.get("round") is True}
                               for k, v in json.load(f).items() if isinstance(v, dict)}
-        except (OSError, ValueError, AttributeError):
+        except OSError:
             pass
+        except (ValueError, AttributeError):
+            atomic_json.aside(self._map_path)
         mirror.Mirror.log = staticmethod(lambda text: self.logger.log(core.DebugCode.DISPLAY_OK, text))
         mirror.sweep()
         self.mirror = mirror.Mirror(lambda: U.GLib.idle_add(self._map_redraw))

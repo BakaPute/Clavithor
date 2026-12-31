@@ -23,6 +23,8 @@ import threading
 import tomllib
 import urllib.request
 
+import atomic_json
+
 VERSION = "2.1.0"
 URL = ("https://github.com/virtudude/decky-lsfg-vk/releases/download/lsfg-vk-2.1.0-aarch64/"
        "lsfg-vk-2.1.0-aarch64.tar.xz")
@@ -217,6 +219,8 @@ class Framegen:
         try:
             data = tomllib.loads(_read(path or self.config) or "")
         except ValueError:
+            if path in (None, self.config, self.next_config):  # sera réécrit : garder l'ancien à côté
+                atomic_json.aside(path or self.config)
             return {}
         found = {}
         for profile in data.get("profile", []):

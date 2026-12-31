@@ -15,7 +15,10 @@ def load(path: str) -> list[dict]:
             data = json.load(f)
         return [s for s in data if isinstance(s, dict) and s.get("appid") and type(s.get("seconds")) is int and s["seconds"] > 0
                 and type(s.get("ended")) is int][-KEPT:]
-    except (OSError, ValueError, TypeError):
+    except OSError:
+        return []
+    except (ValueError, TypeError):
+        atomic_json.aside(path)
         return []
 
 

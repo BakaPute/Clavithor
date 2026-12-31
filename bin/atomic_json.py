@@ -47,3 +47,12 @@ def write_json_atomic(path, data, indent: int = 2) -> None:
         except OSError:
             pass
         raise
+
+
+def aside(path) -> None:
+    """Keep a damaged settings file next to the new one (« .abime »), so that nothing it held is lost for good."""
+    try:
+        if os.path.getsize(path):
+            os.replace(path, os.fspath(path) + ".abime")
+    except OSError:
+        pass

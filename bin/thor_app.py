@@ -297,6 +297,9 @@ class ThorApp:
                     self._apply_gleipnir_settings(cfg)
                     self.pen_mode = pm.initial(cfg, session_cursor.is_configured())
                     self.gesture.set_settings(stylus_mode=pm.engine_flag(self.pen_mode))
+            except ValueError as err:  # damaged: save_config() would write over it
+                atomic_json.aside(CONFIG_PATH)
+                self.logger.log(DebugCode.ERR_SOCKET_PROTOCOL, f"load_config: {err}")
             except Exception as err:
                 self.logger.log(DebugCode.ERR_SOCKET_PROTOCOL, f"load_config: {err}")
 

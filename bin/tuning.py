@@ -13,6 +13,8 @@ import os
 import subprocess
 import tempfile
 
+import atomic_json
+
 TEMPS = (40, 50, 60, 70, 80, 90)
 RECOMMENDED = (20, 20, 20, 20, 50, 80)  # en dessous : une alerte à l'écran, rien n'est empêché
 SLOTS = ("eco", "balanced", "performance")
@@ -208,8 +210,10 @@ class Store:
                              if p.get("cpu") in CPU_LEVELS and p.get("gpu") in GPU_STEPS][:MAX_PROFILES]
             for key in ("fan", "profile"):
                 setattr(self, key, data.get(key) if isinstance(data.get(key), int) else None)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        except OSError:
             pass
+        except (ValueError, TypeError, KeyError, AttributeError):
+            atomic_json.aside(self.path)
         if self.fan is not None and not 0 <= self.fan < len(self.curves):
             self.fan = None
         if self.profile is not None and not 0 <= self.profile < len(self.profiles):

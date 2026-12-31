@@ -112,8 +112,10 @@ class Pads:
                 for tile in self.layouts[str(appid)]["tiles"] if version != 3 else ():
                     if tile["kind"] == "act":
                         tile["items"] = _not_ctrl(tile["items"])
-        except (OSError, ValueError, AttributeError, TypeError, KeyError):
+        except OSError:
             pass
+        except (ValueError, AttributeError, TypeError, KeyError):
+            atomic_json.aside(path)
 
     def save(self) -> bool:
         try:
