@@ -94,3 +94,38 @@ def test_a_home_reached_through_a_link_still_opens_on_its_own_folder(tmp_path, m
     monkeypatch.setattr(kvm_files, "cards", lambda: [])
     seen = kvm_files.listing("")
     assert seen["path"] == seen["places"][0]["path"] and seen["writable"]
+
+
+def test_two_files_of_the_same_name_arriving_together_are_both_kept(tmp_path):
+    (tmp_path / "x.bin.part").write_text("à moi")                              # un fichier de l'utilisateur, jamais touché
+    (tmp_path / "x.bin").write_text("déjà là")
+
+    def slow(f):
+        f.write(b"premier")
+        assert kvm_files.arrive(str(tmp_path), "x.bin", lambda g: g.write(b"second")) == str(tmp_path / "x (2).bin")
+    assert kvm_files.arrive(str(tmp_path), "x.bin", slow) == str(tmp_path / "x (3).bin")
+    with pytest.raises(OSError):
+        kvm_files.arrive(str(tmp_path), "x.bin", lambda f: (_ for _ in ()).throw(OSError("envoi interrompu")))
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == {
+        "x.bin.part": "à moi", "x.bin": "déjà là", "x (2).bin": "second", "x (3).bin": "premier"}
+    assert (tmp_path / "x (2).bin").stat().st_mode & 0o777 == 0o644
+
+
+def test_a_very_long_name_with_accents_still_arrives(tmp_path):
+    name = kvm_files.safe_name("é" * 300 + ".jpeg")
+    assert name.endswith(".jpeg") and len(name.encode()) <= 220
+    assert kvm_files.arrive(str(tmp_path), name, lambda f: None) and kvm_files.arrive(str(tmp_path), name, lambda f: None)
+
+
+def test_what_an_interrupted_transfer_left_is_removed(home):
+    import time
+    folder, copies = home / "Downloads/OmniThor", home / ".local/share"
+    folder.mkdir()
+    copies.mkdir(parents=True)
+    old, new, mine = folder / ".omnithor-a.part", folder / ".omnithor-b.part", folder / "film.part"
+    for path in (old, new, mine, copies / ".omnithor-c.zip"):
+        path.touch()
+    for path in (old, mine, copies / ".omnithor-c.zip"):
+        os.utime(path, (time.time() - 7200,) * 2)
+    kvm_files.sweep()
+    assert not old.exists() and new.exists() and mine.exists() and not (copies / ".omnithor-c.zip").exists()

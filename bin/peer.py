@@ -163,23 +163,18 @@ class Receiver:
             stat = os.statvfs(folder)
             if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
                 return reply(413, error="Pas assez de place sur l'autre Thor")
-            path = kvm_files.free_path(folder, kvm_files.safe_name(parse_qs(url.query).get("name", [""])[0]))
-            part = path + ".part"
-            try:
-                with open(part, "xb") as f:
-                    left = length
-                    while left:
-                        chunk = handler.rfile.read(min(left, 1 << 18))
-                        if not chunk:
-                            raise OSError("envoi interrompu")
-                        f.write(chunk)
-                        left -= len(chunk)
-                        self._until = max(self._until, time.monotonic() + 60)
-                os.replace(part, path)
-            finally:
-                if os.path.exists(part):
-                    os.remove(part)
-            self.status = os.path.basename(path)
+
+            def fill(f) -> None:
+                left = length
+                while left:
+                    chunk = handler.rfile.read(min(left, 1 << 18))
+                    if not chunk:
+                        raise OSError("envoi interrompu")
+                    f.write(chunk)
+                    left -= len(chunk)
+                    self._until = max(self._until, time.monotonic() + 60)
+            name = kvm_files.safe_name(parse_qs(url.query).get("name", [""])[0])
+            self.status = os.path.basename(kvm_files.arrive(folder, name, fill))
         else:
             return reply(404, error="refusé")
         reply(200, ok=True)

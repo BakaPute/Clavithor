@@ -7,10 +7,14 @@ from __future__ import annotations
 import glob
 import os
 import subprocess
+import tempfile
+import threading
+import time
 import zipfile
 
 MEDIA = ("/run/media", "/media")
 SHOWN = 2000
+_naming = threading.Lock()  # deux fichiers du même nom peuvent finir d'arriver ensemble
 SYSTEM_DIRS = {"DESKTOP", "DOWNLOAD", "PICTURES", "VIDEOS"}
 
 
@@ -34,7 +38,39 @@ def download_dir() -> str:
 
 def safe_name(name: str) -> str:
     name = os.path.basename(name.replace("\\", "/")).strip().lstrip(".")
-    return "".join(c for c in name if c.isprintable())[:150] or "fichier"
+    name = "".join(c for c in name if c.isprintable())
+    stem, ext = os.path.splitext(name)
+    if len(ext.encode()) > 20:
+        stem, ext = name, ""
+    room = 200 - len(ext.encode())  # le système compte en octets, et « é » en prend deux
+    return stem.encode()[:room].decode("utf-8", "ignore") + ext or "fichier"
+
+
+def arrive(folder: str, name: str, fill) -> str:
+    """Un fichier qui arrive : écrit à part par fill(fichier), et nommé seulement une fois complet. Rend son chemin."""
+    fd, part = tempfile.mkstemp(prefix=".omnithor-", suffix=".part", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fill(f)
+            os.fchmod(f.fileno(), 0o644)
+        with _naming:
+            path = free_path(folder, name)
+            os.replace(part, path)
+        return path
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+
+
+def sweep(older: float = 3600.0) -> None:
+    """Efface ce qu'un envoi coupé net a laissé."""
+    for folder, kind in ((download_dir(), "part"), (os.path.expanduser("~/.local/share"), "zip")):
+        for path in glob.glob(os.path.join(glob.escape(folder), f".omnithor-*.{kind}")):
+            try:
+                if time.time() - os.path.getmtime(path) > older:
+                    os.remove(path)
+            except OSError:
+                continue
 
 
 def free_path(folder: str, name: str) -> str:

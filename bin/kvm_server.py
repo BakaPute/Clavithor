@@ -543,15 +543,7 @@ class Handler(BaseHTTPRequestHandler):
         stat = os.statvfs(folder)
         if length > stat.f_bavail * stat.f_frsize - 500 * 1024 ** 2:
             return self.reply(413, {"error": "pas assez de place sur la Thor"})
-        path = kvm_files.free_path(folder, kvm_files.safe_name(name))
-        part = path + ".part"
-        try:
-            with open(part, "xb") as f:
-                self.receive(f, length)
-            os.replace(part, path)
-        finally:
-            if os.path.exists(part):
-                os.remove(part)
+        path = kvm_files.arrive(folder, kvm_files.safe_name(name), lambda f: self.receive(f, length))
         self.reply(200, {"ok": True, "name": os.path.basename(path)})
 
 
@@ -613,6 +605,7 @@ def main() -> None:
         print(json.dumps({"fatal": str(err)[:200]}), flush=True)
         return
     Handler.state = state
+    kvm_files.sweep()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     stop = threading.Event()
     threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
