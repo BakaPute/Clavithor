@@ -81,7 +81,7 @@ Aucun autre module à installer, aucune option de lancement à écrire.
 
 <br clear="both">
 
-<img src="docs/images/anim-games.gif" width="430" align="left" alt="La liste des jeux en liste, en carrousel et en grille">
+<img src="docs/images/anim-games.gif" width="430" align="right" alt="La liste des jeux en liste, en carrousel et en grille">
 
 **Ta liste de jeux, à ta façon** 🆕
 

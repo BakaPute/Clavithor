@@ -73,7 +73,7 @@ No other plugin to install, no launch options to type.
 
 <br clear="both">
 
-<img src="docs/images/en/anim-games.gif" width="430" align="left" alt="The game list as a list, a carousel and a grid">
+<img src="docs/images/en/anim-games.gif" width="430" align="right" alt="The game list as a list, a carousel and a grid">
 
 **Your game list, your way** 🆕
 
