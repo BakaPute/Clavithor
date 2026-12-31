@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boost  # noqa: E402
 import charge  # noqa: E402
 import device  # noqa: E402
+import gamepad  # noqa: E402
 import rgb  # noqa: E402
 import tuning  # noqa: E402
 
@@ -62,6 +63,11 @@ def main(home: str, plugin: str) -> None:
         remote = boost.Boost(os.stat(home).st_uid)
     except OSError:
         remote = None
+    try:
+        pad = gamepad.Relay(os.stat(home).st_uid)  # les cases « Manette » de l'écran du bas
+    except OSError as error:
+        pad = None
+        print(f"omnithor: {error}", file=sys.stderr, flush=True)
     parent, turn = os.getppid(), 0
     try:
         while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
@@ -76,6 +82,8 @@ def main(home: str, plugin: str) -> None:
                 print(f"omnithor: {error}", file=sys.stderr, flush=True)
             time.sleep(1.0)
     finally:
+        if pad:
+            pad.close()
         if remote:
             remote.stop()
         lights.stop()

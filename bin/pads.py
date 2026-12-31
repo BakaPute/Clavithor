@@ -60,7 +60,8 @@ def clean_tile(raw) -> dict | None:
     elif kind in ("map", "area"):
         tile["box"] = mirror.clean_box(raw.get("box"))
         if kind == "map":
-            tile["round"], tile["touch"] = raw.get("round") is True, raw.get("touch") is True
+            # own : son propre morceau d'écran ; sinon elle suit la carte du jeu (page Carte)
+            tile["round"], tile["touch"], tile["own"] = raw.get("round") is True, raw.get("touch") is True, raw.get("own") is not False
     return tile
 
 
@@ -78,6 +79,11 @@ def _old_tile(raw) -> dict | None:
     return clean_tile({**place, "name": raw.get("name"), "items": items, "how": raw.get("how")})
 
 
+def _not_ctrl(items: list) -> list:
+    """Jusqu'à la 1.4.0, les menus de Steam étaient des raccourcis clavier, que le jeu recevait aussi."""
+    return {("k:29", "k:2"): ["a:steam"], ("k:29", "k:3"): ["a:quick"]}.get(tuple(items), items)
+
+
 def clean_layout(raw) -> dict:
     old = isinstance(raw, list)
     raw = {"tiles": raw} if old else raw if isinstance(raw, dict) else {}
@@ -92,40 +98,40 @@ def clean_layout(raw) -> dict:
 
 
 class Pads:
-    """layouts : {"" : les cases de tous les jeux, appid : celles d'un jeu}."""
+    """layouts : {appid : les cases de ce jeu, "" : celles qu'on voit sans jeu}."""
 
     def __init__(self, path: str) -> None:
         self.path = path
-        self.layouts: dict[str, dict] = {"": clean_layout({})}
+        self.layouts: dict[str, dict] = {}
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
-            data = data["layouts"] if data.get("version") == 2 else data
-            for appid, layout in data.items():
+            version = data.get("version")
+            for appid, layout in (data["layouts"] if version else data).items():
                 self.layouts[str(appid)] = clean_layout(layout)
+                for tile in self.layouts[str(appid)]["tiles"] if version != 3 else ():
+                    if tile["kind"] == "act":
+                        tile["items"] = _not_ctrl(tile["items"])
         except (OSError, ValueError, AttributeError, TypeError, KeyError):
             pass
 
     def save(self) -> bool:
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
-            atomic_json.write_json_atomic(self.path, {"version": 2, "layouts": self.layouts})
+            atomic_json.write_json_atomic(self.path, {"version": 3, "layouts": {k: v for k, v in self.layouts.items() if v["tiles"] or v["back"]}})
             return True
         except OSError:
             return False
 
-    def own(self, appid: str | None) -> bool:
-        return bool(appid) and appid in self.layouts
-
     def shown(self, appid: str | None) -> dict:
-        return self.layouts[appid] if self.own(appid) else self.layouts[""]
+        return self.layouts.setdefault(appid or "", clean_layout({}))
 
-    def set_own(self, appid: str, on: bool) -> None:
-        """Ses propres cases : elles partent d'une copie de celles de tous les jeux."""
-        if on:
-            self.layouts.setdefault(appid, copy.deepcopy(self.layouts[""]))
-        else:
-            self.layouts.pop(appid, None)
+    def others(self, appid: str | None) -> list[str]:
+        """Les jeux dont on peut reprendre les cases."""
+        return [key for key, layout in self.layouts.items() if key != (appid or "") and layout["tiles"]]
+
+    def borrow(self, appid: str | None, source: str) -> None:
+        self.layouts[appid or ""] = copy.deepcopy(self.layouts[source])
         self.save()
 
     @staticmethod

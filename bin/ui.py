@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import socket
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -112,6 +113,7 @@ EFFECT_NOTES = {"blink": "Les deux sticks clignotent en alternance. Le noir éte
                 "fire": "Pour une vraie flamme : rouge et orange.",
                 "gauge": "Les zones s'allument selon la charge restante."}
 OFF_COLOR = "000000"
+MENU_SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-menu.sock")
 RGB_PATH = os.path.join(os.path.dirname(core.CONFIG_PATH), "rgb.json")
 
 
@@ -400,7 +402,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
-                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list",
+                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list", "pad_apart": False,
                       "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
@@ -740,6 +742,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def cleanup(self) -> None:
         self.receiver.stop()
         self._pads_release()
+        self.gamepad.bus.close()
         for live in self._tile_mirrors.values():
             live.stop()
         self.mirror.stop()
@@ -758,7 +761,27 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         for c in reversed(codes[:-1]):
             self.bridge.key(c, False)
 
+    def steam_menu(self, which: str) -> None:
+        """Ouvre le menu Steam ou le menu rapide sans rien envoyer au jeu : le module Decky le demande à Steam. À défaut, les
+        boutons de la manette, et en dernier les raccourcis clavier, que le jeu reçoit aussi."""
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+                s.setblocking(False)
+                s.sendto(which.encode(), MENU_SOCKET)
+            return
+        except OSError:
+            pass
+        if self.gamepad.ready() and self.gamepad.bus.way != "apart":
+            button = "Guide" if which == "steam" else "QuickAccess"
+            self.gamepad.button(button, True)
+            GLib.timeout_add(80, lambda: self.gamepad.button(button, False) and False)
+            return
+        self.combo((CTRL, K1) if which == "steam" else (CTRL, K2))
+
     def shortcut(self, name: str) -> None:
+        if name in ("Menu Steam", "Menu rapide"):
+            self.steam_menu("steam" if name == "Menu Steam" else "quick")
+            return
         if name == "Fermer" and (self._confirm[0] != name or time.monotonic() > self._confirm[1]):
             self._confirm = (name, time.monotonic() + 3.0)
             self.say("Touche encore « Fermer » pour confirmer")

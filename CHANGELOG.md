@@ -4,6 +4,14 @@ Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0
 
 ## Unreleased
 
+## 1.5.0 (2026-12-31)
+- **Changed:** controller tiles, which did nothing on a real Thor, take a new path: the bottom screen asks OmniThor's administrator part, which InputPlumber always accepts, through a socket that carries controller events only (`bin/gamepad.py`). The right device is looked up instead of assumed. If it fails, the reason is shown on the Controller page and a separate virtual controller takes over; it can also be chosen by hand.
+- **Fixed:** "Steam menu" and "Quick menu" no longer send Ctrl + 1 or Ctrl + 2, which the game received too. The Decky plugin opens them in Steam; without it, the controller's own buttons are used. Their tiles carry their name. Tiles made with 1.4.0 are converted.
+- **Changed:** Quick → Keys belongs to the running game, like the map. The tiles made for every game with 1.4.0 are kept under "No game", and "Copy from a game" brings them to any game.
+- **Changed:** a map tile reuses the area chosen in Quick → Map and follows it; without one, the area chosen for the tile is kept for both. "Top screen" is a tile of its own for any other part of the game.
+- **Fixed:** choosing a background copied the picture each time. Duplicates left by 1.4.0 are removed.
+- **Fixed:** during a game, the bottom screen no longer goes to sleep on Quick → Keys.
+
 ## 1.4.0 (2026-12-31)
 - **Changed:** choosing the map's area is precise on the small screen: pinch or tap to zoom up to 8 times, choosing a corner zooms in on it, and arrows move or resize the frame by a pixel. The running capture follows the zoom without restarting (`bin/zonepick.py`).
 - **Changed:** Quick → Keys is redesigned. A new tile asks for its type first (keyboard, numpad, mouse, controller, gyroscope, touch, map, macro, other), then shows only that type's keys. Actions of different types combine. Tiles sit on a fine 24 × 16 grid and are moved, resized, renamed and duplicated on the page itself. Buttons made with 1.3.0 are taken over.

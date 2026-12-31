@@ -19,7 +19,7 @@ BUTTONS = {"South": "A", "East": "B", "West": "X", "North": "Y", "LeftBumper": "
 STICK = {"up": "haut", "down": "bas", "left": "gauche", "right": "droite"}
 TURNS = {"up": "Pencher vers le haut", "down": "Pencher vers le bas", "left": "Tourner à gauche", "right": "Tourner à droite",
          "rollleft": "Rouler à gauche", "rollright": "Rouler à droite"}
-ACTIONS = {"a:page:trackpad": "Ouvrir le pavé", "a:page:keyboard": "Ouvrir le clavier", "a:page:map": "Ouvrir la carte",
+ACTIONS = {"a:steam": "Menu Steam", "a:quick": "Menu rapide", "a:page:trackpad": "Ouvrir le pavé", "a:page:keyboard": "Ouvrir le clavier", "a:page:map": "Ouvrir la carte",
            "a:page:dash": "Ouvrir les infos", "a:page:game": "Ouvrir la page Jeu", "a:off": "Éteindre l'écran du bas"}
 KEYPAD = ((("7", 71), ("8", 72), ("9", 73), ("/", 98)), (("4", 75), ("5", 76), ("6", 77), ("*", 55)),
           (("1", 79), ("2", 80), ("3", 81), ("-", 74)), (("0", 82), (".", 83), ("Entrée", 96), ("+", 78)))
@@ -27,7 +27,7 @@ KEYPAD_NAMES = {code: name for row in KEYPAD for name, code in row}
 EXTRA_KEYS = (*((f"F{i}", 58 + i) for i in range(1, 11)), ("F11", 87), ("F12", 88), ("Inser", 110), ("Suppr", 111), ("Début", 102),
               ("Fin", 107), ("Page haut", 104), ("Page bas", 109))
 MEDIA = (("Volume +", 115), ("Volume -", 114), ("Muet", 113), ("Lecture", 164), ("Précédent", 165), ("Suivant", 163))
-READY = (("Menu Steam", ("k:29", "k:2")), ("Menu rapide", ("k:29", "k:3")), ("Capture", ("k:88",)), ("Alt + Tab", ("k:56", "k:15")),
+READY = (("Menu Steam", ("a:steam",)), ("Menu rapide", ("a:quick",)), ("Capture", ("k:88",)), ("Alt + Tab", ("k:56", "k:15")),
          ("Copier", ("k:29", "k:46")), ("Coller", ("k:29", "k:47")), ("Fermer", ("k:56", "k:62")), ("Plein écran", ("k:87",)))
 NAMES = {**dict((c, n) for n, c in EXTRA_KEYS), **dict((c, n) for n, c in MEDIA), 103: "Haut", 108: "Bas", 105: "Gauche", 106: "Droite"}
 
@@ -37,10 +37,16 @@ TYPES = (("keyboard", "Clavier", "Lettres, chiffres, F1 à F12, Ctrl, Alt…", "
          ("pad", "Manette", "Boutons, croix, sticks et gâchettes", "game"),
          ("gyro", "Gyroscope", "Pencher et tourner la console", "undo"),
          ("touch", "Tactile", "Pavé tactile, point ou zone du haut", "top"),
-         ("map", "Carte", "Un morceau de l'écran du haut, en direct", "windows"),
+         ("map", "Carte", "La mini-carte du jeu", "windows"),
+         ("view", "Écran du haut", "N'importe quel morceau du jeu, en direct", "camera"),
          ("macro", "Macro", "Une suite d'appuis, enregistrée ou montée", "play"),
          ("other", "Autre", "Raccourcis, son, pages d'OmniThor", "quick"))
 MIXED = ("keyboard", "keypad", "mouse", "pad", "gyro", "other")  # ceux qui se combinent
+
+
+def ready_name(items) -> str:
+    """Le nom d'un raccourci tout prêt, s'il s'agit de l'un d'eux."""
+    return next((name for name, ready in READY if tuple(items) == ready), "")
 
 
 def valid(item) -> bool:

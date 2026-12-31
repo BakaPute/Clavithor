@@ -65,7 +65,7 @@ def test_the_buttons_of_1_3_0_are_taken_over(tmp_path):
     assert c["kind"] == "macro" and [s for s in c["steps"] if s[0] != "wait"] == [["down", "k:2"], ["up", "k:2"], ["down", "k:3"], ["up", "k:3"]]
     store.save()
     again = pads.Pads(str(path))
-    assert again.layouts == store.layouts and store.own("42") and not store.own("7")
+    assert again.layouts[""] == store.layouts[""] and again.others("7") == [""]
 
 
 @pytest.mark.parametrize("raw", ["[]", "3", "{", '{"version": 2}', '{"version": 2, "layouts": {"": {"tiles": 3, "back": "../../etc/passwd", "style": 4}}}',
@@ -103,9 +103,22 @@ def test_moving_stretching_and_copying(tmp_path):
     assert store.reshape(tiles, a, w=6) and not store.reshape(tiles, a, w=7) and not store.reshape(tiles, a, h=1) and not store.reshape(tiles, b, x=21)
     new = store.duplicate(tiles, a)
     assert new["items"] == a["items"] and new["items"] is not a["items"] and pads.Pads.free(tiles, new, new)
-    store.set_own("7", True)
+    assert store.shown("7")["tiles"] == [] and store.others("7") == [""]      # chaque jeu a ses cases
+    store.borrow("7", "")
     store.shown("7")["tiles"][0]["items"].append("k:5")
-    assert a["items"] == ["k:30"]
+    assert a["items"] == ["k:30"] and store.others(None) == ["7"]
+
+
+def test_the_keyboard_menus_of_1_4_0_become_steam_menus(tmp_path):
+    path = tmp_path / "p.json"
+    tiles = [tile(items=["k:29", "k:3"]), tile(x=4, items=["k:29", "k:2"], name="Moi"), tile(x=8, items=["k:29", "k:46"])]
+    path.write_text(json.dumps({"version": 2, "layouts": {"": {"tiles": tiles, "back": "", "style": "solid"}}}))
+    store = pads.Pads(str(path))
+    assert [t["items"] for t in store.shown("")["tiles"]] == [["a:quick"], ["a:steam"], ["k:29", "k:46"]]
+    assert pad_items.ready_name(["a:quick"]) == "Menu rapide" and pad_items.ready_name(["k:46"]) == ""
+    store.shown("9")["tiles"].append(tile(items=["k:29", "k:3"]))              # refait exprès depuis : gardé tel quel
+    store.save()
+    assert pads.Pads(str(path)).shown("9")["tiles"][0]["items"] == ["k:29", "k:3"]
 
 
 # -- jouer --------------------------------------------------------------------------------------------------
@@ -236,7 +249,7 @@ def test_the_values_travel_in_the_form_armada_reads():
     calls = []
 
     class System:
-        def call(self, *args):
+        def call_sync(self, *args):
             calls.append(args[4].print_(True))
     bus = gamepad.Bus()
     bus._bus, bus._path = System(), "/x"
@@ -244,6 +257,82 @@ def test_the_values_travel_in_the_form_armada_reads():
     bus.send("Gamepad:Axis:LeftStick", (0.0, -1.0))
     bus.send("Gamepad:Trigger:LeftTrigger", 1.0)
     assert calls == ["('Gamepad:Button:South', <true>)", "('Gamepad:Axis:LeftStick', <[0.0, -1.0]>)", "('Gamepad:Trigger:LeftTrigger', <1.0>)"] and GLib
+
+
+class Plumber:
+    """InputPlumber, vu du relais."""
+    def __init__(self, ok=True):
+        self.ok, self.sent, self.name, self.error = ok, [], "Thor", "" if ok else "refusé"
+
+    def find(self):
+        return self.ok
+
+    def send(self, event, value):
+        self.sent.append((event, value))
+        return self.ok
+
+
+class Apart:
+    def __init__(self):
+        self.sent, self.closed = [], False
+
+    def send(self, event, value):
+        self.sent.append((event, value))
+
+    def close(self):
+        self.closed = True
+
+
+def test_only_controller_events_go_through_the_administrator_part():
+    good = [("Gamepad:Button:South", True), ("Gamepad:Axis:LeftStick", [0, -1.0]), ("Gamepad:Trigger:LeftTrigger", 0.5), ("Gyroscope:Center", [0, 1, 0])]
+    bad = [("Keyboard:KeyA", True), ("Gamepad:Button:South", 1), ("Gamepad:Button:Turbo", True), ("Gamepad:Axis:LeftStick", [0]), (["a"], True),
+           ("Gamepad:Axis:LeftStick", [0, float("nan")]), ("Gamepad:Trigger:LeftTrigger", True), ("Gamepad:Axis:LeftStick", ["a", "b"]), ({}, 1), (3, 1)]
+    assert all(gamepad.allowed(*g) for g in good) and not any(gamepad.allowed(*b) for b in bad)
+    lines = [json.dumps({"e": e, "v": v}).encode() for e, v in (("Gamepad:Axis:LeftStick", [0, 1]), ("Gamepad:Axis:RightStick", [0, 1]), ("Gamepad:Axis:LeftStick", [1, 0]),
+             ("Gamepad:Button:South", True), ("Gamepad:Axis:LeftStick", [0, 0]), ("Gamepad:Button:South", False), ("Keyboard:KeyA", True))]
+    assert gamepad.latest([b"{", b"[]", b"4", *lines]) == [("Gamepad:Axis:RightStick", [0, 1]), ("Gamepad:Axis:LeftStick", [1, 0]), ("Gamepad:Button:South", True),
+                                                           ("Gamepad:Axis:LeftStick", [0, 0]), ("Gamepad:Button:South", False)]
+
+
+def test_the_relay_carries_the_buttons_and_says_when_it_is_refused(tmp_path):
+    import os
+    plumber, apart, path = Plumber(), Apart(), str(tmp_path / "pad.sock")
+    relay = gamepad.Relay(os.getuid(), path, plumber)
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    link = gamepad.Link(path=path, bus=lambda: Plumber(False), apart=lambda: apart)
+    pad = gamepad.Gamepad(link)
+    assert not pad.ready()                                                     # l'écran n'attend pas
+    until(lambda: link.way == "relay")
+    pad.button("South", True)
+    pad.button("South", False)
+    until(lambda: len(plumber.sent) == 2)
+    assert plumber.sent == [("Gamepad:Button:South", True), ("Gamepad:Button:South", False)] and not apart.sent
+    plumber.ok, plumber.error = False, "non autorisé"
+    pad.button("East", True)
+    until(lambda: link.way == "apart")
+    assert link.error == "non autorisé"
+    pad.button("East", False)
+    until(lambda: apart.sent == [("Gamepad:Button:East", False)])
+    relay.close()
+
+
+def test_the_choice_of_a_separate_controller_can_be_taken_back(tmp_path):
+    apart, plumber = Apart(), Plumber()
+    link = gamepad.Link(path=str(tmp_path / "none"), bus=lambda: plumber, apart=lambda: apart)
+    link.force(True)
+    until(lambda: link.way == "apart")
+    link.force(False)
+    until(lambda: link.way == "bus")
+    assert apart.closed
+    link.send("Gamepad:Button:South", True)
+    until(lambda: plumber.sent)
+
+
+def test_the_separate_controller_speaks_like_an_xbox_one():
+    pad = gamepad.ApartPad(fd=-1)
+    assert pad.events("Gamepad:Button:South", True) == [(1, 0x130, 1)] and pad.events("Gamepad:Button:DPadUp", True) == [(3, 0x11, -1)]
+    assert pad.events("Gamepad:Axis:RightStick", (0.0, -1.0)) == [(3, 3, 0), (3, 4, -32767)] and pad.events("Gamepad:Trigger:LeftTrigger", 1.0) == [(3, 2, 255)]
+    assert pad.events("Gyroscope:Center", (0, 0, 0)) == [] == pad.events("Gamepad:Button:LeftPaddle1", True)
 
 
 # -- choisir une zone ---------------------------------------------------------------------------------------
@@ -298,3 +387,61 @@ def test_a_point_stays_on_the_screen(picker):
     pick.move(1, 5000, 5000)
     assert pick.box[:2] == [1.0, 1.0]
     assert pad_items.valid(f"p:{pick.box[0]:.4f},{pick.box[1]:.4f}")
+
+
+# -- fonds --------------------------------------------------------------------------------------------------
+def test_the_copies_of_1_4_0_go_away_and_none_comes_back(tmp_path, monkeypatch):
+    pytest.importorskip("gi").require_version("Gtk", "3.0")
+    pytest.importorskip("ui", exc_type=(ImportError, ValueError))
+    import cairo
+    import page_pads
+    shots, backs = tmp_path / "shots", tmp_path / "backs"
+    shots.mkdir()
+    backs.mkdir()
+
+    def picture(path, *colour):
+        surface = cairo.ImageSurface(cairo.FORMAT_RGB24, 960, 540)
+        cr = cairo.Context(surface)
+        cr.set_source_rgb(*colour)
+        cr.paint()
+        surface.write_to_png(str(path))
+    picture(shots / "jeu.png", 0.8, 0.1, 0.1)
+    for name in ("1767000001", "1767000002"):
+        page_pads.game_art.shrink(str(shots / "jeu.png"), str(backs / f"{name}.png"), 600, 400)
+    picture(backs / "1767000003.png", 0.1, 0.1, 0.8)                           # l'écran du haut : aucun original ailleurs
+    monkeypatch.setattr(page_pads, "BACKS", str(backs))
+    monkeypatch.setattr(page_pads.kvm_files, "screenshot_dirs", lambda: [str(shots)])
+    monkeypatch.setattr(page_pads.kvm_files, "download_dir", lambda: str(tmp_path / "none"))
+
+    class Page(page_pads.PadsPage):
+        def __init__(self):
+            self.pads, self._backs_tidy = pads.Pads(str(tmp_path / "p.json")), False
+    page = Page()
+    page._redraw = lambda: False
+    page.pads.shown("5")["back"], page.pads.shown("6")["back"] = "1767000002.png", "1767000003.png"
+    page._look_backs()
+    copy = page._copy_name(str(shots / "jeu.png"))
+    assert sorted(p.name for p in backs.iterdir()) == ["ecran-1767000003.png", copy]
+    assert page.pads.shown("5")["back"] == copy and page.pads.shown("6")["back"] == "ecran-1767000003.png"
+    assert sorted(Path(p).name for p in page._backs) == ["ecran-1767000003.png", "jeu.png"]
+
+
+# -- menus de Steam -----------------------------------------------------------------------------------------
+def test_the_panel_gets_the_menu_asked_by_the_bottom_screen(tmp_path, monkeypatch):
+    import asyncio
+    import socket
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    import main
+    monkeypatch.setattr(main, "SOCKET_PATH", str(tmp_path / "omnithor.sock"))
+    monkeypatch.setattr(main, "HOME", tmp_path)
+    plugin = main.Plugin()
+
+    async def ask():
+        old = asyncio.create_task(plugin.next_menu())
+        await asyncio.sleep(0.05)
+        new = asyncio.create_task(plugin.next_menu())                          # l'interface de Steam a redémarré
+        await asyncio.sleep(0.1)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(b"quick", str(tmp_path / "omnithor-menu.sock"))
+        return await old, await new
+    assert asyncio.run(ask()) == ("", "quick")

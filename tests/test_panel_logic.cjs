@@ -63,4 +63,15 @@ test("a removed LSFG tool is taken out of the launch options, nothing else", () 
     assert.strictEqual(withoutDead("~/lsfg %command%", []), null);
 });
 
+test("a menu asked by the bottom screen opens in Steam's main window, and closes the second time", () => {
+    const from = src.indexOf("function watchMenus()"), to = src.indexOf("\n}\n", from) + 3;
+    const seen = [];
+    const menus = { m_eOpenSideMenu: 0, OpenMainMenu: () => seen.push("main"), OpenQuickAccessMenu: () => seen.push("quick"), CloseSideMenus: () => seen.push("close") };
+    const DFL = { Router: { WindowStore: { GamepadUIMainWindowInstance: { MenuStore: menus } } } };
+    const open = vm.runInNewContext("(" + src.slice(from, to).match(/const open = ([\s\S]*?\n    \});?\n|const open = ([\s\S]*?\n    \});/)[0].replace("const open = ", "").replace(/;\s*$/, "") + ")", { DFL });
+    open("steam"); open("quick"); menus.m_eOpenSideMenu = 2; open("quick");
+    DFL.Router = null; DFL.Navigation = { OpenMainMenu: () => seen.push("nav") }; open("steam");
+    assert.deepStrictEqual(seen, ["main", "quick", "close", "nav"]);
+});
+
 console.log(`${passed} panel checks passed`);

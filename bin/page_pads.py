@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import glob
+import hashlib
 import math
 import os
 import threading
@@ -82,7 +83,7 @@ def _boxes(category: str) -> list[tuple]:
             put(items, (i % 4) * 306, (i // 4) * 104 + 40, 294, 94, name)
         for i, (name, code) in enumerate(pad_items.MEDIA):
             put(f"k:{code}", i * 204, 316, 192, 94, name)
-        for i, item in enumerate(pad_items.ACTIONS):
+        for i, item in enumerate(a for a in pad_items.ACTIONS if a not in ("a:steam", "a:quick")):  # déjà plus haut
             put(item, (i % 3) * 408, (i // 3) * 104 + 478, 396, 94)
     return out
 
@@ -90,7 +91,8 @@ def _boxes(category: str) -> list[tuple]:
 class PadsPage:
     def _pads_init(self) -> None:
         self.pads = pads.Pads(os.path.join(os.path.dirname(core.CONFIG_PATH), "pads.json"))
-        self.gamepad = gamepad.Gamepad()
+        self.gamepad = gamepad.Gamepad(gamepad.Link(lambda: U.GLib.idle_add(self._pad_link_changed)))
+        self.gamepad.bus.forced = bool(self.prefs["pad_apart"])
         self.hands = pads.Hands(lambda: self.bridge, self.gamepad, self._pad_finger, lambda name: U.GLib.idle_add(self._pad_command, name))
         self.player = pads.Player(lambda item, down: self.hands.act(item, down))
         self._pads_edit = False
@@ -112,6 +114,7 @@ class PadsPage:
         self._tile_mirrors: dict[int, mirror.Mirror] = {}
         self._backs: list[str] = []
         self._backs_page = 0
+        self._backs_tidy = False
         self._back_wait: tuple | None = None  # (zone, taille, moment) d'un fond en train d'être pris
         self._back_image: tuple = ("", None)
         self._thumbs = game_art.Art(lambda: U.GLib.idle_add(self._redraw), load=game_art.load_fit, seek=lambda path, home: path)
@@ -125,7 +128,16 @@ class PadsPage:
             self.set_mode(name[7:], restart_hint=False)
         elif name == "a:off":
             self.blank_now()
+        elif name in ("a:steam", "a:quick"):
+            self.steam_menu(name[2:])
         return False
+
+    def _pad_link_changed(self) -> bool:
+        link = self.gamepad.bus
+        self.logger.log(core.DebugCode.UINPUT_OK if link.way else core.DebugCode.ERR_UINPUT_SETUP, f"gamepad: {link.way or 'none'} {link.name} {link.error}")
+        if link.way == "apart" and not link.forced:
+            self.say("La manette de la Thor ne répond pas : manette à part utilisée", 5.0)
+        return self._redraw()
 
     def _pads_leave(self) -> None:
         self._pads_release()
@@ -153,7 +165,13 @@ class PadsPage:
         return True
 
     def _pads_awake(self) -> bool:
-        return self._pads_on() and bool(self.game.data["appid"]) and any(m.live for m in self._tile_mirrors.values())
+        """Pendant une partie, les cases restent allumées, comme la carte."""
+        return self._pads_on() and bool(self.game.data["appid"]) and not self._pads_edit and bool(self._layout()["tiles"])
+
+    def _tile_zone(self, tile: dict) -> tuple[list, bool]:
+        """(zone, ronde) : la sienne, ou celle de la page Carte pour ce jeu."""
+        zone = None if tile["own"] else self._map_zone()
+        return (zone["box"], zone["round"]) if zone else (tile["box"], tile["round"])
 
     def _watch_tiles(self) -> None:
         """Une capture par case « Carte », seulement quand la page est à l'écran."""
@@ -167,7 +185,8 @@ class PadsPage:
             if key not in self._tile_mirrors:
                 self._tile_mirrors[key] = mirror.Mirror(lambda: U.GLib.idle_add(self._redraw))
             _, _, w, h = self._tile_box(tile)
-            self._tile_mirrors[key].want(tile["box"], mirror.fit(tile["box"], w, h))
+            box = self._tile_zone(tile)[0]
+            self._tile_mirrors[key].want(box, mirror.fit(box, w, h))
 
     # -- géométrie ----------------------------------------------------------------------------------------
     def _layout(self) -> dict:
@@ -191,6 +210,8 @@ class PadsPage:
     def _tile_title(self, t: dict) -> str:
         if t["name"] or t["kind"] == "map":
             return t["name"]
+        if t["kind"] == "act" and pad_items.ready_name(t["items"]):
+            return i18n.tr(pad_items.ready_name(t["items"]))
         if t["kind"] == "act":
             return " + ".join(self._item_name(i) for i in t["items"])
         return i18n.tr({"macro": "Macro", "stick": "Stick gauche" if t.get("side") == "L" else "Stick droit", "pad": "Pavé tactile", "area": "Zone tactile"}[t["kind"]])
@@ -210,25 +231,38 @@ class PadsPage:
             return [Widget(wid, U.M + i * step, y, step - 10, 70, kind, name, act) for i, (wid, kind, name, act) in enumerate(cells)]
         out = [Widget("pads_back", U.M, y, step * 1.5 - 10, 70, "button", "Fond et aspect", lambda: self._open_sheet("back")),
                Widget("pads_edit", U.M + 4 * step, y, step - 10, 70, "primary", "Terminé", self._flip_pads_edit)]
-        if self.game.data["appid"]:
-            out.append(Widget("pads_own", U.M + 1.5 * step, y, step * 2.5 - 10, 70, "switch", "Cases propres à ce jeu", self._flip_pads_own,
-                              lambda: self.pads.own(self.game.data["appid"])))
+        if self.pads.others(self.game.data["appid"]):
+            out.append(Widget("pads_copy", U.M + 1.5 * step, y, step * 1.5 - 10, 70, "button", "Reprendre d'un jeu", lambda: self._open_sheet("copy")))
         return out
+
+    # -- écran : reprendre les cases d'un autre jeu -------------------------------------------------------
+    def _game_title(self, appid: str) -> str:
+        if not appid:
+            return i18n.tr("Sans jeu")
+        return dict(self.game.data["games"]).get(appid) or (self.past.get(appid) or {}).get("name") or appid
+
+    def _sheet_copy(self) -> list:
+        out = []
+        for i, source in enumerate(self.pads.others(self.game.data["appid"])[:14]):
+            count = len(self.pads.layouts[source]["tiles"])
+            out.append(U.Widget("copy_" + source, U.M + (i % 2) * 613, 152 + (i // 2) * 102, 599, 92, "button", f"{self._game_title(source)}  ·  {count}",
+                                lambda source=source: self._copy_from(source)))
+        return out + [U.Widget("copy_back", U.M, 888, 300, 70, "button", "Retour", self._close_sheet)]
+
+    def _copy_from(self, source: str) -> None:
+        if self._layout()["tiles"] and not self._sure("copy", "Touche encore : les cases actuelles seront remplacées"):
+            return
+        self.pads.borrow(self.game.data["appid"], source)
+        self._close_sheet()
+
+    def _draw_sheet_copy(self, cr) -> None:
+        U.text(cr, "Reprendre les cases de :", U.M + 8, 122, 24, U.SUB, "l", False)
 
     def _flip_pads_edit(self) -> None:
         self._pads_release()
         self._pads_edit, self._tile = not self._pads_edit, None
         if self._pads_edit and self._layout()["tiles"]:
             self.say("Touche une case pour la régler, un endroit vide pour en ajouter", 5.0)
-
-    def _flip_pads_own(self) -> None:
-        appid = self.game.data["appid"]
-        if not appid:
-            return
-        own = self.pads.own(appid)
-        if own and not self._sure("pads", "Touche encore : les cases de ce jeu seront effacées"):
-            return
-        self.pads.set_own(appid, not own)
 
     def _open_sheet(self, name: str, tile: dict | None = None) -> None:
         if tile is not None:
@@ -275,7 +309,10 @@ class PadsPage:
             self._open_sheet("items")
         elif kind == "macro":
             self._open_macro()
-        elif kind in ("map", "area"):
+        elif kind == "map":
+            box, self._draft["tile"]["round"] = self._tile_zone(tile)
+            self._pick("view" if tile["own"] else "map", box)
+        elif kind == "area":
             self._pick(kind, tile["box"])
         else:
             self._open_sheet("touch" if kind == "pad" else "types")
@@ -318,7 +355,13 @@ class PadsPage:
 
     def _pick_type(self, key: str) -> None:
         if key == "map":
-            self._pick("map", self._draft["tile"].get("box") if self._draft["tile"]["kind"] == "map" else None)
+            zone = self._map_zone()
+            if zone:  # déjà découpée pour ce jeu : rien à refaire
+                self._keep_view(zone["box"], zone["round"], False)
+            else:
+                self._pick("map", None)
+        elif key == "view":
+            self._pick("view", None)
         elif key == "touch":
             self._sheet = "touch"
         elif key == "macro":
@@ -356,7 +399,13 @@ class PadsPage:
             for side, y in (("L", 470), ("R", 546)):
                 out.append(Widget("stick_" + side, 476, y, 288, 66, "button", "Stick gauche complet" if side == "L" else "Stick droit complet",
                                   lambda side=side: self._keep_stick(side)))
+            out.append(Widget("pad_apart", 476, 622, 288, 60, "switch", "À part", self._flip_apart, lambda: self.gamepad.bus.forced))
         return out
+
+    def _flip_apart(self) -> None:
+        """Si les jeux ne réagissent pas à la manette de la Thor : une deuxième manette, vue à part."""
+        self.pref("pad_apart", not self.prefs["pad_apart"])
+        self.gamepad.bus.force(self.prefs["pad_apart"])
 
     def _show_category(self, key: str) -> None:
         self._category = key
@@ -549,7 +598,7 @@ class PadsPage:
     def _sheet_zone(self) -> list:
         Widget, pick, tile = U.Widget, self._picker, self._draft["tile"] if self._draft else None
         out = pick.tools()
-        if self._picker_for == "map":
+        if self._picker_for in ("map", "view"):
             out.append(Widget("zone_round", U.M, 878, 290, 76, "switch", "Ronde", lambda: setattr(pick, "round", not pick.round), lambda: pick.round))
             out.append(Widget("zone_touch", U.M + 300, 878, 380, 76, "switch", "Touchable", lambda: tile.update(touch=not tile.get("touch")), lambda: bool(tile.get("touch"))))
         out.append(Widget("zone_back", 704, 878, 230, 76, "button", "Retour", self._zone_back))
@@ -572,16 +621,25 @@ class PadsPage:
             self._back_wait, self._sheet = (box, mirror.fit(box, AREA[2], AREA[3]), time.monotonic()), "back"
             return
         tile = self._draft["tile"]
+        if what in ("map", "view"):
+            if what == "map":  # la page Carte et cette case montrent la même
+                self._keep_zone(pick.box, pick.round)
+            self._keep_view(pick.box, pick.round, what == "view")
+            return
         if what == "point":
             tile.update(kind="act", items=[f"p:{pick.box[0]:.4f},{pick.box[1]:.4f}"], how="hold")
         else:
-            tile.update(kind=what, box=mirror.clean_box(pick.box), round=pick.round)
-            if self._draft["to"] is None and what == "map":  # la case prend la forme de la zone
-                shape = pick.box[2] * 1920 / (pick.box[3] * 1080)
-                cells = shape * (AREA[3] / pads.ROWS) / (AREA[2] / pads.COLS)
-                w, h = (8, max(pads.SMALL, round(8 / cells))) if cells >= 1 else (max(pads.SMALL, round(8 * cells)), 8)
-                spot = pads.Pads.spot(self._layout()["tiles"], tile["x"] + 0.5, tile["y"] + 0.5, w, min(h, pads.ROWS))
-                tile.update(spot or {})
+            tile.update(kind=what, box=mirror.clean_box(pick.box))
+        self._keep_draft()
+
+    def _keep_view(self, box, round_: bool, own: bool) -> None:
+        """Une case qui montre un morceau de l'écran du haut. Neuve, elle prend la forme de ce morceau."""
+        tile, box = self._draft["tile"], mirror.clean_box(box)
+        tile.update(kind="map", box=box, round=round_, own=own)
+        if self._draft["to"] is None:
+            cells = box[2] * 1920 / (box[3] * 1080) * (AREA[3] / pads.ROWS) / (AREA[2] / pads.COLS)
+            w, h = (8, max(pads.SMALL, round(8 / cells))) if cells >= 1 else (max(pads.SMALL, round(8 * cells)), 8)
+            tile.update(pads.Pads.spot(self._layout()["tiles"], tile["x"] + 0.5, tile["y"] + 0.5, w, min(h, pads.ROWS)) or {})
         self._keep_draft()
 
     # -- écran : nom --------------------------------------------------------------------------------------
@@ -605,6 +663,7 @@ class PadsPage:
 
     # -- écran : fond et aspect ---------------------------------------------------------------------------
     def _look_backs(self) -> None:
+        self._tidy_backs()
         found = []
         folders = [BACKS, *kvm_files.screenshot_dirs()]
         try:
@@ -613,8 +672,60 @@ class PadsPage:
             pass
         for folder in folders:
             found += [p for p in glob.glob(os.path.join(glob.escape(folder), "*")) if p.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+        copies = {self._copy_name(p) for p in found if os.path.dirname(p) != BACKS}
+        found = [p for p in found if os.path.basename(p) not in copies]  # l'original suffit, pas sa copie
         self._backs = sorted(found, key=lambda p: -os.path.getmtime(p) if os.path.exists(p) else 0)[:96]
         U.GLib.idle_add(self._redraw)
+
+    @staticmethod
+    def _copy_name(path: str) -> str:
+        """Toujours le même nom pour la même image : la choisir deux fois ne la copie pas deux fois."""
+        try:
+            stat = os.stat(path)
+        except OSError:
+            return ""
+        return "image-" + hashlib.sha1(f"{path}|{stat.st_size}|{int(stat.st_mtime)}".encode()).hexdigest()[:12] + ".png"
+
+    def _tidy_backs(self) -> None:
+        """La 1.4.0 copiait l'image à chaque choix : ces doublons s'en vont, une seule fois."""
+        old = [p for p in sorted(glob.glob(os.path.join(glob.escape(BACKS), "*.png"))) if os.path.basename(p)[:-4].isdigit()]
+        if self._backs_tidy or not old:
+            return
+        self._backs_tidy = True
+        sources = [p for d in (*kvm_files.screenshot_dirs(), kvm_files.download_dir()) for p in glob.glob(os.path.join(glob.escape(d), "*"))
+                   if p.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+        seen = [(p, game_art.sketch(p)) for p in sorted(sources, key=os.path.getmtime, reverse=True)[:200]]
+        for path in old:
+            look = game_art.sketch(path)
+            twin = next((p for p, other in seen if game_art.alike(look, other)), None)
+            name = os.path.basename(path)
+            if twin is None:  # une vraie prise de l'écran du haut
+                kept = os.path.join(BACKS, "ecran-" + name)
+                os.replace(path, kept)
+                seen.append((kept, look))
+            else:
+                kept = twin if os.path.dirname(twin) == BACKS else os.path.join(BACKS, self._copy_name(twin))
+                if not os.path.exists(kept):
+                    os.replace(path, kept)
+                else:
+                    os.remove(path)
+            for layout in list(self.pads.layouts.values()):
+                if layout["back"] == name:
+                    layout["back"] = os.path.basename(kept)
+        self.pads.save()
+
+    def _drop_back(self) -> None:
+        name = self._layout()["back"]
+        if not self._sure("back", "Touche encore pour effacer cette image"):
+            return
+        for layout in self.pads.layouts.values():
+            if layout["back"] == name:
+                layout["back"] = ""
+        self.pads.save()
+        path = os.path.join(BACKS, name)
+        self._backs = [p for p in self._backs if p != path]
+        if os.path.exists(path):
+            os.remove(path)
 
     def _sheet_back(self) -> list:
         Widget, layout, inner = U.Widget, self._layout(), U.W - 2 * U.M
@@ -625,6 +736,8 @@ class PadsPage:
         step, start = (inner + 12) / 4, self._backs_page * 8
         for i, path in enumerate(self._backs[start:start + 8]):
             out.append(Widget(f"thumb_{path}", U.M + (i % 4) * step, 368 + (i // 4) * 240, step - 12, 228, "thumb", os.path.basename(path), lambda path=path: self._use_back(path)))
+        if layout["back"].startswith("ecran-"):  # prise ici : c'est le seul exemplaire
+            out.append(Widget("back_drop", U.M, 888, 300, 70, "danger", "Effacer l'image", self._drop_back))
         last = max(0, (len(self._backs) - 1) // 8)
         if last:
             out.append(Widget("back_prev", 340, 888, 200, 70, "button", "Précédent", lambda: setattr(self, "_backs_page", max(0, self._backs_page - 1))))
@@ -640,8 +753,9 @@ class PadsPage:
             try:
                 name = os.path.basename(path)
                 if os.path.dirname(path) != BACKS:
-                    name = f"{int(time.time())}.png"
-                    game_art.shrink(path, os.path.join(BACKS, name), int(AREA[2]), int(AREA[3]))
+                    name = self._copy_name(path)
+                    if not os.path.exists(os.path.join(BACKS, name)):
+                        game_art.shrink(path, os.path.join(BACKS, name), int(AREA[2]), int(AREA[3]))
                 U.GLib.idle_add(self._set_layout, "back", name)
             except Exception:  # image abîmée, disque plein
                 U.GLib.idle_add(self.say, "Cette image ne s'ouvre pas")
@@ -655,7 +769,7 @@ class PadsPage:
         box, size, since = self._back_wait
         picture = self.mirror.picture()
         if picture and self.mirror.box == box and picture.get_width() == size[0]:
-            self._back_wait, name = None, f"{int(time.time())}.png"
+            self._back_wait, name = None, f"ecran-{int(time.time())}.png"
             try:
                 os.makedirs(BACKS, exist_ok=True)
                 picture.write_to_png(os.path.join(BACKS, name))
@@ -734,9 +848,9 @@ class PadsPage:
         """Le point de l'écran du haut sous le doigt."""
         bx, by, bw, bh = self._tile_box(tile)
         if tile["kind"] == "map":  # l'image garde sa forme : elle est centrée dans la case
-            w, h = mirror.fit(tile["box"], bw, bh)
+            w, h = mirror.fit(self._tile_zone(tile)[0], bw, bh)
             bx, by, bw, bh = bx + (bw - w) / 2, by + (bh - h) / 2, w, h
-        zx, zy, zw, zh = tile["box"]
+        zx, zy, zw, zh = self._tile_zone(tile)[0] if tile["kind"] == "map" else tile["box"]
         return zx + min(1.0, max(0.0, (x - bx) / bw)) * zw, zy + min(1.0, max(0.0, (y - by) / bh)) * zh
 
     def _pads_touch_move(self, tid: int, x: float, y: float) -> bool:
@@ -901,9 +1015,9 @@ class PadsPage:
             cr.set_source_rgba(0, 0, 0, 0.35 if layout["back"] else 0.0)
             cr.fill()
             if picture:
-                self._draw_live(cr, picture, x, y, w, h, tile["round"])
+                self._draw_live(cr, picture, x, y, w, h, self._tile_zone(tile)[1])
             else:
-                U.text(cr, (live.message if live else "") or "Carte", x + w / 2, y + h / 2, 22, U.SUB, bold=False, max_w=w - 16)
+                U.text(cr, (live.message if live else "") or ("Écran du haut" if tile["own"] else "Carte"), x + w / 2, y + h / 2, 22, U.SUB, bold=False, max_w=w - 16)
         elif on or style in ("solid", "glass"):
             glass = style == "glass" and not on
             cr.set_source_rgba(*(self.accent if on else (1.0, 1.0, 1.0) if glass else U.CARD), 0.15 if glass else 0.6 if on and layout["back"] else 1.0)
@@ -989,8 +1103,13 @@ class PadsPage:
         elif self._category == "pad":
             for label, x in (("Stick gauche", 390), ("Stick droit", 822)):
                 U.text(cr, label, 14 + x, 252 + 410, 20, U.SUB, bold=False)
-            if not self.gamepad.ready():
-                U.text(cr, "La manette d'Armada ne répond pas pour l'instant.", U.W / 2, 252 + 196, 20, U.AMBER, bold=False, max_w=520)
+            self.gamepad.ready()
+            link = self.gamepad.bus
+            line, ink = {"relay": ("Manette de la Thor : prête", U.GREEN), "bus": ("Manette de la Thor : prête", U.GREEN)}.get(
+                link.way, ("Manette à part : le jeu la voit comme une deuxième manette", U.AMBER) if link.way == "apart" else ("Recherche de la manette…", U.SUB))
+            U.text(cr, line, U.W / 2, 252 + 176, 20, ink, bold=False, max_w=500)
+            if link.error:
+                U.text(cr, link.error, U.W / 2, 252 + 202, 16, U.SUB, bold=False, max_w=500)
         elif self._category == "gyro":
             U.text(cr, "La console fait comme si tu la penchais, tant que tu appuies.", U.W / 2, 252 + 468, 22, U.SUB, bold=False)
         elif self._category == "other":
@@ -1081,7 +1200,8 @@ class PadsPage:
         elif w.kind == "thumb":
             image = self._thumbs.get(w.wid[6:], (int(w.w), int(w.h)))
             U.rrect(cr, w.x, w.y, w.w, w.h, 14)
-            chosen = self._layout()["back"] and w.label == self._layout()["back"]
+            back = self._layout()["back"]
+            chosen = back and back in (w.label, self._copy_name(w.wid[6:]))
             cr.set_source_rgb(*U.FIELD)
             cr.fill()
             if image:

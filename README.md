@@ -114,14 +114,15 @@ La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page es
 **Accès → Touches → Modifier**, puis touche l'endroit où tu veux une case. Tu choisis d'abord **le type**, et seulement ensuite ses touches :
 
 - **Clavier, pavé numérique, souris**
-- **Manette** : boutons, croix, gâchettes, sticks. C'est la manette de la Thor elle-même qui répond, le jeu ne voit pas de deuxième joueur
+- **Manette** : boutons, croix, gâchettes, sticks. C'est la manette de la Thor elle-même qui répond, le jeu ne voit pas de deuxième joueur. Si un jeu ne réagit pas, l'interrupteur **À part** crée une deuxième manette
 - **Gyroscope** : pencher, tourner, rouler
 - **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
-- **Carte** : un morceau de l'écran du haut, en direct, et touchable si tu veux
+- **Carte** : la mini-carte déjà découpée dans **Accès → Carte** ; si elle n'existe pas encore, tu la découpes et elle est retenue aux deux endroits
+- **Écran du haut** : n'importe quel autre morceau du jeu, en direct, et touchable si tu veux
 - **Macro** : appuie sur **Enregistrer** et joue ta suite, puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
-- **Autre** : raccourcis Steam, son, pages d'OmniThor
+- **Autre** : menu Steam, menu rapide, son, pages d'OmniThor
 
-Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **fais glisser une case pour la déplacer, tire son coin pour l'agrandir**, renomme-la ou duplique-la. Les mêmes cases pour tous les jeux, ou un jeu avec les siennes.
+Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **fais glisser une case pour la déplacer, tire son coin pour l'agrandir**, renomme-la ou duplique-la. **Chaque jeu a ses cases** ; **Modifier → Reprendre d'un jeu** copie celles d'un autre. Pendant une partie, la page reste allumée.
 
 <div align="center"><img src="docs/images/pads-back.png" width="860" alt="Le choix du fond, et des cases posées sur une image d'inventaire"></div>
 

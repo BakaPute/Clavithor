@@ -78,8 +78,11 @@ class MapPage:
         self._map_pick = zonepick.ZonePicker(zone["box"], round_=zone["round"]) if zone else zonepick.ZonePicker()
 
     def _map_accept(self) -> None:
-        self.zones[self.game.data["appid"] or ""] = {"box": mirror.clean_box(self._map_pick.box), "round": self._map_pick.round}
+        self._keep_zone(self._map_pick.box, self._map_pick.round)
         self._map_leave()
+
+    def _keep_zone(self, box, round_: bool) -> None:
+        self.zones[self.game.data["appid"] or ""] = {"box": mirror.clean_box(box), "round": round_}
         try:
             os.makedirs(os.path.dirname(self._map_path), exist_ok=True)
             atomic_json.write_json_atomic(self._map_path, self.zones)

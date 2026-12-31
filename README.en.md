@@ -105,14 +105,15 @@ The area is remembered for each game. The capture only runs while the page is sh
 **Quick → Keys → Edit**, then tap where you want a tile. You choose **the type** first, and only then its keys:
 
 - **Keyboard, numpad, mouse**
-- **Controller**: buttons, D-pad, triggers, sticks. The Thor's own controller answers, so the game sees no second player
+- **Controller**: buttons, D-pad, triggers, sticks. The Thor's own controller answers, so the game sees no second player. If a game does not react, the **Separate** switch creates a second controller
 - **Gyroscope**: tilt, turn, roll
 - **Touch**: a mini trackpad, a point or an area of the top screen
-- **Map**: a piece of the top screen, live, and touchable if you like
+- **Map**: the minimap already cut out in **Quick → Map**; if there is none yet, you cut it out and it is kept in both places
+- **Top screen**: any other part of the game, live, and touchable if you like
 - **Macro**: tap **Record** and play your sequence, then adjust each step and each delay. Once, while held, or in a loop
-- **Other**: Steam shortcuts, sound, OmniThor pages
+- **Other**: Steam menu, quick menu, sound, OmniThor pages
 
-Everything combines: `Ctrl + A`, or left stick up + X. On the page, **drag a tile to move it, pull its corner to resize it**, rename or duplicate it. The same tiles for every game, or a game with its own.
+Everything combines: `Ctrl + A`, or left stick up + X. On the page, **drag a tile to move it, pull its corner to resize it**, rename or duplicate it. **Each game has its own tiles**; **Edit → Copy from a game** takes those of another. During a game the page stays lit.
 
 <div align="center"><img src="docs/images/en/pads-back.png" width="860" alt="Choosing a background, and tiles placed on an inventory picture"></div>
 

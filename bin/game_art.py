@@ -79,6 +79,22 @@ def load_fit(path: str, size: tuple[int, int]):
     return _surface(_fitted(path, *size))
 
 
+def sketch(path: str) -> bytes:
+    """Une miniature de 16 × 9 points, pour reconnaître deux copies de la même image."""
+    try:
+        pixbuf = _fitted(path, 480, 480)
+        from gi.repository import GdkPixbuf
+        small = pixbuf.scale_simple(16, 9, GdkPixbuf.InterpType.HYPER)
+        step, wide, pixels = small.get_n_channels(), small.get_rowstride(), small.get_pixels()
+        return bytes(pixels[y * wide + x * step + c] for y in range(9) for x in range(16) for c in range(3))
+    except Exception:
+        return b""
+
+
+def alike(a: bytes, b: bytes) -> bool:
+    return len(a) == len(b) > 0 and sum(abs(x - y) for x, y in zip(a, b)) / len(a) < 2.0
+
+
 def shrink(path: str, target: str, width: int, height: int) -> None:
     os.makedirs(os.path.dirname(target), exist_ok=True)
     _fitted(path, width, height).savev(target, "png", [], [])

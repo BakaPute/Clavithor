@@ -13,6 +13,20 @@ _COLUMN = {"en": 0, "es": 1, "de": 2, "it": 3}
 _STEAM = {"french": "fr", "english": "en", "spanish": "es", "latam": "es", "german": "de", "italian": "it"}
 
 T = {
+    "La mini-carte du jeu": ("The game's minimap", "El minimapa del juego", "Die Minikarte des Spiels", "La minimappa del gioco"),
+    "Écran du haut": ("Top screen", "Pantalla superior", "Oberer Bildschirm", "Schermo superiore"),
+    "N'importe quel morceau du jeu, en direct": ("Any part of the game, live", "Cualquier parte del juego, en directo", "Ein beliebiger Teil des Spiels, live", "Un pezzo qualsiasi del gioco, dal vivo"),
+    "Reprendre les cases de :": ("Copy the tiles of:", "Copiar las casillas de:", "Felder übernehmen von:", "Riprendi le caselle di:"),
+    "La manette de la Thor ne répond pas : manette à part utilisée": ("The Thor's controller does not answer: using a separate one", "El mando de la Thor no responde: se usa uno aparte", "Thor-Controller antwortet nicht: eigener Controller aktiv", "Il controller della Thor non risponde: ne uso uno a parte"),
+    "Touche encore pour effacer cette image": ("Tap again to delete this picture", "Toca otra vez para borrar esta imagen", "Nochmal tippen, um das Bild zu löschen", "Tocca ancora per eliminare l'immagine"),
+    "Reprendre d'un jeu": ("Copy from a game", "Copiar de un juego", "Von einem Spiel", "Riprendi da un gioco"),
+    "Touche encore : les cases actuelles seront remplacées": ("Tap again: the current tiles will be replaced", "Toca otra vez: se reemplazarán las casillas actuales", "Nochmal tippen: aktuelle Felder werden ersetzt", "Tocca ancora: le caselle attuali saranno sostituite"),
+    "À part": ("Separate", "Aparte", "Eigener", "A parte"),
+    "Sans jeu": ("No game", "Sin juego", "Ohne Spiel", "Senza gioco"),
+    "Effacer l'image": ("Delete picture", "Borrar la imagen", "Bild löschen", "Elimina immagine"),
+    "Manette de la Thor : prête": ("Thor's controller: ready", "Mando de la Thor: listo", "Thor-Controller: bereit", "Controller della Thor: pronto"),
+    "Manette à part : le jeu la voit comme une deuxième manette": ("Separate controller: the game sees it as a second one", "Mando aparte: el juego lo ve como un segundo mando", "Eigener Controller: für das Spiel ein zweiter Controller", "Controller a parte: il gioco lo vede come un secondo controller"),
+    "Recherche de la manette…": ("Looking for the controller…", "Buscando el mando…", "Suche den Controller…", "Ricerca del controller…"),
     "Pavé tactile": ("Trackpad", "Panel táctil", "Touchpad", "Touchpad"),
     "Clavier numérique": ("Numpad", "Teclado numérico", "Ziffernblock", "Tastierino"),
     "Pavé numérique": ("Numpad", "Teclado numérico", "Ziffernblock", "Tastierino"),

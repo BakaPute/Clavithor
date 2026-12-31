@@ -21,6 +21,7 @@ const runDiagnostics = () => call("run_diagnostics");
 const checkUpdate = () => call("check_update");
 const applyUpdate = () => call("apply_update");
 const getDeadLsfg = () => call("get_dead_lsfg");
+const nextMenu = () => call("next_menu");
 
 // Le panneau suit la langue de Steam ; il est écrit en français.
 const LANG = ["en", "es", "de", "it"].indexOf((navigator.language || "fr").slice(0, 2));
@@ -100,6 +101,30 @@ function withoutDead(options, dead) {
 }
 
 // --- end panel logic ---
+
+// The bottom screen asks for Steam's menus here, so that no keyboard shortcut reaches the game. A second press closes it.
+function watchMenus() {
+    let stopped = false;
+    const open = (which) => {
+        const win = DFL.Router && DFL.Router.WindowStore && DFL.Router.WindowStore.GamepadUIMainWindowInstance;
+        const menus = win && win.MenuStore;
+        const verb = menus && menus.m_eOpenSideMenu ? "CloseSideMenus" : which === "steam" ? "OpenMainMenu" : "OpenQuickAccessMenu";
+        if (menus && typeof menus[verb] === "function") menus[verb]();
+        else DFL.Navigation[verb]();
+    };
+    (async () => {
+        while (!stopped) {
+            try {
+                const which = await nextMenu();
+                if (which && !stopped) open(which);
+            } catch (e) {
+                console.error("[omnithor] menus:", e);
+                await new Promise((done) => setTimeout(done, 5000));
+            }
+        }
+    })();
+    return () => { stopped = true; };
+}
 
 // Only the games that have an OmniThor LSFG profile, and only while such a dead word is there.
 function watchLaunchOptions() {
@@ -294,6 +319,7 @@ function Content() {
 
 const index = definePlugin((serverApi) => {
     const stopWatching = watchLaunchOptions();
+    const stopMenus = watchMenus();
     return {
         name: "OmniThor",
         content: SP_JSX.jsx(Content, {}),
@@ -312,7 +338,7 @@ const index = definePlugin((serverApi) => {
                 SP_JSX.jsx("path", { d: "M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" })
             ]
         }),
-        onDismount() { stopWatching(); }
+        onDismount() { stopWatching(); stopMenus(); }
     };
 });
 

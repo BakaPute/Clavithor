@@ -404,10 +404,19 @@ class Plugin:
         self.logger = DebugLogger("plugin")
         self._service = None
         self._watch = None
+        self._menu_turn = 0
+        self._menus: socket.socket | None = None  # demandes de menus venues de l'écran du bas
 
     async def _unload(self) -> None:
         if self._service:
             self._service.terminate()
+        if self._menus:
+            self._menus.close()
+            self._menus = None
+            try:  # sans panneau pour l'écouter, l'écran du bas doit prendre un autre chemin
+                os.unlink(Path(SOCKET_PATH).with_name("omnithor-menu.sock"))
+            except OSError:
+                pass
 
     async def _uninstall(self) -> None:
         """Module retiré depuis Decky : l'écran du bas est rendu à Armada une demi-minute plus tard. Les réglages restent."""
@@ -670,6 +679,33 @@ class Plugin:
             return {"games": sorted(games), "dead": dead}
 
         return await asyncio.to_thread(_get)
+
+    async def next_menu(self) -> str:
+        """Le panneau attend ici : "steam" ou "quick" quand l'écran du bas veut ouvrir un menu de Steam, "" au bout d'un moment."""
+        path = str(Path(SOCKET_PATH).with_name("omnithor-menu.sock"))
+        self._menu_turn += 1  # l'interface de Steam a pu redémarrer : seul le dernier à attendre reçoit la demande
+        turn = self._menu_turn
+        if self._menus is None or not os.path.exists(path):
+            if self._menus:
+                self._menus.close()
+            if os.path.lexists(path):
+                os.unlink(path)
+            box = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            box.setblocking(False)
+            box.bind(path)
+            owner = HOME.stat()
+            os.chown(path, owner.st_uid, owner.st_gid)
+            os.chmod(path, 0o600)
+            self._menus = box
+        for _ in range(int(20 / 0.04)):
+            if turn != self._menu_turn or self._menus is None:
+                break
+            try:
+                asked = self._menus.recv(64).decode("ascii", "replace")
+                return asked if asked in ("steam", "quick") else ""
+            except BlockingIOError:
+                await asyncio.sleep(0.04)
+        return ""
 
     async def check_update(self) -> dict:
         def _check():
