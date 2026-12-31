@@ -383,6 +383,20 @@ def test_a_closed_relay_does_not_take_the_stick_again(tmp_path, monkeypatch):
     assert fuzz[0] == 0 and not pad.held
 
 
+def test_the_controller_is_looked_for_again_when_its_number_changed(tmp_path, monkeypatch):
+    gone, where = set(), [str(tmp_path / "event4")]
+    _pad_kernel(monkeypatch, gone)
+    for name in ("event4", "event7"):
+        (tmp_path / name).touch()
+    pad = gamepad.RealPad(lambda: (where[0], "x"))
+    assert pad.find() and pad.path.endswith("event4")
+    gone.add(pad.fd)                                                           # réveil : le même appareil, un autre numéro
+    where[0] = str(tmp_path / "event7")
+    with monkeypatch.context() as kept:                                        # le numéro de fichier libéré resservirait aussitôt
+        kept.setattr(gamepad.os, "close", lambda fd: None)
+        assert pad.find() and pad.path.endswith("event7")
+
+
 def test_the_real_buttons_become_the_actions_of_a_macro():
     say = gamepad.Translator({0: (-1408, 1400), 1: (-1408, 1408), 3: (-1408, 1408), 4: (-1408, 1408), 2: (0, 1552), 5: (0, 1552)})
     assert say(1, 0x130, 1) == [("g:South", True)] and say(1, 0x130, 1) == [] and say(1, 0x130, 2) == [] and say(1, 0x130, 0) == [("g:South", False)]

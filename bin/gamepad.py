@@ -121,7 +121,11 @@ class RealPad:
     def find(self) -> bool:
         with self._lock:
             if self.fd is not None:
-                return True
+                try:
+                    fcntl.ioctl(self.fd, 0x80184540, bytes(24))  # EVIOCGABS : répond-elle toujours ?
+                    return True
+                except OSError as err:  # après une veille, elle a pu changer de numéro
+                    self._lost(err)
             path, name = self._find()
             if not path:
                 self.error = f"manette introuvable parmi : {seen_devices()}"
