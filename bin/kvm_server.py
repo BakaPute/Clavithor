@@ -228,7 +228,7 @@ class State:
                 pass
 
         session = self.session = kvm_media.Session(
-            found, codec, message, inp.release_all, view, game, None if self.portal else self.cursor_hidden, fast,
+            found, codec, message, inp.leave, view, game, None if self.portal else self.cursor_hidden, fast,
             self.wake, None if self.portal else locate)
         boost.tell(bool(game))
         try:
@@ -580,7 +580,7 @@ def more_files() -> None:
 def leave(state) -> bool:
     """Relâche tout, puis attend que la capture soit arrêtée. Faux si elle ne s'arrête pas."""
     if state.input:
-        state.input.release_all()
+        state.input.leave()
     ended = state.session.close(wait=True) if state.session else True
     if state.input:
         state.input.dev.close()

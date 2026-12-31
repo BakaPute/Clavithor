@@ -455,7 +455,7 @@ def test_the_server_leaves_only_once_its_capture_has_stopped(ended):
     from types import SimpleNamespace
     done = []
     session = SimpleNamespace(close=lambda wait=False: (done.append(wait), ended)[1])
-    keys = SimpleNamespace(release_all=lambda: done.append("released"), dev=SimpleNamespace(close=lambda: done.append("closed")))
+    keys = SimpleNamespace(leave=lambda: done.append("released"), dev=SimpleNamespace(close=lambda: done.append("closed")))
     assert kvm_server.leave(SimpleNamespace(session=session, input=keys)) is ended
     assert done == ["released", True, "closed"]
     assert kvm_server.leave(SimpleNamespace(session=None, input=None))
@@ -524,3 +524,34 @@ def test_what_is_held_is_let_go_when_the_network_is_cut(monkeypatch):
     now[0] += 3
     inp.watch()
     assert inp.dev.down == set()
+
+
+def test_a_text_being_typed_stops_with_the_connection():
+    import threading
+    inp = kvm_input.Input(Keys())
+    left = []
+    typing = threading.Thread(target=lambda: left.append(inp.type_text("a" * 2000)))
+    typing.start()
+    wait_for(lambda: len(inp.dev.pressed) > 5)
+    inp.release_all()                                                          # la page perd le focus : le texte continue
+    wait_for(lambda: len(inp.dev.pressed) > 12)
+    inp.leave()
+    count = len(inp.dev.pressed)
+    typing.join(2)
+    assert not typing.is_alive() and len(inp.dev.pressed) - count <= 1 and inp.dev.down == set() and left[0] > 1500
+
+
+def test_a_text_too_long_says_how_much_is_missing(monkeypatch):
+    monkeypatch.setattr(kvm_input.time, "sleep", lambda s: None)
+    assert kvm_input.Input(Keys()).type_text("a" * 5000 + "bcd") == 3
+    assert kvm_input.Input(Keys()).type_text("aé") == 0
+
+
+def test_nothing_is_received_once_the_connection_is_closed():
+    from types import SimpleNamespace
+    said = []
+    session = SimpleNamespace(closed=False, on_message=said.append)
+    kvm_media.Session._receive(session, None, '{"t":"k"}')
+    session.closed = True
+    kvm_media.Session._receive(session, None, '{"t":"k"}')
+    assert len(said) == 1

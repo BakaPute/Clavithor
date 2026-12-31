@@ -91,6 +91,7 @@ def keystrokes(text: str) -> tuple[list[tuple[int, int]], int]:
 
 
 SILENT_S = 3.0
+MAX_TYPED = 5000
 
 
 class Input:
@@ -106,6 +107,7 @@ class Input:
         self.screen = (1920, 1080)
         self.held: set[tuple[int, int]] = set()
         self.touching = False
+        self.visit = 0
         self.heard, self.beats = 0.0, False  # la page dit chaque seconde qu'elle est là, tant qu'elle tient quelque chose
         self.lock = threading.RLock()
 
@@ -205,6 +207,12 @@ class Input:
                 self.beats = False
                 self.release_all()
 
+    def leave(self) -> None:
+        """La page est partie : tout relâcher, et arrêter le texte en cours de frappe."""
+        with self.lock:
+            self.visit += 1
+            self.release_all()
+
     def release_all(self) -> None:
         with self.lock:
             for fd, code in list(self.held):
@@ -216,9 +224,13 @@ class Input:
                 self.finger.lift()
 
     def type_text(self, text: str, delay: float = 0.008) -> int:
-        strokes, missed = keystrokes(text[:5000])
-        for code, mod in strokes:
+        strokes, missed = keystrokes(text[:MAX_TYPED])
+        missed += max(0, len(text) - MAX_TYPED)
+        visit = self.visit
+        for done, (code, mod) in enumerate(strokes):
             with self.lock:
+                if visit != self.visit:  # la page est partie
+                    return missed + len(strokes) - done
                 if mod:
                     self._key(self.dev.kb, mod, True)
                 self._key(self.dev.kb, code, True)

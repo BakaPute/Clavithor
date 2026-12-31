@@ -1042,6 +1042,8 @@ class Session:
         self._audio.emit("push-buffer", buffer)
 
     def _receive(self, channel, text: str) -> None:
+        if self.closed:  # tout est déjà relâché : rien ne doit plus s'enfoncer
+            return
         if text.startswith('{"t":"ping"') and len(text) < 100:  # mesure du trajet : renvoyé tel quel
             channel.emit("send-string", text)
         elif text.startswith('{"t":"sound"') and len(text) < 100:
