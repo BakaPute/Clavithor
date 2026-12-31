@@ -155,3 +155,15 @@ def test_a_charge_test_still_running_is_left_alone(tmp_path):
     with one._hold():
         one.resume()
     assert calls == [] and charge.verdict(one.out) == "running"
+
+
+def test_turning_the_charge_limit_off_waits_for_the_battery_to_be_released(tmp_path):
+    """The daemon takes up to half a minute to give the charge back; systemd waits 90 s for it."""
+    import charge
+    waits = {}
+
+    def run(cmd, timeout=None, **kw):
+        waits[" ".join(map(str, cmd))] = timeout
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    charge.Charge(ROOT / "gleipnir", run=run, binary=tmp_path / "g", units=tmp_path, state=tmp_path).disable()
+    assert waits["systemctl disable --now gleipnir.service"] >= 100

@@ -78,7 +78,7 @@ class Charge:
 
     def disable(self) -> None:
         self._call("systemctl", "disable", SLEEP)
-        self._call("systemctl", "disable", "--now", SERVICE)  # l'arrêt rend la charge normale
+        self._call("systemctl", "disable", "--now", SERVICE, timeout=120)  # l'arrêt rend la charge normale, sans se presser
         if self.binary.exists():
             self._call(str(self.binary), "--restore", timeout=200)
 
