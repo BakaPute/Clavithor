@@ -616,6 +616,8 @@ def main() -> None:
     while not stop.wait(1.0):
         state.emit()
         state.watch_video()
+        if state.input:
+            state.input.watch()
         if state.session and not state.session.closed and time.monotonic() - state.heard > SILENT_OFF_S:
             state.session.close()
         if state.session and state.session.closed and state.session.game:

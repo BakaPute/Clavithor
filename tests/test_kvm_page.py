@@ -67,3 +67,10 @@ def test_only_one_pointer_touches_the_bottom_screen():
       fire(b, "pointerdown", {pointerId: 1}); fire(b, "pointerdown", {pointerId: 2, clientX: 10}); fire(b, "pointermove", {pointerId: 2, clientX: 20});
       fire(b, "pointerup", {pointerId: 2}); fire(b, "pointermove", {pointerId: 1, clientX: 60}); fire(b, "pointerup", {pointerId: 1, clientX: 60});""")
     assert [(m["p"], m["x"]) for m in said if m["t"] == "touch"] == [("down", 0.5), ("move", 0.6), ("up", 0.6)]
+
+
+def test_the_page_says_it_is_there_while_something_is_held():
+    said = run("""const tick = () => timers.forEach(f => f()), t = $("top").on; $("drag").checked = false; direct = true;
+      tick(); fire(win, "keydown", {code: "KeyW"}); tick(); fire(win, "keyup", {code: "KeyW"}); tick();
+      fire(t, "pointerdown", {button: 0, buttons: 1}); tick(); fire(win, "blur", {}); tick();""")
+    assert [m["t"] for m in said if m["t"] != "a"] == ["k", "here", "k", "b", "here", "release"]

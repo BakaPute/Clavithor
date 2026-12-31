@@ -238,7 +238,15 @@ F11:87,F12:88,NumpadEnter:96,ControlRight:97,NumpadDivide:98,PrintScreen:99,AltR
 ArrowRight:106,End:107,ArrowDown:108,PageDown:109,Insert:110,Delete:111,Pause:119,MetaLeft:125,MetaRight:126,ContextMenu:127};
 
 let pc = null, channel = null, desktop = false, direct = false, canFinger = false, held = new Set(), retry = null;
-const send = m => { if (channel && channel.readyState === "open") channel.send(JSON.stringify(m)); };
+/* tant que quelque chose est enfoncé sur la Thor, lui dire chaque seconde qu'on est là : réseau coupé, elle relâche tout */
+const pressed = new Set();
+const send = m => {
+  if (m.t === "release") pressed.clear();
+  else if (m.t === "k" || m.t === "b") pressed[m.d ? "add" : "delete"](m.t + (m.t === "k" ? m.c : m.b));
+  else if (m.t === "f" || m.t === "touch") pressed[m.p === "up" ? "delete" : "add"](m.t);
+  if (channel && channel.readyState === "open") channel.send(JSON.stringify(m));
+};
+setInterval(() => pressed.size && send({t: "here"}), 1000);
 /* mode jeu : la souris a son propre canal, où un message perdu ne retarde pas les suivants */
 let playing = false, gameView = "top", hides = null, fast = null, tuned = null;
 let freed = false;  /* souris rendue au PC par un double Échap, jusqu'au prochain clic dans l'image */

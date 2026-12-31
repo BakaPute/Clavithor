@@ -90,6 +90,9 @@ def keystrokes(text: str) -> tuple[list[tuple[int, int]], int]:
     return out, missed
 
 
+SILENT_S = 3.0
+
+
 class Input:
     def __init__(self, devices=None, geometry=None, warp=None) -> None:
         self.dev = devices or Devices()
@@ -103,6 +106,7 @@ class Input:
         self.screen = (1920, 1080)
         self.held: set[tuple[int, int]] = set()
         self.touching = False
+        self.heard, self.beats = 0.0, False  # la page dit chaque seconde qu'elle est là, tant qu'elle tient quelque chose
         self.lock = threading.RLock()
 
     def _key(self, fd: int, code: int, down: bool) -> None:
@@ -113,7 +117,10 @@ class Input:
         """Un message du navigateur. Toute valeur hors limites est ignorée ou bornée."""
         kind = msg.get("t")
         with self.lock:
-            if kind == "k":
+            self.heard = time.monotonic()
+            if kind == "here":
+                self.beats = True
+            elif kind == "k":
                 code = int(msg["c"])
                 if 1 <= code <= 248:
                     self._key(self.dev.kb, code, bool(msg["d"]))
@@ -190,6 +197,13 @@ class Input:
         with self.lock:
             self.dev.emit(self.dev.mouse, (EV_REL, REL_X, 1))
             self.dev.emit(self.dev.mouse, (EV_REL, REL_X, -1))
+
+    def watch(self) -> None:
+        """Réseau coupé : la connexion met une demi-minute à le voir, et tout resterait enfoncé pendant ce temps."""
+        with self.lock:
+            if self.beats and time.monotonic() - self.heard > SILENT_S:
+                self.beats = False
+                self.release_all()
 
     def release_all(self) -> None:
         with self.lock:

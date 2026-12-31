@@ -492,3 +492,35 @@ def test_switching_a_frozen_server_off_does_not_block_the_touch_screen(monkeypat
     last = control.proc
     control.stop(forget=False)                                     # l'écran du bas s'arrête : lui attend
     assert last.poll() is not None and kvm_control.wanted()
+
+
+class Keys:
+    """Des appareils virtuels qui retiennent ce qui est enfoncé."""
+    kb, mouse, tablet = "kb", "mouse", "tablet"
+
+    def __init__(self):
+        self.down, self.pressed = set(), []
+
+    def emit(self, fd, *events):
+        for kind, code, value in events:
+            if kind == 1:
+                (self.down.add if value else self.down.discard)(code)
+                self.pressed += [code] if value else []
+
+
+def test_what_is_held_is_let_go_when_the_network_is_cut(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(kvm_input.time, "monotonic", lambda: now[0])
+    inp = kvm_input.Input(Keys())
+    inp.handle({"t": "k", "c": 17, "d": 1})
+    now[0] += 60
+    inp.watch()
+    assert inp.dev.down == {17}                                                # une page d'avant, qui ne dit jamais qu'elle est là
+    for _ in range(5):
+        inp.handle({"t": "here"})
+        now[0] += 1
+        inp.watch()
+    assert inp.dev.down == {17}
+    now[0] += 3
+    inp.watch()
+    assert inp.dev.down == set()
