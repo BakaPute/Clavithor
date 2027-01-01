@@ -248,3 +248,20 @@ def test_on_the_desktop_the_right_place_is_drawn_again(app):
     app.desktop = True
     app._redraw_tile(M.tile(app, kind="info", show=["fps"]))
     assert app.areas == ["tout"]
+
+
+def test_the_same_words_are_measured_once(app):
+    """Vu sur la console : remesurer les textes prenait l'essentiel du dessin, et retardait les boutons voisins."""
+    class Counted(cairo.Context):
+        asked = 0
+
+        def text_extents(self, s):
+            Counted.asked += 1
+            return super().text_extents(s)
+    tile = M.tile(app, kind="info", w=8, h=8, show=["cpu_temp", "gpu_temp", "fan_rpm", "battery", "time", "fps"])
+    cr = Counted(cairo.ImageSurface(cairo.FORMAT_RGB24, 1240, 1080))
+    app._draw_info(cr, tile, 0, 0, 400, 400, M.ui.TXT, False, False)
+    Counted.asked = 0
+    app._draw_info(cr, tile, 0, 0, 400, 400, M.ui.TXT, False, False)
+    written = 6 * 2 + 1  # un nombre et un nom par mesure, et une unité
+    assert Counted.asked <= 2 * written

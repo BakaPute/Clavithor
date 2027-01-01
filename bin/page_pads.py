@@ -93,6 +93,8 @@ class PadsPage:
         self.gamepad = gamepad.Gamepad(gamepad.Link(lambda: U.GLib.idle_add(self._pad_link_changed)))
         self.hands = pads.Hands(lambda: self.bridge, self.gamepad, self._pad_finger, lambda name: U.GLib.idle_add(self._pad_command, name))
         self.player = pads.Player(lambda item, down: self.hands.act(item, down))
+        self._info_plans: dict = {}           # la mise en page déjà calculée d'une case, et la largeur des textes
+        self._info_widths: dict = {}
         self.player.ended = lambda tile: U.GLib.idle_add(self._macro_ended, tile)
         self._pads_game: str | None = None    # le jeu dont les cases sont à l'écran
         self._pads_edit = False
@@ -1248,7 +1250,12 @@ class PadsPage:
             U.text(cr, tile["name"], x + w / 2, y + 8 + size / 2, size, U.SUB, max_w=w - 20)
             y, h = y + size + 8, h - size - 8
         found = measures.read(tile["show"], self._measures_now())
-        plan = info_layout.plan(w - 12, h - 8, [(s.value, s.unit, s.label) for s in found], lambda s, bold: self._wide(cr, s, bold))
+        asked = (w, h, i18n.current, *((s.value, s.unit, s.label) for s in found))
+        plan = self._info_plans.get(asked)
+        if plan is None:
+            if len(self._info_plans) > 200:
+                self._info_plans.clear()
+            plan = self._info_plans[asked] = info_layout.plan(w - 12, h - 8, asked[3:], lambda s, bold: self._wide(cr, s, bold))
         for shown, cell in zip(found, plan.cells):
             color = ink
             if shown.tint and shown.value != measures.NONE:
@@ -1274,12 +1281,17 @@ class PadsPage:
         if editing and len(plan.cells) < len(found):
             U.text(cr, f"+{len(found) - len(plan.cells)}", x + 10, y + h - 12, 18, self.accent, "l")
 
-    @staticmethod
-    def _wide(cr, s: str, bold: bool) -> float:
-        """Largeur d'un texte, pour une taille de 1."""
+    def _wide(self, cr, s: str, bold: bool) -> float:
+        """Largeur d'un texte, pour une taille de 1. Gardée : les mêmes nombres reviennent sans cesse."""
+        s = i18n.tr(s)
+        known = self._info_widths.get((s, bold))
+        if known is not None:
+            return known
+        if len(self._info_widths) > 1000:
+            self._info_widths.clear()
         cr.select_font_face("Sans", U.cairo.FONT_SLANT_NORMAL, U.cairo.FONT_WEIGHT_BOLD if bold else U.cairo.FONT_WEIGHT_NORMAL)
         cr.set_font_size(100)
-        return cr.text_extents(i18n.tr(s)).x_advance / 100
+        return self._info_widths.setdefault((s, bold), cr.text_extents(s).x_advance / 100)
 
     def _draw_stick(self, cr, tile, x, y, w, h) -> None:
         reach, cx, cy = min(w, h) * 0.38, x + w / 2, y + h / 2
