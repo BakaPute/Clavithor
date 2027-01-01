@@ -206,10 +206,18 @@ class PadsPage:
             self._tile_mirrors.pop(key).want(None)
         for key, tile in shown.items():
             if key not in self._tile_mirrors:
-                self._tile_mirrors[key] = mirror.Mirror(lambda: U.GLib.idle_add(self._redraw))
+                self._tile_mirrors[key] = mirror.Mirror(lambda tile=tile: U.GLib.idle_add(self._redraw_tile, tile))
             _, _, w, h = self._tile_box(tile)
             box = self._tile_zone(tile)[0]
             self._tile_mirrors[key].want(box, mirror.fit(box, w, h))
+
+    def _redraw_tile(self, tile: dict) -> bool:
+        """Une nouvelle image : seulement sa case. Pendant qu'on modifie, elle peut être dessinée ailleurs."""
+        if self._pads_edit:
+            return self._redraw()
+        x, y, w, h = self._tile_box(tile)
+        self.drawing_area.queue_draw_area(int(x) - 4, int(y) - 4, int(w) + 9, int(h) + 9)
+        return False
 
     # -- géométrie ----------------------------------------------------------------------------------------
     def _pads_appid(self) -> str | None:

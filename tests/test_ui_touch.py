@@ -244,3 +244,23 @@ def test_a_zone_chosen_while_editing_goes_to_the_game_being_edited(tmp_path):
     assert app._tile_zone(app._layout()["tiles"][0]) == ([0.5, 0.5, 0.25, 0.25], True)
     app._pads_leave()
     assert app._map_zone()["round"] is False                                  # la page Carte, elle, suit le jeu en cours
+
+
+def test_a_tile_s_new_picture_redraws_only_that_tile(tmp_path, monkeypatch):
+    """Twenty pictures a second: drawing the whole page each time costs the processor for nothing."""
+    app = M.make(tmp_path)
+    mine, drawn, made = M.tile(app, kind="map", x=4, y=2, w=8, h=6, own=True, box=[0, 0, 1, 1]), [], []
+    monkeypatch.setattr("page_pads.mirror.Mirror", lambda on_frame: made.append(on_frame) or type("Live", (), {"want": lambda *a: None})())
+    monkeypatch.setattr("page_pads.U.GLib.idle_add", lambda do, *what: do(*what))
+    app.drawing_area.queue_draw = lambda: drawn.append("tout")
+    app.drawing_area.queue_draw_area = lambda *area: drawn.append(area)
+    app._start_tiles()
+    made[0]()
+    x, y, w, h = app._tile_box(mine)
+    (left, top, wide, high), = drawn
+    assert left <= x - 2 and top <= y - 2 and left + wide >= x + w + 2 and top + high >= y + h + 2 and wide * high < 1.2 * w * h
+    drawn.clear()
+    app._flip_pads_edit()                                                     # la case peut être ailleurs, sous le doigt
+    drawn.clear()
+    made[0]()
+    assert drawn == ["tout"]
