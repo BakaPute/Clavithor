@@ -257,6 +257,14 @@ class Store:
         self.save()
         self._ask(self.request_path, self.result_path, self.request())
 
+    def renew(self, saved_path: str = SAVED) -> None:
+        """OmniThor retiré puis remis : Armada a retrouvé ses valeurs, mais le choix est toujours là. Il est redemandé."""
+        if (self.fan is not None or self.profile is not None) and not os.path.exists(saved_path):
+            try:
+                _write(self.request_path, json.dumps(self.request()))
+            except OSError:
+                pass
+
     def answer(self) -> dict | None:
         """La réponse à une demande en attente, une seule fois."""
         for path, ident in list(self.waiting.items()):

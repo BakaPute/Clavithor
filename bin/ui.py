@@ -440,6 +440,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._share_init()
         self._flow: float | None = None  # glissière LSFG en cours de réglage
         self.tune = tuning.Store(os.path.dirname(core.CONFIG_PATH))
+        self.tune.renew()
         self._tune_asked = 0.0
         self._draft: list[int] | None = None  # courbe en cours de dessin
         self._target: int | None = None  # limite de charge en cours de réglage

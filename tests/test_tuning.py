@@ -135,3 +135,21 @@ def test_charge_install_test_and_disable(tmp_path):
     assert (tmp_path / "bin/gleipnir").read_bytes() == (source / "gleipnir").read_bytes()
     assert ["systemctl", "try-restart", "gleipnir.service"] in calls
     assert charge.verdict(tmp_path / "absent") is None
+
+
+def test_the_chosen_curve_is_applied_again_after_a_reinstall(tmp_path):
+    """Uninstalling gives Armada its own curves back but keeps the settings: the screen must not show a curve nobody applies."""
+    saved, request = tmp_path / "saved.json", tmp_path / "tuning-request.json"
+    store = tuning.Store(str(tmp_path))
+    store.curves, store.fan = [[20, 20, 30, 40, 60, 90]], 0
+    store.save()
+    store.renew(str(saved))
+    assert json.loads(request.read_text()) == {"fan": [20, 20, 30, 40, 60, 90], "custom": None} and not store.waiting
+    request.unlink()
+    saved.write_text("{}")                                                     # déjà appliquée : rien à redemander
+    store.renew(str(saved))
+    assert not request.exists()
+    saved.unlink()
+    store.fan = None                                                           # aucun choix : Armada garde les siennes
+    store.renew(str(saved))
+    assert not request.exists()
