@@ -34,7 +34,7 @@ class MapPage:
 
     # -- état ---------------------------------------------------------------------------------------------
     def _map_zone(self) -> dict | None:
-        return self.zones.get(self.game.data["appid"] or "")
+        return self.zones.get(self._pads_appid() or "")  # pendant qu'on modifie des cases : celle de leur jeu
 
     def _map_area(self) -> tuple[float, float, float, float]:
         return (0.0, 0.0, U.W, U.H) if self._map_full else (U.M, 92.0, U.W - 2 * U.M, 784.0)
@@ -89,7 +89,7 @@ class MapPage:
         self._map_leave()
 
     def _keep_zone(self, box, round_: bool) -> None:
-        self.zones[self.game.data["appid"] or ""] = {"box": mirror.clean_box(box), "round": round_}
+        self.zones[self._pads_appid() or ""] = {"box": mirror.clean_box(box), "round": round_}
         try:
             os.makedirs(os.path.dirname(self._map_path), exist_ok=True)
             atomic_json.write_json_atomic(self._map_path, self.zones)

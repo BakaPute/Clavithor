@@ -228,3 +228,19 @@ def test_tiles_being_edited_stay_those_of_the_same_game(tmp_path):
     app.game.data["appid"] = "42"
     app._pads_leave()                                                         # la page change : fini aussi
     assert app._layout()["tiles"] == [mine]
+
+
+def test_a_zone_chosen_while_editing_goes_to_the_game_being_edited(tmp_path):
+    from types import SimpleNamespace
+    app = M.make(tmp_path)
+    app._map_path, app.zones = str(tmp_path / "maps.json"), {"": {"box": [0, 0, 0.5, 0.5], "round": False}}
+    app.game.data["appid"] = "42"
+    app._flip_pads_edit()
+    app._draft = {"to": None, "tile": {"kind": "map", "x": 0, "y": 0, "name": ""}}
+    app._picker, app._picker_for = SimpleNamespace(box=[0.5, 0.5, 0.25, 0.25], round=True), "map"
+    app.game.data["appid"] = None                                             # le jeu se ferme pendant qu'on choisit
+    app._zone_keep()
+    assert app.zones == {"": {"box": [0, 0, 0.5, 0.5], "round": False}, "42": {"box": [0.5, 0.5, 0.25, 0.25], "round": True}}
+    assert app._tile_zone(app._layout()["tiles"][0]) == ([0.5, 0.5, 0.25, 0.25], True)
+    app._pads_leave()
+    assert app._map_zone()["round"] is False                                  # la page Carte, elle, suit le jeu en cours
