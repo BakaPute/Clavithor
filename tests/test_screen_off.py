@@ -153,3 +153,14 @@ def test_a_map_or_tiles_used_in_a_game_are_not_dimmed(app):
     app.burn_in.record_touch(0.0)
     app._update_veil()
     assert light(app) == 255
+
+
+def test_an_alert_is_not_shown_under_the_veil(app):
+    app.prefs.update(blank_s=60, stay_on=True)
+    app.burn_in.record_touch(0.0)
+    app._update_veil()
+    assert light(app) < 110
+    app.set_ui_hidden = lambda hidden: None
+    app._alert("Batterie faible")
+    app._update_veil()
+    assert light(app) == 255

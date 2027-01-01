@@ -99,7 +99,7 @@ class AodPage:
         self._aod = (said, minute, *place(minute, width, height), width, height)
         for block in filter(None, (old, self._aod)):
             x, y, w, h = block[2:]
-            self.drawing_area.queue_draw_area(int(x) - 4, int(y) - 4, int(w) + 9, int(h) + 9)
+            self._redraw_area(x - 4, y - 4, w + 8, h + 8)
 
     @staticmethod
     def _aod_font(cr, size: float) -> None:

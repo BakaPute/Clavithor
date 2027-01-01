@@ -229,3 +229,22 @@ def test_a_message_is_wiped_when_it_ends(app, monkeypatch):
         clock.now += 1
         app._redraw_tick()
     assert app.areas[:3] == ["tout"] * 3 and "tout" not in app.areas[3:]
+
+
+def test_a_macro_tile_goes_out_as_soon_as_its_macro_ends(app, monkeypatch):
+    monkeypatch.setattr(M.ui.GLib, "idle_add", lambda f, *a: f(*a) and None)
+    tile = M.tile(app, kind="macro", steps=[["down", "k:30"], ["wait", 10], ["up", "k:30"]])
+    app.player.play(tile)
+    deadline = M.ui.time.monotonic() + 2
+    while app.player.macros and M.ui.time.monotonic() < deadline:
+        M.ui.time.sleep(0.005)
+    M.ui.time.sleep(0.05)
+    x, y, w, h = app._tile_box(tile)
+    assert (int(x) - 4, int(y) - 4, int(w) + 9, int(h) + 9) in app.areas
+
+
+def test_on_the_desktop_the_right_place_is_drawn_again(app):
+    """Plasma peut agrandir l'image : une zone en points de la dalle tomberait à côté."""
+    app.desktop = True
+    app._redraw_tile(M.tile(app, kind="info", show=["fps"]))
+    assert app.areas == ["tout"]

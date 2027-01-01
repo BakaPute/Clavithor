@@ -492,7 +492,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, page
 
     def _wake_screen(self) -> None:
         self._fade = self._aod = None  # un fondu en cours s'arrête là
-        self._aod_at = 0.0
+        self._aod_at, self._veil = 0.0, 0.0
+        self.burn_in.record_touch()
         super()._wake_screen()
         if self._started:
             try:
@@ -655,6 +656,13 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, page
 
     def _off_delay(self) -> int:
         return self.prefs["hide_s" if self.ui_hidden else "dash_s" if self.mode == "dash" else "blank_s"]
+
+    def _redraw_area(self, x: float, y: float, w: float, h: float) -> None:
+        """Une partie de l'écran, en points de la dalle. Sur le bureau, Plasma peut agrandir l'image : tout est redessiné."""
+        if self.desktop:
+            self.drawing_area.queue_draw()
+        else:
+            self.drawing_area.queue_draw_area(int(x), int(y), int(w) + 1, int(h) + 1)
 
     def _update_veil(self) -> None:
         """Gardée allumée, une page s'assombrit au moment où elle se serait éteinte : la dalle OLED s'use moins. Jamais la

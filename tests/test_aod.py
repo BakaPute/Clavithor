@@ -188,3 +188,12 @@ def test_damaged_settings_are_harmless(app):
     off(app)
     assert [size for _, size in app._aod[0]] == [page_aod.BIG]
     app._draw_aod_preview(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1240, 1080)), M.ui.Widget("p", 0, 0, 800, 330, "aod"))
+
+
+def test_on_the_desktop_the_whole_picture_is_drawn_again(app):
+    app.desktop = True
+    off(app)
+    app.draws.clear()
+    app.wall += 60
+    app._tick_aod(app.now + 10)
+    assert set(app.draws) == {"tout"}

@@ -93,6 +93,7 @@ class PadsPage:
         self.gamepad = gamepad.Gamepad(gamepad.Link(lambda: U.GLib.idle_add(self._pad_link_changed)))
         self.hands = pads.Hands(lambda: self.bridge, self.gamepad, self._pad_finger, lambda name: U.GLib.idle_add(self._pad_command, name))
         self.player = pads.Player(lambda item, down: self.hands.act(item, down))
+        self.player.ended = lambda tile: U.GLib.idle_add(self._macro_ended, tile)
         self._pads_game: str | None = None    # le jeu dont les cases sont à l'écran
         self._pads_edit = False
         self._edit_game: str | None = None    # le jeu dont on modifie les cases
@@ -215,12 +216,17 @@ class PadsPage:
             box = self._tile_zone(tile)[0]
             self._tile_mirrors[key].want(box, mirror.fit(box, w, h))
 
+    def _macro_ended(self, tile: dict) -> bool:
+        if self._pads_on() and "x" in tile:  # « Essayer » joue une macro sans case
+            self._redraw_tile(tile)
+        return False
+
     def _redraw_tile(self, tile: dict) -> bool:
         """Une nouvelle image : seulement sa case. Pendant qu'on modifie, elle peut être dessinée ailleurs."""
         if self._pads_edit:
             return self._redraw()
         x, y, w, h = self._tile_box(tile)
-        self.drawing_area.queue_draw_area(int(x) - 4, int(y) - 4, int(w) + 9, int(h) + 9)
+        self._redraw_area(x - 4, y - 4, w + 8, h + 8)
         return False
 
     # -- géométrie ----------------------------------------------------------------------------------------
@@ -575,7 +581,7 @@ class PadsPage:
         toutes les dix secondes (burn_in.py déplace l'image peu à peu)."""
         now = time.monotonic()
         if self._pads_on() and not self._sheet and not self._pads_edit and self.notice_until <= self._tiles_full and now - self._tiles_full < 10.0:
-            self.drawing_area.queue_draw_area(0, 0, int(U.W), int(U.TOP_H))
+            self._redraw_area(0, 0, U.W - 1, U.TOP_H - 1)
             self._tick_infos()
             return
         self._tiles_full = now

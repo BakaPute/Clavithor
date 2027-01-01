@@ -218,6 +218,7 @@ class Player:
         self.touched: dict[int, dict] = {}  # doigt -> case
         self.count: dict[str, int] = {}     # action -> combien la tiennent
         self.macros: list[tuple[dict, threading.Event]] = []
+        self.ended = lambda tile: None      # une macro vient de finir, sur son propre fil
         self._lock = threading.RLock()
 
     def _press(self, item: str, down: bool) -> None:
@@ -297,6 +298,7 @@ class Player:
                 self._press(item, False)
             with self._lock:
                 self.macros = [(t, s) for t, s in self.macros if s is not stop]
+            self.ended(tile)
 
     def on(self, tile: dict) -> bool:
         return any(t is tile for t in (*self.locked, *self.touched.values(), *(t for t, _ in self.macros)))
