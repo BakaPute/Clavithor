@@ -83,9 +83,9 @@ C'est la première page au réveil de l'écran. Tu peux en choisir une autre.
 
 ## 🎯 Tes touches, jeu par jeu
 
-<img src="docs/images/vrai/anim-touches.webp" width="340" align="right" vspace="8" alt="Filmé sur une vraie Thor : le jeu en haut ; en bas, une case qui montre un morceau du jeu en direct et un bouton A">
+<img src="docs/images/vrai/anim-touches.webp" width="400" align="right" vspace="8" alt="Filmé sur une vraie Thor : en bas, la mini-carte en direct, des mesures, un bouton et une macro ; la macro déclenche le parachute dans le jeu en haut">
 
-**Pose ce que tu veux sur l'écran du bas** : des boutons, un stick, une macro, ou un morceau du jeu en direct, comme ici dans Just Cause 2.
+**Pose ce que tu veux sur l'écran du bas** : des boutons, des macros, des mesures, et des morceaux du jeu en direct. Ici dans Just Cause 2, un seul toucher sur **Macro** et le parachute s'ouvre.
 
 **Accès → Touches → Modifier**, puis touche l'endroit où tu veux une case.
 
@@ -119,9 +119,11 @@ C'est la première page au réveil de l'écran. Tu peux en choisir une autre.
 
 ### Un fond derrière tes cases
 
-<img src="docs/images/vrai/fonds.webp" width="430" align="right" vspace="8" alt="Sur une vraie Thor : l'aspect des cases et le choix de l'image de fond">
+<img src="docs/images/vrai/fond-en-jeu.webp" width="400" align="right" vspace="8" alt="Sur une vraie Thor, dans Just Cause 2 : mini-carte, mesures, bouton et macro transparents sur une image de fond">
 
-Ouvre l'inventaire du jeu, **Fond et aspect → Prendre l'écran du haut**, et pose tes cases dessus. Une capture Steam ou une image envoyée depuis la page web marchent aussi.
+**Choisis une image, et tes cases se posent dessus.** Ici elles sont transparentes, avec la mini-carte et le nom du lieu recopiés en direct.
+
+Tu peux aussi ouvrir l'inventaire du jeu, **Fond et aspect → Prendre l'écran du haut**, et poser tes cases dessus. Une capture Steam ou une image envoyée depuis la page web marchent aussi.
 
 Les cases peuvent être pleines, transparentes, en contours, ou réduites à leur texte.
 
@@ -239,11 +241,7 @@ Rien n'est limité tant que le test n'a pas réussi sur ta console. Après une m
 - tes propres paliers de température et de batterie
 - dans **Réglages → Lumières**, confie les lumières à OmniThor. Tu changes d'avis ? Armada les reprend, avec ton ancien réglage
 
-<details>
-<summary><b>Voir les seize effets en mouvement</b></summary>
-<br>
-
-<table>
+<table align="center">
 <tr><td align="center"><img src="docs/images/fx/rainbow.gif" width="200" alt="Arc-en-ciel"><br><b>Arc-en-ciel</b></td><td align="center"><img src="docs/images/fx/rotate.gif" width="200" alt="Rotation"><br><b>Rotation</b></td><td align="center"><img src="docs/images/fx/fire.gif" width="200" alt="Flamme"><br><b>Flamme</b></td><td align="center"><img src="docs/images/fx/blink.gif" width="200" alt="Clignotant"><br><b>Clignotant</b></td></tr>
 <tr><td align="center"><img src="docs/images/fx/gradient.gif" width="200" alt="Dégradé"><br><b>Dégradé</b></td><td align="center"><img src="docs/images/fx/duo.gif" width="200" alt="Deux couleurs"><br><b>Deux couleurs</b></td><td align="center"><img src="docs/images/fx/zones.gif" width="200" alt="Zone par zone"><br><b>Zone par zone</b></td><td align="center"><img src="docs/images/fx/sparkle.gif" width="200" alt="Étincelles"><br><b>Étincelles</b></td></tr>
 <tr><td align="center"><img src="docs/images/fx/breathe.gif" width="200" alt="Respiration"><br><b>Respiration</b></td><td align="center"><img src="docs/images/fx/heartbeat.gif" width="200" alt="Battement de cœur"><br><b>Battement de cœur</b></td><td align="center"><img src="docs/images/fx/fade.gif" width="200" alt="Fondu"><br><b>Fondu</b></td><td align="center"><img src="docs/images/fx/spectrum.gif" width="200" alt="Cycle de couleurs"><br><b>Cycle de couleurs</b></td></tr>
@@ -251,7 +249,6 @@ Rien n'est limité tant que le test n'a pas réussi sur ta console. Après une m
 </table>
 
 <sub>Animations calculées par le code qui pilote les LED, appliquées à une photo des sticks.</sub>
-</details>
 
 ## 🎨 À tes couleurs
 

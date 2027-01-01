@@ -85,9 +85,9 @@ It is the first page when the screen wakes up. You can pick another one.
 
 ## 🎯 Your keys, game by game
 
-<img src="docs/images/vrai/anim-touches.webp" width="340" align="right" vspace="8" alt="Filmed on a real Thor: the game on top; below, a tile showing part of the game live, and an A button">
+<img src="docs/images/vrai/anim-touches.webp" width="400" align="right" vspace="8" alt="Filmed on a real Thor: below, the live minimap, readings, a button and a macro; the macro opens the parachute in the game on top">
 
-**Put whatever you want on the bottom screen**: buttons, a stick, a macro, or a live part of the game, as here in Just Cause 2.
+**Put whatever you want on the bottom screen**: buttons, macros, readings, and live parts of the game. Here in Just Cause 2, one touch on **Macro** and the parachute opens.
 
 **Quick → Keys → Edit**, then tap where you want a tile.
 
@@ -121,9 +121,11 @@ It is the first page when the screen wakes up. You can pick another one.
 
 ### A background behind your tiles
 
-<img src="docs/images/vrai/fonds.webp" width="430" align="right" vspace="8" alt="On a real Thor: the look of the tiles and the choice of the background picture">
+<img src="docs/images/vrai/fond-en-jeu.webp" width="400" align="right" vspace="8" alt="On a real Thor, in Just Cause 2: minimap, readings, button and macro, see-through over a background picture">
 
-Open the game's inventory, **Background and look → Capture the top screen**, and place your tiles on it. A Steam screenshot or a picture sent from the web page works too.
+**Pick a picture, and your tiles sit on it.** Here they are see-through, with the game's minimap and place name copied live.
+
+You can also open the game's inventory, **Background and look → Capture the top screen**, and place your tiles over it. A Steam screenshot or a picture sent from the web page works too.
 
 Tiles can be solid, transparent, outlined, or nothing but their text.
 
@@ -240,11 +242,7 @@ Nothing is limited until the test has passed on your console. Run it again after
 - your own temperature and battery thresholds
 - in **Settings → Lights**, hand the lights to OmniThor. Changed your mind? Armada takes them back, with your old setting
 
-<details>
-<summary><b>See the sixteen effects in motion</b></summary>
-<br>
-
-<table>
+<table align="center">
 <tr><td align="center"><img src="docs/images/fx/rainbow.gif" width="200" alt="Rainbow"><br><b>Rainbow</b></td><td align="center"><img src="docs/images/fx/rotate.gif" width="200" alt="Spinning"><br><b>Spinning</b></td><td align="center"><img src="docs/images/fx/fire.gif" width="200" alt="Flame"><br><b>Flame</b></td><td align="center"><img src="docs/images/fx/blink.gif" width="200" alt="Blinking"><br><b>Blinking</b></td></tr>
 <tr><td align="center"><img src="docs/images/fx/gradient.gif" width="200" alt="Gradient"><br><b>Gradient</b></td><td align="center"><img src="docs/images/fx/duo.gif" width="200" alt="Two colours"><br><b>Two colours</b></td><td align="center"><img src="docs/images/fx/zones.gif" width="200" alt="Zone by zone"><br><b>Zone by zone</b></td><td align="center"><img src="docs/images/fx/sparkle.gif" width="200" alt="Sparkles"><br><b>Sparkles</b></td></tr>
 <tr><td align="center"><img src="docs/images/fx/breathe.gif" width="200" alt="Breathing"><br><b>Breathing</b></td><td align="center"><img src="docs/images/fx/heartbeat.gif" width="200" alt="Heartbeat"><br><b>Heartbeat</b></td><td align="center"><img src="docs/images/fx/fade.gif" width="200" alt="Crossfade"><br><b>Crossfade</b></td><td align="center"><img src="docs/images/fx/spectrum.gif" width="200" alt="Colour cycle"><br><b>Colour cycle</b></td></tr>
@@ -252,7 +250,6 @@ Nothing is limited until the test has passed on your console. Run it again after
 </table>
 
 <sub>Animations computed by the code that drives the LEDs, applied to a photo of the sticks.</sub>
-</details>
 
 ## 🎨 Your colours
 
