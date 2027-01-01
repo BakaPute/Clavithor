@@ -245,12 +245,12 @@ class State:
     def restart(self, reason: str) -> None:
         """Repartir de zéro : le code et la connexion de la page sont gardés, elle se reconnecte toute seule."""
         print(json.dumps({"progress": "Redémarrage du contrôle à distance…", "reason": reason}), flush=True)
-        session = self.session
-        if session and not session.closed:  # partir pendant qu'on filme peut faire planter gamescope, et le jeu avec
-            ending = threading.Thread(target=session.close, kwargs={"wait": True}, daemon=True)
+        session, ended = self.session, []
+        if session:  # partir pendant qu'on filme peut faire planter gamescope, et le jeu avec
+            ending = threading.Thread(target=lambda: ended.append(session.close(wait=True)), daemon=True)
             ending.start()
             ending.join(kvm_media.CLOSE_S + 0.5)
-            if ending.is_alive():
+            if ended != [True]:  # la capture tourne encore, ou close() lui-même est bloqué
                 capture_stall.hold()
         os._exit(RESTART)
 

@@ -468,19 +468,20 @@ def test_the_server_is_never_killed_while_it_still_has_time_to_stop():
     assert kvm_control.PATIENCE_S >= kvm_media.CLOSE_S + 0.3 + 0.5              # leave() attend 0,3 s de plus
 
 
-@pytest.mark.parametrize("closed,frozen", [(False, False), (False, True), (True, False)])
-def test_the_server_stops_filming_before_it_starts_again(monkeypatch, closed, frozen):
+@pytest.mark.parametrize("closed,ends", [(False, True), (False, False), (True, True), (True, False), (False, None)])
+def test_the_server_stops_filming_before_it_starts_again(monkeypatch, closed, ends):
+    """ends : ce que répond close(wait=True) ; None : il ne répond pas. Une capture bloquée : gamescope est mis en pause d'abord."""
     import time
     import kvm_media
     from types import SimpleNamespace
     done = []
     monkeypatch.setattr(kvm_media, "CLOSE_S", 0.1, raising=False)
     monkeypatch.setattr(kvm_server.os, "_exit", lambda code: done.append(code))
-    monkeypatch.setattr(kvm_server.capture_stall, "hold", lambda: None)
-    session = SimpleNamespace(closed=closed, close=lambda wait=False: done.append(time.sleep(2) if frozen else "rendu"))
+    monkeypatch.setattr(kvm_server.capture_stall, "hold", lambda: done.append("pause"))
+    session = SimpleNamespace(closed=closed, close=lambda wait=False: wait and (time.sleep(2) if ends is None else ends))
     began = time.monotonic()
     kvm_server.State.restart(SimpleNamespace(session=session), "image bloquée")
-    assert done == ([] if closed or frozen else ["rendu"]) + [kvm_server.RESTART]
+    assert done == ([] if ends else ["pause"]) + [kvm_server.RESTART]
     assert time.monotonic() - began < 1.5
     done.clear()
     kvm_server.State.restart(SimpleNamespace(session=None), "image bloquée")
