@@ -235,6 +235,21 @@ def test_a_level_dimmed_by_steam_is_not_kept(console, monkeypatch):
     assert console.saved.read_text() == "50" and console.sync.read_text() == "0"
 
 
+def test_the_level_set_before_the_sync_is_not_kept(console, monkeypatch):
+    """Vu sur la console : la synchronisation à peine remise, l'écran montrait encore 55 %, et la couper rendait 55 au lieu de 17."""
+    clock = types.SimpleNamespace(now=5000.0)
+    monkeypatch.setattr(ss.time, "monotonic", lambda: clock.now)
+    console.stats.steam.heard(40)
+    console.stats._note_bottom(17)
+    clock.now += 60
+    console.stats._note_bottom(None)  # réglé à part pendant une minute
+    console.stats._note_bottom(55)    # synchronisé de nouveau, l'écran n'a pas encore bougé
+    clock.now += 10
+    console.stats._note_bottom(17)
+    (console.dir / "bottom/brightness").write_text("43")
+    assert console.stats._bottom_kept() == 17
+
+
 # -- le canal du panneau Decky ------------------------------------------------------------------------------
 def test_the_panel_gets_the_last_brightness_asked(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SOCKET_PATH", str(tmp_path / "omnithor.sock"))

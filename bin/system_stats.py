@@ -220,7 +220,7 @@ class HardwareStats:
             "mute": _LatestWriter(self.set_mute, "write-mute"),
         }
 
-        self._bottom_best: tuple = (None, 0.0, 0)  # (Steam's level, since when, bottom %)
+        self._bottom_best: tuple | None = None  # (Steam's level and since when, when first seen here, bottom %)
         self.on_unsync = lambda: None  # the bottom screen was following the top one, and a hand has just changed that
         # In Game Mode the top brightness belongs to Steam; on the desktop, to Plasma
         self.steam = None if os.environ.get("OMNITHOR_DESKTOP") == "1" else steam_light.SteamLight()
@@ -260,8 +260,7 @@ class HardwareStats:
     def _refresh(self) -> None:
         with self._sample_lock:
             data = self._sample()
-            if data.get("bot_sync"):
-                self._note_bottom(data.get("bot_bright_pct", 0))
+            self._note_bottom(data.get("bot_bright_pct", 0) if data.get("bot_sync") else None)
         with self._lock:
             self._last_data = data
             self._last_sample_time = time.monotonic()
@@ -548,18 +547,22 @@ class HardwareStats:
         self._last_sample_time = 0.0
         return on
 
-    def _note_bottom(self, pct: int) -> None:
+    def _note_bottom(self, pct: int | None) -> None:
         """The most the bottom screen showed since Steam's level last changed: less than that is Steam dimming an idle console."""
-        level, since = (self.steam.level, self.steam.since) if self.steam else (None, 0.0)
-        if (level, since) != self._bottom_best[:2]:
-            self._bottom_best = (level, since, 0)
-        if level is not None and time.monotonic() - since > 3.0:  # the screen may still show the previous level
-            self._bottom_best = (level, since, max(self._bottom_best[2], pct))
+        if pct is None or not self.steam or self.steam.level is None:  # not in sync, or Steam said nothing
+            self._bottom_best = None
+            return
+        now, steam = time.monotonic(), (self.steam.level, self.steam.since)
+        if self._bottom_best is None or self._bottom_best[0] != steam:
+            self._bottom_best = (steam, now, 0)
+        _, seen, most = self._bottom_best
+        if now - seen > 3.0:  # the screen may still show the previous level
+            self._bottom_best = (steam, seen, max(most, pct))
 
     def _bottom_kept(self) -> int:
         """The level the bottom screen keeps when it stops following the top one."""
         best = self._bottom_best
-        known = best[2] if self.steam and (self.steam.level, self.steam.since) == best[:2] else 0
+        known = best[2] if best and self.steam and best[0] == (self.steam.level, self.steam.since) else 0
         return max(known, self._bottom_now())
 
     @staticmethod
