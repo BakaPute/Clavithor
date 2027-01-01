@@ -41,6 +41,9 @@ def console(tmp_path, monkeypatch):
     monkeypatch.setattr(ss, "BOTTOM_BACKLIGHT_PATH", str(tmp_path / "bottom"))
     monkeypatch.setattr(ss, "ARMADA_BOTTOM_BRIGHTNESS_FILE", str(saved))
     monkeypatch.setattr(ss, "ARMADA_SYNC_FILE", str(saved) + "-sync")
+    helper = tmp_path / "steamos-priv-write"
+    helper.write_text("cat /etc/armada/bottom-screen-brightness-sync")
+    monkeypatch.setattr(ss.device, "STEAM_HELPER", str(helper))
     monkeypatch.setattr(ss, "_write_str", write)
     monkeypatch.setattr(ss, "LEND_S", 0.01)
     replayed = []
@@ -153,7 +156,7 @@ def test_the_switch_follows_armada_both_ways(console):
     console.stats.request_bottom_sync(True)
     assert console.stats.wait_for_writes()
     assert console.sync.read_text() == "1"
-    assert console.replayed == [[ss.STEAM_HELPER, "/sys/class/backlight/ae94000.dsi.0/brightness", "109"]]
+    assert console.replayed == [[ss.device.STEAM_HELPER, "/sys/class/backlight/ae94000.dsi.0/brightness", "109"]]
     console.sync.write_text("0\n")  # changé dans Armada Control
     console.stats._optimistic.clear()
     console.stats._last_sample_time = 0.0
@@ -181,15 +184,55 @@ def test_a_file_armada_has_just_taken_back_is_tried_again(console, monkeypatch):
     assert console.stats.bottom_saved and console.saved.read_text() == "40" and console.sync.read_text() == "0"
 
 
-def test_the_sync_setting_is_lent_like_the_level(tmp_path):
+def test_the_sync_setting_is_lent_like_the_level(tmp_path, monkeypatch):
+    monkeypatch.setattr(root_service.device, "has_sync", lambda: True)
     (tmp_path / "brightness").write_text("102\n")
     (tmp_path / "max_brightness").write_text("255\n")
     saved, sync = tmp_path / "saved", tmp_path / "saved-sync"
     root_service.lend_brightness(os.getuid(), str(saved), str(tmp_path))
     assert sync.read_text() == "1\n"  # absent veut dire actif : le créer ne change rien
+    sync.unlink()
+    monkeypatch.setattr(root_service.device, "has_sync", lambda: False)  # un Armada qui ne connaît pas ce réglage
+    root_service.lend_brightness(os.getuid(), str(saved), str(tmp_path))
+    assert not sync.exists()
     sync.write_text("0\n")
     root_service.lend_brightness(os.getuid(), str(saved), str(tmp_path))
     assert sync.read_text() == "0\n"
+
+
+def test_sync_put_back_right_after_the_slider_wins(console, monkeypatch):
+    """Les deux réglages passent par la même file : le dernier demandé est le bon."""
+    write = ss._write_str
+
+    def slow(path, value):
+        time.sleep(0.1)
+        return write(path, value)
+    monkeypatch.setattr(ss, "_write_str", slow)
+    console.stats.request_bottom_brightness(40)
+    time.sleep(0.03)
+    console.stats.request_bottom_sync(True)
+    assert console.stats.wait_for_writes(5)
+    assert ss.read_sync() is True
+
+
+def test_an_armada_without_the_setting_keeps_the_dimming(console):
+    Path(ss.device.STEAM_HELPER).write_text("autre chose")
+    assert ss.read_sync() is None  # dim_mirror.py continue donc à suivre le haut
+    console.stats.request_bottom_brightness(40)
+    assert console.stats.wait_for_writes() and not console.sync.exists()
+
+
+def test_a_level_dimmed_by_steam_is_not_kept(console, monkeypatch):
+    clock = types.SimpleNamespace(now=5000.0)
+    monkeypatch.setattr(ss.time, "monotonic", lambda: clock.now)
+    console.stats.steam.heard(64)
+    console.stats._note_bottom(90)  # l'écran n'a pas encore suivi le nouveau niveau de Steam
+    clock.now += 10
+    console.stats._note_bottom(50)
+    (console.dir / "bottom/brightness").write_text("8")  # personne ne touche la console : Steam atténue les deux écrans
+    console.stats._note_bottom(3)
+    console.stats.set_bottom_sync(False)
+    assert console.saved.read_text() == "50" and console.sync.read_text() == "0"
 
 
 # -- le canal du panneau Decky ------------------------------------------------------------------------------
@@ -208,6 +251,7 @@ def test_the_panel_gets_the_last_brightness_asked(tmp_path, monkeypatch):
         return await asyncio.wait_for(waiting, 2)
     assert asyncio.run(ask(b"30", b"45", b"61")) == "61"
     assert asyncio.run(ask(b"?")) == "?"
+    assert asyncio.run(ask(b"40", b"?")) == "40"  # une question ne fait pas oublier un réglage
     assert [asyncio.run(ask(text)) for text in (b"0", b"101", b"-4", b"4.5", b"x" * 60, b"\xff")] == [""] * 6
     assert os.stat(path).st_mode & 0o777 == 0o600
 

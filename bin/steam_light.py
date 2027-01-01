@@ -18,6 +18,7 @@ class SteamLight:
     def __init__(self, path: str = SOCKET, answer_s: float = ANSWER_S) -> None:
         self.path, self.answer_s = path, answer_s
         self.level: int | None = None  # le pourcentage affiché par Steam, None tant qu'il ne l'a pas dit
+        self.since = 0.0  # depuis quand
         self._heard = threading.Event()
         self._silent_until = 0.0
         self._asked_at = 0.0
@@ -43,6 +44,8 @@ class SteamLight:
             return None
         if not 0 <= level <= 100:
             return None
+        if level != self.level:
+            self.since = time.monotonic()
         self.level, self._silent_until = level, 0.0
         self._heard.set()
         return level

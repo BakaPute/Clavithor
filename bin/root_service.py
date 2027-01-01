@@ -62,7 +62,8 @@ def lend_brightness(owner: int, path: str = "/etc/armada/bottom-screen-brightnes
 
     try:
         _lend(path, owner, level)
-        _lend(path + "-sync", owner, lambda: 1)
+        if device.has_sync():
+            _lend(path + "-sync", owner, lambda: 1)
     except (OSError, ValueError, ZeroDivisionError):
         pass  # pas d'écran du bas réglable
 

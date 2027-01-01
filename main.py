@@ -811,7 +811,8 @@ class Plugin:
         asked = wait.result()
         try:
             while True:
-                asked = box.recv(64)
+                later = box.recv(64)
+                asked = asked if later == b"?" else later  # une question ne fait pas oublier un réglage
         except OSError:  # plus rien en attente
             pass
         asked = asked.decode("ascii", "replace")

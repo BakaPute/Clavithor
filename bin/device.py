@@ -4,6 +4,18 @@ from __future__ import annotations
 MODEL_PATH = "/sys/firmware/devicetree/base/model"
 
 
+STEAM_HELPER = "/usr/bin/steamos-polkit-helpers/steamos-priv-write"  # par où Steam règle la luminosité
+
+
+def has_sync() -> bool:
+    """Cet Armada sait-il régler les deux écrans ensemble (« Sync Brightness ») ?"""
+    try:
+        with open(STEAM_HELPER, encoding="utf-8", errors="replace") as f:
+            return "bottom-screen-brightness-sync" in f.read(1 << 18)
+    except OSError:
+        return False
+
+
 def is_lite(path: str = MODEL_PATH) -> bool:
     try:
         with open(path, "rb") as f:

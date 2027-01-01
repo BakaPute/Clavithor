@@ -22,7 +22,6 @@ ARMADA_BOTTOM_BRIGHTNESS_FILE = "/etc/armada/bottom-screen-brightness"
 # While this is on (no file, or anything but 0), the bottom screen follows Steam's brightness and the file above is ignored.
 ARMADA_SYNC_FILE = "/etc/armada/bottom-screen-brightness-sync"
 STEAM_REQUEST = "armada-backlight-request"  # in the session's runtime folder: the last "backlight value" Steam asked for
-STEAM_HELPER = "/usr/bin/steamos-polkit-helpers/steamos-priv-write"
 LEND_S = 1.2  # Armada Control puts its files back under the administrator's name; root_service.py lends them again every second
 BATTERY_PATH = "/sys/class/power_supply/battery"
 GPU_PATH = "/sys/class/devfreq/3d00000.gpu"
@@ -114,7 +113,7 @@ def _desktop_brightness(output: str, pct: int) -> bool | None:
 
 def read_sync() -> bool | None:
     """Armada's "Sync Brightness". None where it does not apply: Desktop Mode, or an Armada without it."""
-    if os.environ.get("OMNITHOR_DESKTOP") == "1" or not os.path.isdir(os.path.dirname(ARMADA_SYNC_FILE)):
+    if os.environ.get("OMNITHOR_DESKTOP") == "1" or not device.has_sync():
         return None
     return _read_str(ARMADA_SYNC_FILE, "1") != "0"
 
@@ -125,7 +124,7 @@ def _replay_steam_request() -> None:
     if not value.isdigit() or not name or "/" in name:
         return
     try:
-        subprocess.run([STEAM_HELPER, f"/sys/class/backlight/{name}/brightness", value], capture_output=True, timeout=5.0,
+        subprocess.run([device.STEAM_HELPER, f"/sys/class/backlight/{name}/brightness", value], capture_output=True, timeout=5.0,
                        env=dict(_wpctl_env(), DISPLAY=displays.top()))
     except (OSError, subprocess.SubprocessError):
         pass  # Steam's next change does it
@@ -215,12 +214,13 @@ class HardwareStats:
         self._sampler_stop = threading.Event()
         self._writers = {
             "top": _LatestWriter(self.set_top_brightness, "write-top-backlight"),
-            "bottom": _LatestWriter(self._bottom_by_hand, "write-bottom-backlight"),
-            "sync": _LatestWriter(self.set_bottom_sync, "write-bottom-sync"),
+            # a level (an int), or True to follow the top screen again: one queue, so that the last request wins
+            "bottom": _LatestWriter(lambda asked: self.set_bottom_sync(True) if asked is True else self._bottom_by_hand(asked), "write-bottom-backlight"),
             "volume": _LatestWriter(self.set_volume, "write-volume"),
             "mute": _LatestWriter(self.set_mute, "write-mute"),
         }
 
+        self._bottom_best: tuple = (None, 0.0, 0)  # (Steam's level, since when, bottom %)
         self.on_unsync = lambda: None  # the bottom screen was following the top one, and a hand has just changed that
         # In Game Mode the top brightness belongs to Steam; on the desktop, to Plasma
         self.steam = None if os.environ.get("OMNITHOR_DESKTOP") == "1" else steam_light.SteamLight()
@@ -260,6 +260,8 @@ class HardwareStats:
     def _refresh(self) -> None:
         with self._sample_lock:
             data = self._sample()
+            if data.get("bot_sync"):
+                self._note_bottom(data.get("bot_bright_pct", 0))
         with self._lock:
             self._last_data = data
             self._last_sample_time = time.monotonic()
@@ -313,7 +315,12 @@ class HardwareStats:
 
     def request_bottom_sync(self, on: bool) -> bool:
         self._show("bot_sync", bool(on))
-        self._writers["sync"].submit(bool(on))
+        if on:
+            self._writers["bottom"].submit(True)
+        else:
+            with self._lock:
+                asked, until = self._optimistic.get("bot_bright_pct", (0, 0.0))
+            self._writers["bottom"].submit(asked if until > time.monotonic() else self._bottom_kept())
         return bool(on)
 
     def wait_for_writes(self, timeout: float = 2.0) -> bool:
@@ -537,9 +544,23 @@ class HardwareStats:
             self.bottom_saved = self._write_sync(True)
             _replay_steam_request()
         else:
-            self._bottom_by_hand(self._bottom_now())
+            self._bottom_by_hand(self._bottom_kept())
         self._last_sample_time = 0.0
         return on
+
+    def _note_bottom(self, pct: int) -> None:
+        """The most the bottom screen showed since Steam's level last changed: less than that is Steam dimming an idle console."""
+        level, since = (self.steam.level, self.steam.since) if self.steam else (None, 0.0)
+        if (level, since) != self._bottom_best[:2]:
+            self._bottom_best = (level, since, 0)
+        if level is not None and time.monotonic() - since > 3.0:  # the screen may still show the previous level
+            self._bottom_best = (level, since, max(self._bottom_best[2], pct))
+
+    def _bottom_kept(self) -> int:
+        """The level the bottom screen keeps when it stops following the top one."""
+        best = self._bottom_best
+        known = best[2] if self.steam and (self.steam.level, self.steam.since) == best[:2] else 0
+        return max(known, self._bottom_now())
 
     @staticmethod
     def _bottom_now() -> int:
