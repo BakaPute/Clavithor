@@ -2,6 +2,15 @@
 
 Dates are 2026 and 2027. The project was called Touch Master until 2026-10-07. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
 
+## 1.7.0 (not released yet)
+- **Fixed, brightness:** a brightness set on the bottom screen was lost after sleep or a restart. In Game Mode the top one is now set through Steam, which keeps it, and OmniThor shows the same number as Steam. The bottom one was ignored by Armada while its "Sync Brightness" was on: **Quick → Shortcuts** has a **Sync** switch that follows that setting both ways, and setting the bottom brightness turns the sync off, with a message. Without the Decky panel, the top screen is still set directly, as before.
+- **Added, Stats page:** the fan's power in %, next to its speed.
+- **Added:** a button at the top of every page keeps the bottom screen on. The choice is remembered, the off button still works, and the page dims when it would have turned off, to spare the OLED panel. Sleep is not prevented.
+- **Added:** the bottom screen fades to black in half a second. A touch meanwhile keeps it on and presses nothing. A black screen is no longer drawn again every second.
+- **Added, tiles:** a **Stats** tile shows up to twelve readings: temperatures, fan, loads, clocks, memory, FPS, battery, time and more. Only what is on screen is measured, and only the tiles that changed are drawn again.
+- **Added:** an always-on display (**Settings → Screen**, off at first) shows the chosen information on black while the bottom screen is off. It moves every minute and never shows while the console sleeps.
+- **Changed:** the buttons at the top right are a little narrower, to make room for the new one.
+
 ## 1.6.2 (2027-01-01)
 Reliability only: nothing looks or behaves differently on purpose. Each fix has a test that failed before it. Checked on a computer and, for the most part, during one night on a Thor.
 - **Fixed, captures:** a tile could be started twice, and the forgotten program kept filming without being seen, which could leave every tile without a picture. Remote control no longer leaves before its capture has stopped, tiles no longer stay frozen after remote control went back to the top screen, a slow first download of the video part is not killed any more, and the bottom screen is not filmed while the top one restarts. Remote control is never cut off while it films if that can be avoided: gamescope can crash, and take the game with it. When a frozen program has to be killed, gamescope is paused first: on a Thor, that ended a crash seen once in four kills.

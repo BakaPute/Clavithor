@@ -60,7 +60,7 @@ Dans **Réglages → Lumières**, confie les lumières à OmniThor. Tu changes d
 
 - images par seconde et charge de chaque cœur
 - puce graphique, mémoire, stockage
-- températures et vitesse du ventilateur
+- températures, vitesse et puissance du ventilateur
 - autonomie restante, et une flèche qui dit si la batterie se charge ou se vide
 
 C'est la première page au réveil de l'écran. Tu peux en choisir une autre.
@@ -118,6 +118,7 @@ La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page es
 - **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
 - **Carte** : la mini-carte déjà découpée dans **Accès → Carte** ; si elle n'existe pas encore, tu la découpes et elle est retenue aux deux endroits
 - **Écran du haut** : n'importe quel autre morceau du jeu, en direct, et touchable si tu veux
+- **Infos** 🆕 : jusqu'à douze mesures de la console dans une case (températures, FPS, batterie, ventilateur, heure…), aussi grandes que la case le permet
 - **Macro** : enregistre ta suite **à l'écran** ou **avec les vrais boutons** de la Thor (le jeu ne les reçoit pas pendant ce temps, sauf si tu le demandes), puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
 - **Autre** : menu Steam, menu rapide, son, pages d'OmniThor
 
@@ -240,7 +241,10 @@ Au même endroit, **Enregistrer tous mes réglages** les met dans un seul fichie
 **Dix couleurs, sept thèmes, des coins droits ou très ronds.** Et les raccourcis que tu veux au-dessus du pavé.
 
 - cinq langues : français, anglais, espagnol, allemand, italien, choisies d'après Steam
-- écran éteint au démarrage et après 30 s sans toucher, rallumé d'un doigt (durées réglables)
+- écran éteint au démarrage et après 30 s sans toucher, en fondu, rallumé d'un doigt (durées réglables)
+- **garder allumé** 🆕 : le soleil en haut de chaque page empêche l'écran du bas de s'éteindre tout seul. Sans toucher, la page s'assombrit pour ménager la dalle
+- **écran toujours allumé** 🆕 (**Réglages → Écran**) : heure, batterie, températures, FPS, jeu en cours… en gris sur fond noir quand l'écran est éteint. Désactivé au départ
+- luminosité des deux écrans, la même que dans Steam et Armada Control 🆕
 
 <br clear="both">
 

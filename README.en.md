@@ -52,7 +52,7 @@ In **Settings → Lights**, hand the lights to OmniThor. Changed your mind? Arma
 
 - frame rate and load of each core
 - GPU, memory, storage
-- temperatures and fan speed
+- temperatures, fan speed and power
 - remaining battery time, and an arrow telling whether it charges or drains
 
 It is the first page when the screen wakes up. You can pick another one.
@@ -109,6 +109,7 @@ The area is remembered for each game. The capture only runs while the page is sh
 - **Touch**: a mini trackpad, a point or an area of the top screen
 - **Map**: the minimap already cut out in **Quick → Map**; if there is none yet, you cut it out and it is kept in both places
 - **Top screen**: any other part of the game, live, and touchable if you like
+- **Stats** 🆕: up to twelve readings of the console in one tile (temperatures, FPS, battery, fan, time…), as large as the tile allows
 - **Macro**: record your sequence **on screen** or **with the Thor's real buttons** (the game does not get them meanwhile, unless you ask), then adjust each step and each delay. Once, while held, or in a loop
 - **Other**: Steam menu, quick menu, sound, OmniThor pages
 
@@ -217,7 +218,10 @@ On the page, **Share → Saves**: copy a game's saves, keep them on your PC, and
 **Ten colours, seven themes, square or very round corners.** And the shortcuts you want above the trackpad.
 
 - five languages: English, French, Spanish, German and Italian, following Steam's
-- screen off at boot and after 30 s without a touch, back with a finger (delays can be changed)
+- screen off at boot and after 30 s without a touch, with a fade, back with a finger (delays can be changed)
+- **keep on** 🆕: the sun at the top of every page stops the bottom screen from turning off by itself. Left alone, the page dims to spare the panel
+- **always-on display** 🆕 (**Settings → Screen**): time, battery, temperatures, FPS, current game… in grey on black while the screen is off. Off at first
+- brightness of both screens, the same as in Steam and Armada Control 🆕
 
 <br clear="both">
 
