@@ -71,6 +71,16 @@ def test_only_one_pointer_touches_the_bottom_screen():
     assert [(m["p"], m["x"]) for m in said if m["t"] == "touch"] == [("down", 0.5), ("move", 0.6), ("up", 0.6)]
 
 
+@pytest.mark.parametrize("lost", ['fire(win, "blur", {})', 'fire(b, "lostpointercapture", {pointerId: 1})'])
+def test_the_bottom_screen_answers_again_after_a_touch_whose_end_was_lost(lost):
+    """The PC was locked, or a window took the mouse: the browser never says the button went up. A finger then gets a new number."""
+    said = run("""const b = $("bottom").on;
+      fire(b, "pointerdown", {pointerId: 1}); LOST; fire(b, "pointerdown", {pointerId: 2, clientX: 10}); fire(b, "pointerup", {pointerId: 2, clientX: 10});
+      """.replace("LOST", lost))
+    assert [m["p"] for m in said if m["t"] == "touch"][-2:] == ["down", "up"]
+    assert [m.get("p", m["t"]) for m in said] in (["down", "release", "down", "up"], ["down", "up", "down", "up"])
+
+
 def test_the_page_says_it_is_there_while_something_is_held():
     said = run("""const tick = () => timers.forEach(f => f()), t = $("top").on; $("drag").checked = false; direct = true;
       tick(); fire(win, "keydown", {code: "KeyW"}); tick(); fire(win, "keyup", {code: "KeyW"}); tick();

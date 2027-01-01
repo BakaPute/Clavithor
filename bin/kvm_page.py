@@ -429,7 +429,7 @@ function onKey(e, down) {
 }
 addEventListener("keydown", e => onKey(e, true));
 addEventListener("keyup", e => onKey(e, false));
-const releaseAll = () => { held.clear(); fingering = false; send({t: "release"}); };
+const releaseAll = () => { held.clear(); fingering = false; touching = null; send({t: "release"}); };
 addEventListener("blur", releaseAll);
 document.addEventListener("visibilitychange", () => document.hidden && releaseAll());
 document.querySelectorAll("header button, #panel button").forEach(b => b.addEventListener("mouseup", () => b.blur()));
@@ -579,7 +579,7 @@ bottom.addEventListener("pointerdown", e => {
   touching = e.pointerId; bottom.setPointerCapture(e.pointerId); send({t: "touch", p: "down", ...inside(bottom, e)});
 });
 bottom.addEventListener("pointermove", e => touching === e.pointerId && send({t: "touch", p: "move", ...inside(bottom, e)}));
-for (const type of ["pointerup", "pointercancel"]) bottom.addEventListener(type, e => { if (touching === e.pointerId) { touching = null; send({t: "touch", p: "up", ...inside(bottom, e)}); } });
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) bottom.addEventListener(type, e => { if (touching === e.pointerId) { touching = null; send({t: "touch", p: "up", ...inside(bottom, e)}); } });
 
 /* Boutons */
 let lastSound = {}, soundWarned = false;
