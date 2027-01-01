@@ -576,9 +576,12 @@ class ThorApp:
         self._update_screen_off(time.time())
         if not self.touch_stop.is_set():
             self._refresh_cursor_status()
-            self._redraw_if_on()
+            self._redraw_tick()
             return True
         return False
+
+    def _redraw_tick(self) -> None:
+        self._redraw_if_on()
 
     def _redraw_if_on(self) -> bool:
         """A black screen is not drawn again."""

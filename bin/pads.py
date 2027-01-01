@@ -1,8 +1,8 @@
 """Les cases qu'on place soi-même sur l'écran du bas, pour tous les jeux ou pour un seul. Sans dessin.
 
 La grille est fine (24 × 16) : une case se pose et s'étire presque où l'on veut, par exemple sur une image d'inventaire.
-Une case fait des actions (voir pad_items), joue une macro, montre un morceau de l'écran du haut, ou sert de stick ou de
-pavé tactile."""
+Une case fait des actions (voir pad_items), joue une macro, montre un morceau de l'écran du haut ou des mesures de la
+console (voir measures), ou sert de stick ou de pavé tactile."""
 from __future__ import annotations
 
 import copy
@@ -12,6 +12,7 @@ import threading
 import time
 
 import atomic_json
+import measures
 import mirror
 import pad_items
 
@@ -20,7 +21,7 @@ SMALL, USUAL = 2, 4       # côté le plus petit, et celui d'une case neuve
 MAX_TILES, MAX_ITEMS, MAX_STEPS, MAX_NAME, MAX_MAPS = 60, 8, 200, 24, 3
 HOW = ("hold", "toggle")                # maintenue tant qu'on appuie, verrouillée d'un toucher à l'autre
 REPEATS = ("once", "hold", "toggle")    # macro : une fois, tant qu'on appuie, en boucle jusqu'au prochain toucher
-KINDS = ("act", "macro", "map", "stick", "pad", "area")
+KINDS = ("act", "macro", "map", "stick", "pad", "area", "info")
 WAIT_MAX = 10_000
 STYLES = ("solid", "glass", "line", "bare")  # l'aspect des cases, surtout sur un fond
 
@@ -57,6 +58,8 @@ def clean_tile(raw) -> dict | None:
         tile["steps"], tile["repeat"] = _steps(raw.get("steps")), raw.get("repeat") if raw.get("repeat") in REPEATS else "once"
     elif kind == "stick":
         tile["side"] = "R" if raw.get("side") == "R" else "L"
+    elif kind == "info":
+        tile["show"] = measures.clean(raw.get("show"))
     elif kind in ("map", "area"):
         tile["box"] = mirror.clean_box(raw.get("box"))
         if kind == "map":

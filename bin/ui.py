@@ -25,6 +25,7 @@ import game_info
 import i18n
 import keyboard_layout
 import kvm_gamescope
+import measures
 import history
 import kvm_control
 import page_map
@@ -744,7 +745,11 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def _watch_dash(self) -> None:
         """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
-        self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
+        parts = measures.parts(self._info_keys() or ())  # pour les cases « Infos » à l'écran
+        if parts:
+            self.dash.set_active(True, parts)
+        else:
+            self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
         self.game.show(self.mode == "game" and not self.screen_off and not self.ui_hidden)
         self._watch_map()
         self._watch_tiles()

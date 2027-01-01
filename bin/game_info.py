@@ -212,8 +212,12 @@ class Session:
             self.battery = None
         return report
 
+    def played(self) -> float | None:
+        """Secondes de jeu, sans les veilles. None sans jeu."""
+        return self.last - self.start - self.asleep if self.appid else None
+
     def _report(self) -> dict | None:
-        played = self.last - self.start - self.asleep if self.appid else 0.0
+        played = self.played() or 0.0
         if played < MIN_SESSION_S:
             return None
         ordered = sorted(self.fps)

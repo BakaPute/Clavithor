@@ -38,6 +38,7 @@ TYPES = (("keyboard", "Clavier", "Lettres, chiffres, F1 à F12, Ctrl, Alt…", "
          ("touch", "Tactile", "Pavé tactile, point ou zone du haut", "top"),
          ("map", "Carte", "La mini-carte du jeu", "windows"),
          ("view", "Écran du haut", "N'importe quel morceau du jeu, en direct", "camera"),
+         ("info", "Infos", "Températures, FPS, batterie, heure…", "dash"),
          ("macro", "Macro", "Une suite d'appuis, enregistrée ou montée", "play"),
          ("other", "Autre", "Raccourcis, son, pages d'OmniThor", "quick"))
 MIXED = ("keyboard", "keypad", "mouse", "pad", "other")  # ceux qui se combinent

@@ -85,6 +85,7 @@ class FrameMeter:
         self.samples: deque = deque(maxlen=8)  # (instant, fps)
         self._thread = None
         self._libc = None
+        self.pause = 0.35  # entre deux lectures ; plus long quand on regarde de loin en loin
 
     def start(self) -> None:
         self.active.set()
@@ -138,7 +139,7 @@ class FrameMeter:
                 time.sleep(3.0)
                 continue
             self.poll(queue)
-            time.sleep(0.35)
+            time.sleep(self.pause)
 
 
 class GpuLoad:
@@ -184,16 +185,26 @@ class DashStats:
         self._active = threading.Event()
         self._thread = None
         self._cores: dict = {}
+        self._asked: tuple = (None, 1.0)  # (ce qu'il faut mesurer ou None pour tout, période)
+        self._soon = 0                    # mesures à prendre vite : une charge se calcule entre deux
+        self._wake = threading.Event()
 
-    def set_active(self, on: bool) -> None:
-        if on == self._active.is_set():
+    def set_active(self, on: bool, parts: frozenset | None = None, every: float = 1.0) -> None:
+        """parts : seulement ces mesures (gpu, fps, fan, left, disk, net, uptime) ; None : toutes, pour la page Infos."""
+        if on == self._active.is_set() and (not on or (parts, every) == self._asked):
             return
         if not on:
             self._active.clear()
             self.frames.stop()
             return
+        self._asked, self._soon = (parts, every), 2
         self._active.set()
-        self.frames.start()
+        self._wake.set()
+        if parts is None or "fps" in parts:
+            self.frames.pause = 0.35 if every <= 1.0 else FPS_STALE_S / 2
+            self.frames.start()
+        else:
+            self.frames.stop()
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name="dash-stats", daemon=True)
             self._thread.start()
@@ -216,45 +227,66 @@ class DashStats:
             return []
         return loads
 
-    def sample(self, base: dict) -> None:
+    def sample(self, base: dict, parts: frozenset | None = None) -> None:
         """base : les mesures déjà prises par HardwareStats (températures, charge, batterie)."""
+        if parts is not None:
+            takers = {"gpu": lambda: {"gpu_load": self.gpu.read(time.monotonic())}, "fps": lambda: {"fps": self.frames.read()}, "disk": self._disk,
+                      "fan": lambda: dict(zip(("fan_rpm", "fan_pct"), fan())), "left": lambda: self._left(base), "net": self._net, "uptime": self._uptime}
+            self.data = {key: value for part in parts for key, value in takers[part]().items()}
+            return
         data = {"cores": self.cores(), "gpu_load": self.gpu.read(time.monotonic()), "fps": self.frames.read()}
         top = _read_int(f"{GPU_PATH}/max_freq")
         data["gpu_max_mhz"] = top // 1_000_000 if top else None
-        try:
-            disk = shutil.disk_usage(os.path.expanduser("~"))
-            data["disk_free"], data["disk_total"] = disk.free, disk.total
-        except OSError:
-            data["disk_free"] = data["disk_total"] = None
         data["fan_rpm"], data["fan_pct"] = fan()
-        now_c, full_c = _read_int(f"{BATTERY_PATH}/charge_now"), _read_int(f"{BATTERY_PATH}/charge_full")
-        current = abs(_read_int(f"{BATTERY_PATH}/current_now") or 0)
-        data["bat_hours"] = None
-        if now_c and current > 50_000 and base.get("bat_status") in ("Charging", "Discharging"):
-            left = (full_c or now_c) - now_c if base["bat_status"] == "Charging" else now_c
-            data["bat_hours"] = max(0.0, left / current)
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect(("192.0.2.1", 9))  # aucun paquet envoyé : donne l'adresse sur le réseau local
-                data["ip"] = s.getsockname()[0]
-        except OSError:
-            data["ip"] = None
-        try:
-            with open("/proc/uptime", encoding="ascii") as f:
-                data["uptime_s"] = float(f.read().split()[0])
-        except (OSError, ValueError, IndexError):
-            data["uptime_s"] = None
+        data.update(self._disk(), **self._left(base), **self._net(), **self._uptime())
         for key, ring in self.history.items():
             ring.append(data[key] if key in data else base.get(key))
         self.data = data
 
+    @staticmethod
+    def _disk() -> dict:
+        try:
+            disk = shutil.disk_usage(os.path.expanduser("~"))
+            return {"disk_free": disk.free, "disk_total": disk.total}
+        except OSError:
+            return {"disk_free": None, "disk_total": None}
+
+    @staticmethod
+    def _left(base: dict) -> dict:
+        now_c, full_c = _read_int(f"{BATTERY_PATH}/charge_now"), _read_int(f"{BATTERY_PATH}/charge_full")
+        current = abs(_read_int(f"{BATTERY_PATH}/current_now") or 0)
+        if now_c and current > 50_000 and base.get("bat_status") in ("Charging", "Discharging"):
+            left = (full_c or now_c) - now_c if base["bat_status"] == "Charging" else now_c
+            return {"bat_hours": max(0.0, left / current)}
+        return {"bat_hours": None}
+
+    @staticmethod
+    def _net() -> dict:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.0.2.1", 9))  # aucun paquet envoyé : donne l'adresse sur le réseau local
+                return {"ip": s.getsockname()[0]}
+        except OSError:
+            return {"ip": None}
+
+    @staticmethod
+    def _uptime() -> dict:
+        try:
+            with open("/proc/uptime", encoding="ascii") as f:
+                return {"uptime_s": float(f.read().split()[0])}
+        except (OSError, ValueError, IndexError):
+            return {"uptime_s": None}
+
     def _run(self) -> None:
         while True:
             self._active.wait()
+            self._wake.clear()
+            parts, every = self._asked
             try:
-                self.sample(self.source())
+                self.sample(self.source(), parts)
             except Exception:  # une mesure qui échoue ne doit pas arrêter les suivantes
                 pass
-            time.sleep(1.0)
+            self._soon = max(0, self._soon - 1)
+            self._wake.wait(min(1.0, every) if self._soon else every)
 
     source = staticmethod(dict)  # remplacé par HardwareStats.get_stats

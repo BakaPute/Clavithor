@@ -14,7 +14,9 @@ import time
 import gamepad
 import game_art
 import i18n
+import info_layout
 import kvm_files
+import measures
 import mirror
 import pad_items
 import pads
@@ -97,8 +99,10 @@ class PadsPage:
         self._tile: dict | None = None        # la case choisie sur la page
         self._tile_drag: list | None = None   # [doigt, case, "move" ou "size", x, y, place visée, a bougé]
         self._pad_fingers: dict[int, tuple] = {}  # doigt -> (case, x, y, …) pour les cases qui suivent le doigt
+        self._info_seen: dict[int, list] = {}  # case « Infos » -> ce qu'elle montre
+        self._tiles_full = 0.0                # dernier dessin de toute la page
         self._draft: dict | None = None       # la case en cours de réglage : {"tile", "to"} ; to = l'originale, ou None
-        self._sheet = ""                      # "", types, items, macro, touch, zone, name, back
+        self._sheet = ""                      # "", types, items, macro, touch, zone, name, back, info
         self._category = "keyboard"
         self._insert = False                  # on choisit des touches pour les ajouter à la macro
         self._combo: list[str] = []
@@ -243,7 +247,7 @@ class PadsPage:
         return pad_items.label(item, self._key_name, i18n.tr)
 
     def _tile_title(self, t: dict) -> str:
-        if t["name"] or t["kind"] == "map":
+        if t["name"] or t["kind"] in ("map", "info"):
             return t["name"]
         if t["kind"] == "act" and pad_items.ready_name(t["items"]):
             return i18n.tr(pad_items.ready_name(t["items"]))
@@ -351,6 +355,8 @@ class PadsPage:
             self._pick("view" if tile["own"] else "map", box)
         elif kind == "area":
             self._pick(kind, tile["box"])
+        elif kind == "info":
+            self._open_sheet("info", tile)
         else:
             self._open_sheet("touch" if kind == "pad" else "types")
 
@@ -403,6 +409,9 @@ class PadsPage:
             self._sheet = "touch"
         elif key == "macro":
             self._open_macro()
+        elif key == "info":
+            self._draft["tile"].update(kind="info", show=[])
+            self._sheet = "info"
         else:
             self._category, self._sheet = key, "items"
         self.update_mode_bounds()
@@ -488,6 +497,89 @@ class PadsPage:
             self._combo.append(items[0])
         else:
             self.say("Huit touches au plus en même temps")
+
+    # -- écran : mesures de la console ----------------------------------------------------------------------
+    def _measures_now(self) -> dict:
+        session = getattr(self.game, "session", None)
+        return {**self.stats.get_stats(), **self.dash.data, "played_s": session.played() if session else None, "game": self.game.data["name"]}
+
+    def _info_keys(self) -> list[str] | None:
+        """Les mesures que la page montre en ce moment."""
+        if not self._pads_on():
+            return None
+        if self._sheet:
+            return self._draft["tile"].get("show") if self._sheet == "info" else None
+        return [key for t in self._layout()["tiles"] if t["kind"] == "info" for key in t["show"]]
+
+    def _sheet_info(self) -> list:
+        Widget, show = U.Widget, self._draft["tile"]["show"]
+        step, high = (U.W - 2 * U.M + 10) / 4, 92.0
+        out = [Widget("info_" + key, U.M + (i % 4) * step, 316 + (i // 4) * high, step - 10, high - 10, "segment", m.name,
+                      lambda key=key: self._flip_measure(key), lambda key=key: key in show) for i, (key, m) in enumerate(measures.ALL.items())]
+        return out + [Widget("info_back", U.M, 888, 300, 70, "button", "Retour", self._info_back),
+                      Widget("info_clear", U.M + 310, 888, 300, 70, "button", "Effacer", show.clear),
+                      Widget("info_ok", U.W - U.M - 592, 888, 592, 70, "primary", "Valider", self._keep_info)]
+
+    def _flip_measure(self, key: str) -> None:
+        show = self._draft["tile"]["show"]
+        if key in show:
+            show.remove(key)
+        elif measures.clean([*show, key]) == show:
+            self.say("Douze mesures au plus dans une case")
+        else:
+            show.append(key)
+
+    def _info_back(self) -> None:
+        if self._draft["to"] is None:
+            self._draft["tile"].update(kind="act")
+            self._sheet = "types"
+        else:
+            self._close_sheet()
+
+    def _keep_info(self) -> None:
+        if not self._draft["tile"]["show"]:
+            self.say("Choisis au moins une mesure")
+            return
+        self._keep_draft()
+
+    def _draw_sheet_info(self, cr) -> None:
+        """La case telle qu'elle sera, à sa taille tant qu'elle tient ici."""
+        tile = self._draft["tile"]
+        _, _, w, h = self._tile_box(tile)
+        w, h = min(w, 760.0), min(h, 196.0)
+        x, y = U.W - U.M - w, 92 + (196 - h) / 2
+        U.text(cr, "MESURES DE LA CASE", U.M + 8, 112, 20, U.SUB, "l")
+        for i, line in enumerate(("Touche celles que tu veux voir,", "dans l'ordre où elles doivent s'afficher.")):
+            U.text(cr, line, U.M + 8, 160 + i * 36, 24, U.TXT, "l", False, max_w=420)
+        U.rrect(cr, x, y, w, h, 18)
+        cr.set_source_rgb(*U.CARD)
+        cr.fill_preserve()
+        cr.set_source_rgb(*U.LINE)
+        cr.set_line_width(2)
+        cr.stroke()
+        if tile["show"]:
+            self._draw_info(cr, tile, x, y, w, h, U.TXT, False, True)
+
+    def _tick_infos(self) -> None:
+        """Seulement les cases dont une mesure a changé."""
+        data, seen = self._measures_now(), {}
+        for tile in self._layout()["tiles"]:
+            if tile["kind"] == "info":
+                seen[id(tile)] = measures.read(tile["show"], data)
+                if seen[id(tile)] != self._info_seen.get(id(tile)):
+                    self._redraw_tile(tile)
+        self._info_seen = seen
+
+    def _redraw_tick(self) -> None:
+        """Chaque seconde. Sur la page Touches, seuls l'heure et les cases qui changent sont redessinés ; le reste l'est
+        toutes les dix secondes (burn_in.py déplace l'image peu à peu)."""
+        now = time.monotonic()
+        if self._pads_on() and not self._sheet and not self._pads_edit and self.notice_until <= self._tiles_full and now - self._tiles_full < 10.0:
+            self.drawing_area.queue_draw_area(0, 0, int(U.W), int(U.TOP_H))
+            self._tick_infos()
+            return
+        self._tiles_full = now
+        self._redraw_if_on()
 
     # -- écran : macro ------------------------------------------------------------------------------------
     def _open_macro(self) -> None:
@@ -867,7 +959,8 @@ class PadsPage:
                 self._edit_down(tid, x, y, cx, cy, tiles, tile)
             return True
         if tile is not None:
-            self._haptic()
+            if tile["kind"] != "info":
+                self._haptic()
             self._play_down(tid, tile, x, y)
         return True
 
@@ -897,6 +990,8 @@ class PadsPage:
 
     def _play_down(self, tid: int, tile: dict, x: float, y: float) -> None:
         kind = tile["kind"]
+        if kind == "info":  # elle montre, elle ne fait rien
+            return
         self.player.down(tid, tile)
         if kind in ("stick", "pad"):
             self._pad_fingers[tid] = (tile, x, y, time.monotonic(), x, y)
@@ -1055,8 +1150,12 @@ class PadsPage:
                      ("Place ici tes propres cases : touches, boutons de manette, macros, carte…", "Touche « Modifier » pour commencer."))
             for i, line in enumerate(lines):
                 U.text(cr, line, U.W / 2, 440 + i * 52, 28, U.SUB, bold=False, max_w=U.W - 120)
+        left, top, right, bottom = cr.clip_extents()
         for tile in sorted(layout["tiles"], key=lambda t: t is self._tile):  # la case choisie par-dessus : sa poignée dépasse
             shown = drag[5] if drag and drag[1] is tile and drag[6] else tile
+            x, y, w, h = self._tile_box(shown)
+            if x > right + 24 or y > bottom + 24 or x + w < left - 24 or y + h < top - 24:
+                continue  # une autre case est seule redessinée
             self._draw_tile(cr, tile, shown, layout)
 
     def _draw_back(self, cr, name: str) -> None:
@@ -1101,7 +1200,11 @@ class PadsPage:
         ink = (0.01, 0.10, 0.13) if on and style in ("solid", "glass", "line") else U.TXT
         if tile["kind"] == "stick":
             self._draw_stick(cr, tile, x, y, w, h)
-        title = self._tile_title(tile)
+        if tile["kind"] == "info":
+            self._draw_info(cr, tile, x, y, w, h, ink, bool(layout["back"] and style != "solid"), editing)
+            title = ""
+        else:
+            title = self._tile_title(tile)
         if title and not (tile["kind"] == "stick" and not tile["name"]):
             at = y + h - 20 if tile["kind"] in ("map", "stick") else y + h / 2
             size = 20 if tile["kind"] in ("map", "stick") else max(17, min(34, h * 0.36))
@@ -1122,6 +1225,55 @@ class PadsPage:
                 cr.move_to(x + w - 4 + d + 6, y + h - 4 - 7)
                 cr.line_to(x + w - 4 - 7, y + h - 4 + d + 6)
             cr.stroke()
+
+    def _draw_info(self, cr, tile, x, y, w, h, ink, outlined: bool, editing: bool) -> None:
+        """Les mesures, aussi grandes que la case le permet. Trop petite, elle montre les premières, lisibles."""
+        def write(s, at, line, size, color, align="c", bold=True):
+            if outlined:
+                for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                    U.text(cr, s, at + dx, line + dy, size, (0, 0, 0), align, bold)
+            U.text(cr, s, at, line, size, color, align, bold)
+
+        if tile["name"] and h > 120:
+            size = max(16, min(26, h * 0.12))
+            if outlined:
+                for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                    U.text(cr, tile["name"], x + w / 2 + dx, y + 8 + size / 2 + dy, size, (0, 0, 0), max_w=w - 20)
+            U.text(cr, tile["name"], x + w / 2, y + 8 + size / 2, size, U.SUB, max_w=w - 20)
+            y, h = y + size + 8, h - size - 8
+        found = measures.read(tile["show"], self._measures_now())
+        plan = info_layout.plan(w - 12, h - 8, [(s.value, s.unit, s.label) for s in found], lambda s, bold: self._wide(cr, s, bold))
+        for shown, cell in zip(found, plan.cells):
+            color = ink
+            if shown.tint and shown.value != measures.NONE:
+                number = int(shown.value.rstrip(" %°"))
+                color = U.heat(number) if shown.tint == "heat" else U.RED if number <= 20 else ink
+            if color == U.TXT:
+                color = ink
+            cx, cy = x + 6 + cell.x + cell.w / 2, y + 4 + cell.y + cell.h / 2
+            unit = shown.unit if cell.unit else ""
+            value_w = self._wide(cr, shown.value, True) * plan.size
+            unit_w = (self._wide(cr, unit, False) * cell.unit + plan.size * 0.18) if unit else 0.0
+            if plan.beside:
+                left = cx - cell.w / 2 + 8
+                write(shown.label, left, cy, plan.label, U.SUB, "l", False)
+                right = cx + cell.w / 2 - 8
+                write(shown.value, right - unit_w, cy, plan.size, color, "r")
+            else:
+                write(shown.label, cx, cy - plan.size * 0.42 - 2, plan.label, U.SUB, "c", False)
+                right, cy = cx + (value_w + unit_w) / 2, cy + plan.label * 0.5 + 2
+                write(shown.value, right - unit_w, cy, plan.size, color, "r")
+            if unit:
+                write(unit, right, cy + plan.size * 0.36 - cell.unit * 0.36, cell.unit, U.SUB, "r", False)
+        if editing and len(plan.cells) < len(found):
+            U.text(cr, f"+{len(found) - len(plan.cells)}", x + 10, y + h - 12, 18, self.accent, "l")
+
+    @staticmethod
+    def _wide(cr, s: str, bold: bool) -> float:
+        """Largeur d'un texte, pour une taille de 1."""
+        cr.select_font_face("Sans", U.cairo.FONT_SLANT_NORMAL, U.cairo.FONT_WEIGHT_BOLD if bold else U.cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(100)
+        return cr.text_extents(i18n.tr(s)).x_advance / 100
 
     def _draw_stick(self, cr, tile, x, y, w, h) -> None:
         reach, cx, cy = min(w, h) * 0.38, x + w / 2, y + h / 2
