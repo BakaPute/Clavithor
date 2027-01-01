@@ -115,6 +115,8 @@ The area is remembered for each game. The capture only runs while the page is sh
 
 Everything combines: `Ctrl + A`, or left stick up + X. On the page, **drag a tile to move it, pull its corner to resize it**, rename or duplicate it. **Each game has its own tiles**; **Edit → Copy from a game** takes those of another. During a game the page stays lit.
 
+<div align="center"><img src="docs/images/stats-tiles.png" width="600" alt="On a real Thor set to French: Stats tiles of every size, with temperatures, fan, FPS, battery and time"></div>
+
 <div align="center"><img src="docs/images/en/pads-back.png" width="860" alt="Choosing a background, and tiles placed on an inventory picture"></div>
 
 **A background behind your tiles**: open the game's inventory, **Background and look → Capture the top screen**, and place your tiles on it. A Steam screenshot or a picture sent from the web page works too.
@@ -222,6 +224,10 @@ On the page, **Share → Saves**: copy a game's saves, keep them on your PC, and
 - **keep on** 🆕: the sun at the top of every page stops the bottom screen from turning off by itself. Left alone, the page dims to spare the panel
 - **always-on display** 🆕 (**Settings → Screen**): time, battery, temperatures, FPS, current game… in grey on black while the screen is off. Off at first
 - brightness of both screens, the same as in Steam and Armada Control 🆕
+
+<br clear="both">
+
+<div align="center"><img src="docs/images/always-on.png" width="600" alt="On a real Thor set to French: the always-on display, with the time, date and battery in grey on black"></div>
 
 <br clear="both">
 

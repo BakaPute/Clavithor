@@ -124,6 +124,8 @@ La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page es
 
 Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **fais glisser une case pour la déplacer, tire son coin pour l'agrandir**, renomme-la ou duplique-la. **Chaque jeu a ses cases** ; **Modifier → Reprendre d'un jeu** copie celles d'un autre. Pendant une partie, la page reste allumée.
 
+<div align="center"><img src="docs/images/stats-tiles.png" width="600" alt="Sur une vraie Thor : des cases Infos de toutes les tailles, avec températures, ventilateur, FPS, batterie et heure"></div>
+
 <div align="center"><img src="docs/images/pads-back.png" width="860" alt="Le choix du fond, et des cases posées sur une image d'inventaire"></div>
 
 **Un fond derrière tes cases** : ouvre l'inventaire du jeu, **Fond et aspect → Prendre l'écran du haut**, et pose tes cases dessus. Une capture Steam ou une image envoyée depuis la page web marchent aussi.
@@ -245,6 +247,10 @@ Au même endroit, **Enregistrer tous mes réglages** les met dans un seul fichie
 - **garder allumé** 🆕 : le soleil en haut de chaque page empêche l'écran du bas de s'éteindre tout seul. Sans toucher, la page s'assombrit pour ménager la dalle
 - **écran toujours allumé** 🆕 (**Réglages → Écran**) : heure, batterie, températures, FPS, jeu en cours… en gris sur fond noir quand l'écran est éteint. Désactivé au départ
 - luminosité des deux écrans, la même que dans Steam et Armada Control 🆕
+
+<br clear="both">
+
+<div align="center"><img src="docs/images/always-on.png" width="600" alt="Sur une vraie Thor : l'écran toujours allumé, avec l'heure, la date et la batterie en gris sur fond noir"></div>
 
 <br clear="both">
 

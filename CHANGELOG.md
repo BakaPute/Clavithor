@@ -2,7 +2,7 @@
 
 Dates are 2026 and 2027. The project was called Touch Master until 2026-10-07. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
 
-## 1.7.0 (not released yet)
+## 1.7.0 (2027-01-01)
 - **Fixed, brightness:** a brightness set on the bottom screen was lost after sleep or a restart. In Game Mode the top one is now set through Steam, which keeps it, and OmniThor shows the same number as Steam. The bottom one was ignored by Armada while its "Sync Brightness" was on: **Quick → Shortcuts** has a **Sync** switch that follows that setting both ways, and setting the bottom brightness turns the sync off, with a message. Without the Decky panel, the top screen is still set directly, as before.
 - **Added, Stats page:** the fan's power in %, next to its speed.
 - **Added:** a button at the top of every page keeps the bottom screen on. The choice is remembered, the off button still works, and the page dims when it would have turned off, to spare the OLED panel. Sleep is not prevented.
