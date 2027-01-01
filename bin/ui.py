@@ -99,6 +99,7 @@ CAT_W = 300.0
 PANE_X = M * 2 + CAT_W
 PANE_W = W - PANE_X - M
 PANE_TOP, PANE_BOTTOM = 102.0, 948.0
+FADE_S, FADE_MS = 0.5, 33  # l'écran du bas s'éteint en fondu
 DRAG_PX = 16.0  # en deçà, c'est un toucher ; au-delà, un glissement
 WAKE_PAGES = (("dash", "Infos"), ("game", "Jeu"), ("trackpad", "Pavé"), ("keyboard", "Clavier"), ("quick", "Raccourcis"),
               ("pads", "Touches"), ("map", "Carte"), ("last", "La dernière utilisée"))
@@ -419,6 +420,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self.prefs = read_prefs(PREFS_PATH, self.prefs)
         self._apply_language()
         apply_theme(self.prefs["theme"], self.prefs["corners"])
+        self._fade: tuple | None = None           # (image de la page, début) pendant l'extinction
         self._scroll, self._content_h = 0.0, 0.0  # page Réglages
         self._open: str | None = None             # liste déroulée
         self._reveal = False
@@ -479,6 +481,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._started = True
 
     def _wake_screen(self) -> None:
+        self._fade = None  # un fondu en cours s'arrête là
         super()._wake_screen()
         if self._started:
             try:
@@ -642,9 +645,41 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def blank_now(self) -> None:
         with self.input_lock:
-            self.screen_off = True
+            lit, self.screen_off = not self.screen_off, True
             self._end_key_press()
             self._send_keys(self.mods.release_all())  # comme « Masquer » : plus rien ne montrerait un Ctrl resté enfoncé
+            self._pads_release()
+            if lit:
+                self._start_fade()
+
+    def _start_fade(self) -> None:
+        """La page est dessinée une seule fois, puis cette image s'assombrit : un doigt posé entre-temps la garde allumée."""
+        try:
+            page = cairo.ImageSurface(cairo.FORMAT_RGB24, W, H)
+            self.screen_off = False  # la page telle qu'on la voyait
+            try:
+                self._draw_page(cairo.Context(page))
+            finally:
+                self.screen_off = True
+        except Exception as err:  # s'éteindre compte plus que le fondu
+            self.logger.log(core.DebugCode.ERR_TOUCH_READ, f"fade: {type(err).__name__}: {err}")
+            self._faded()
+            return
+        self._fade = (page, time.monotonic())
+        GLib.timeout_add(FADE_MS, self._fade_step)
+
+    def _fade_step(self) -> bool:
+        if self._fade is None:
+            return False
+        going = time.monotonic() - self._fade[1] < FADE_S
+        if not going:
+            self._fade = None
+            self._faded()
+        self.drawing_area.queue_draw()
+        return going
+
+    def _faded(self) -> None:
+        """L'écran vient de devenir noir."""
 
     def update_mode_bounds(self) -> None:
         if self.mode == "split" or self.mode == "pads" and self._sheet:
@@ -1942,8 +1977,15 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         cr.set_source_rgb(0, 0, 0)
         cr.paint()
         self._watch_dash()
-        if self.screen_off:
-            return True
+        fade = self._fade
+        if fade:
+            cr.set_source_surface(fade[0], 0, 0)
+            cr.paint_with_alpha(max(0.0, 1.0 - (time.monotonic() - fade[1]) / FADE_S))
+        elif not self.screen_off:
+            self._draw_page(cr)
+        return True
+
+    def _draw_page(self, cr: cairo.Context) -> None:
         now = time.monotonic()
         dx, dy = self.burn_in.get_orbital_offset(now)
         cr.save()
@@ -1952,7 +1994,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         if self.mode == "map" and self._map_full and not self.ui_hidden:
             self._draw_map(cr)
             cr.restore()
-            return True
+            return
         if not self.ui_hidden:
             self._draw_top(cr)
             if self.mode == "trackpad":
@@ -1990,7 +2032,6 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         if not self.ui_hidden:
             self._draw_key_preview(cr)
         cr.restore()
-        return True
 
     def _draw_pane(self, cr, widgets: list) -> None:
         cr.save()

@@ -98,6 +98,7 @@ def make(tmp_path, mode="pads"):
     app.prefs = {"input_page": "trackpad", "chips": [], "rec_shared": False, "dash_s": 0, "hide_s": 0, "blank_s": 30}
     app.kvm = types.SimpleNamespace(running=False, info={})
     app.game = types.SimpleNamespace(data={"appid": None, "name": None, "power": None, "games": []}, show=lambda on: None)
+    app._fade = None
     app.touch_fd, app._parser, app._lag_ms_max, app._last_contacts, app.touch_stop = -1, None, 0.0, (0, 0), threading.Event()
     app.notice, app.notice_until, app._confirm, app.lights = "", 0.0, ("", 0.0), {}
     app.dash = types.SimpleNamespace(set_active=lambda on: None)
