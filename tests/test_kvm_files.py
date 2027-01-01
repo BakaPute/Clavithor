@@ -131,6 +131,30 @@ def test_what_an_interrupted_transfer_left_is_removed(home):
     assert not old.exists() and new.exists() and mine.exists() and not (copies / ".omnithor-c.zip").exists()
 
 
+def test_turning_remote_control_off_leaves_no_half_sent_file_anywhere(tmp_path):
+    """Sent to an SD card: the program leaves without waiting for the thread that receives."""
+    import threading
+    started, end = threading.Event(), threading.Event()
+
+    def fill(f):
+        f.write(b"x" * 1000)
+        started.set()
+        end.wait(5)
+    one = threading.Thread(target=lambda: pytest.raises(OSError, kvm_files.arrive, str(tmp_path), "film.mkv", fill))
+    one.start()
+    started.wait(5)
+    try:
+        kvm_files.abandon()
+        assert list(tmp_path.iterdir()) == []
+    finally:
+        end.set()
+        one.join()
+    assert list(tmp_path.iterdir()) == []
+    kvm_files.arrive(str(tmp_path), "film.mkv", lambda f: None)
+    kvm_files.abandon()
+    assert [p.name for p in tmp_path.iterdir()] == ["film.mkv"]
+
+
 def test_a_name_in_another_encoding_does_not_block_its_folder(home):
     folder = home / "Downloads/OmniThor"
     folder.mkdir()

@@ -14,6 +14,7 @@ import zipfile
 
 MEDIA = ("/run/media", "/media")
 SHOWN = 2000
+_arriving: set[str] = set()  # les envois en cours
 _naming = threading.Lock()  # deux fichiers du même nom peuvent finir d'arriver ensemble
 SYSTEM_DIRS = {"DESKTOP", "DOWNLOAD", "PICTURES", "VIDEOS"}
 
@@ -49,6 +50,7 @@ def safe_name(name: str) -> str:
 def arrive(folder: str, name: str, fill) -> str:
     """Un fichier qui arrive : écrit à part par fill(fichier), et nommé seulement une fois complet. Rend son chemin."""
     fd, part = tempfile.mkstemp(prefix=".omnithor-", suffix=".part", dir=folder)
+    _arriving.add(part)
     try:
         with os.fdopen(fd, "wb") as f:
             fill(f)
@@ -58,8 +60,18 @@ def arrive(folder: str, name: str, fill) -> str:
             os.replace(part, path)
         return path
     finally:
+        _arriving.discard(part)
         if os.path.exists(part):
             os.remove(part)
+
+
+def abandon() -> None:
+    """Le programme s'en va : ce qui n'a pas fini d'arriver est effacé, sur une carte aussi."""
+    for part in list(_arriving):
+        try:
+            os.remove(part)
+        except OSError:
+            continue
 
 
 def sweep(older: float = 3600.0) -> None:

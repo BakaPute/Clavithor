@@ -588,6 +588,7 @@ def more_files() -> None:
 
 def leave(state) -> bool:
     """Relâche tout, puis attend que la capture soit arrêtée. Faux si elle ne s'arrête pas."""
+    kvm_files.abandon()
     if state.input:
         state.input.leave()
     ended = state.session.close(wait=True) if state.session else True
