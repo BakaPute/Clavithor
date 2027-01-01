@@ -22,14 +22,20 @@ import tuning  # noqa: E402
 
 
 def step(home: str, limiter) -> bool:
-    folder = os.path.join(home, ".config/omnithor")
     try:
         st = os.stat(home)
+        fd = os.open(os.path.join(home, ".config/omnithor"), os.O_RDONLY | os.O_DIRECTORY)
     except OSError:
         return False
-    served = [tuning.serve(os.path.join(folder, f"{name}-request.json"), os.path.join(folder, f"{name}-result.json"),
-                           (st.st_uid, st.st_gid), charge=limiter.do) for name in ("tuning", "charge")]
-    return any(served)
+    try:
+        if os.fstat(fd).st_uid != st.st_uid:  # un lien peut mener ailleurs : ne rien y lire ni écrire en administrateur
+            return False
+        folder = f"/proc/self/fd/{fd}"  # celui qu'on vient de vérifier, même si le lien change entre-temps
+        served = [tuning.serve(f"{folder}/{name}-request.json", f"{folder}/{name}-result.json",
+                               (st.st_uid, st.st_gid), charge=limiter.do) for name in ("tuning", "charge")]
+        return any(served)
+    finally:
+        os.close(fd)
 
 
 def lend_brightness(owner: int, path: str = "/etc/armada/bottom-screen-brightness", backlight: str = device.BOTTOM_BACKLIGHT) -> None:

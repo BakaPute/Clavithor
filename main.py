@@ -5,6 +5,7 @@ OmniThor Decky Plugin Backend with diagnostic logging, telemetry & quick control
 from __future__ import annotations
 
 import asyncio
+import errno
 import importlib.util
 import json
 import os
@@ -123,16 +124,25 @@ def _legacy():
     return module
 
 
-def _user_folder(folder: Path, owner) -> int:
-    """Ouvre un dossier de l'utilisateur, créé à son nom s'il manque. Refuse celui qu'un lien ferait tomber chez l'administrateur."""
+def _user_folder(folder: Path, owner, links: bool = True) -> int:
+    """Ouvre un dossier de l'utilisateur, créé à son nom s'il manque. Refuse celui qu'un lien ferait tomber chez l'administrateur,
+    même rangé dans le dossier de l'utilisateur : les modules de Decky y sont. links=False : refuse tout lien."""
+    linked = False
+
     def his(fd: int) -> bool:
-        return os.fstat(fd).st_uid == owner.st_uid or Path(os.readlink(f"/proc/self/fd/{fd}")).is_relative_to(HOME.resolve())
+        return not linked or os.fstat(fd).st_uid == owner.st_uid
 
     fd = os.open(HOME, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for name in folder.relative_to(HOME).parts:
             try:
-                inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+                try:
+                    inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                except OSError as err:
+                    if not links or err.errno not in (errno.ELOOP, errno.ENOTDIR):
+                        raise
+                    linked = True
+                    inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
             except FileNotFoundError:
                 if not his(fd):
                     raise PermissionError(f"{folder} : un lien mène hors des dossiers de l'utilisateur") from None
@@ -207,9 +217,10 @@ ADMIN = 0
 
 def _own_settings(settings: Path, owner) -> None:
     """Rend à l'utilisateur ce qui appartient à l'administrateur dans son dossier de réglages, sans jamais suivre un lien."""
-    if settings.is_symlink():
+    try:
+        folder = _user_folder(settings, owner, links=False)
+    except OSError:  # un lien en chemin : ce qu'il y a au bout n'est peut-être pas à lui
         return
-    folder = os.open(settings, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for name in (".", *os.listdir(folder)):
             if os.stat(name, dir_fd=folder, follow_symlinks=False).st_uid == ADMIN != owner.st_uid:
@@ -362,7 +373,11 @@ def _write_json_atomic(path, data, indent: int = 2) -> None:
 
 def _save_config(data: dict) -> None:
     try:
-        _write_json_atomic(CONFIG_PATH, data)
+        folder = _user_folder(CONFIG_PATH.parent, HOME.stat())
+        try:
+            _write_json_atomic(f"/proc/self/fd/{folder}/{CONFIG_PATH.name}", data)
+        finally:
+            os.close(folder)
     except Exception:
         pass
 

@@ -142,6 +142,59 @@ def test_the_administrator_never_gives_away_a_file_behind_a_link(tmp_path, modul
     assert "config.json" in [os.path.basename(str(p)) for p, _ in given]
 
 
+@pytest.mark.parametrize("linked", [".config", ".config/omnithor"])
+def test_a_link_to_the_administrator_s_folders_in_the_home_is_refused(tmp_path, module, monkeypatch, linked):
+    """Decky's plugins are in the home too, and belong to the administrator: owning them means running as administrator."""
+    from types import SimpleNamespace
+    given, plugins = [], module.HOME / "homebrew/plugins"
+    (plugins / "omnithor").mkdir(parents=True)
+    (plugins / "omnithor/main.py").write_text("à l'administrateur")
+    link = module.HOME / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(plugins if linked == ".config" else plugins / "omnithor")
+    mine = module.HOME.stat()
+    owner = SimpleNamespace(st_uid=mine.st_uid + 1, st_gid=mine.st_gid)        # ici, « root » est celui qui lance le test
+    monkeypatch.setattr(module, "ADMIN", mine.st_uid)
+    for name in ("chown", "fchown"):
+        monkeypatch.setattr(module.os, name, lambda *a, **how: given.append(a))
+    with pytest.raises(OSError):
+        os.close(module._user_folder(module.CONFIG_PATH.parent, owner))
+    module._own_settings(module.CONFIG_PATH.parent, owner)
+    assert given == [] and sorted(os.listdir(plugins / "omnithor")) == ["main.py"]
+
+
+def test_the_panel_never_saves_through_a_link_to_a_system_folder(tmp_path, module, monkeypatch):
+    from types import SimpleNamespace
+    system, settings = tmp_path / "etc", module.CONFIG_PATH.parent
+    system.mkdir(), settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.symlink_to(system)
+    mine, real = module.HOME.stat(), module.Path.stat
+    other = SimpleNamespace(st_uid=mine.st_uid + 1, st_gid=mine.st_gid, st_mode=mine.st_mode)
+    with monkeypatch.context() as m:
+        m.setattr(module.Path, "stat", lambda self, **how: other if self == module.HOME else real(self, **how))
+        module._save_config({"a": 1})
+    assert list(system.iterdir()) == []
+    settings.unlink()
+    settings.mkdir()
+    module._save_config({"a": 1})
+    assert json.loads(module.CONFIG_PATH.read_text()) == {"a": 1}
+
+
+def test_requests_in_a_folder_that_is_not_the_user_s_are_left_alone(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import root_service
+    system = tmp_path / "etc"
+    system.mkdir()
+    (system / "tuning-request.json").write_text("{}")
+    (tmp_path / ".config").mkdir()
+    (tmp_path / ".config/omnithor").symlink_to(system)
+    real = os.stat
+    other = SimpleNamespace(st_uid=real(tmp_path).st_uid + 1, st_gid=0)
+    monkeypatch.setattr(root_service.os, "stat", lambda path, **how: other if path == str(tmp_path) else real(path, **how))
+    assert not root_service.step(str(tmp_path), SimpleNamespace(do=None))
+    assert sorted(os.listdir(system)) == ["tuning-request.json"]
+
+
 @pytest.mark.parametrize("was_on", [True, False])
 def test_a_charge_test_cut_short_is_finished_at_the_next_start(tmp_path, was_on):
     """Decky restarted in the middle of the test: the limit must come back, and the screen must not say « running » forever."""
