@@ -1,8 +1,8 @@
 # Changelog
 
-Dates are 2026. The project was called Touch Master until 2026-10-07. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
+Dates are 2026 and 2027. The project was called Touch Master until 2026-10-07. 0.1.0 to 0.2.0 were released by Ratatoskr, and the dated sections before 0.1.0 have no tag.
 
-## Unreleased
+## 1.6.2 (2027-01-01)
 Reliability only: nothing looks or behaves differently on purpose. Each fix has a test that failed before it. Checked on a computer and, for the most part, during one night on a Thor.
 - **Fixed, captures:** a tile could be started twice, and the forgotten program kept filming without being seen, which could leave every tile without a picture. Remote control no longer leaves before its capture has stopped, tiles no longer stay frozen after remote control went back to the top screen, a slow first download of the video part is not killed any more, and the bottom screen is not filmed while the top one restarts. Remote control is never cut off while it films if that can be avoided: gamescope can crash, and take the game with it. When a frozen program has to be killed, gamescope is paused first: on a Thor, that ended a crash seen once in four kills.
 - **Fixed, touch and buttons:** mouse buttons, keys, modifiers, locked tiles, macros and the virtual finger could stay held: after a second finger, a touch overflow, a game closing, the bottom screen turning off, or a page being left.
