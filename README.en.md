@@ -369,7 +369,7 @@ ssh -t armada@192.168.1.42 passwd
 | “Decky was not found” | start the Thor once in Game Mode, then try again |
 | Decky installs nothing | the address is mistyped: it starts with `https://` and has no space and no capital letter |
 | The bottom screen shows a desktop or a phone interface | that is Armada's own bottom screen: **Decky → Armada Control → Settings**, turn off **Bottom Screen**, then restart |
-| The bottom brightness follows the top one | that is Armada's sync: **Access → Shortcuts → Sync** turns it off. It also turns off as soon as you set the bottom one |
+| The bottom brightness follows the top one | that is Armada's sync: **Quick → Shortcuts → Sync** turns it off. It also turns off as soon as you set the bottom one |
 | The remote-control page does not open | same Wi-Fi as the Thor, full address with `https://`, and accept the browser's warning (**Advanced → Continue**): the Thor makes its own certificate |
 | None of these | [open an issue](https://github.com/BakaPute/OmniThor/issues) with a photo of the screen |
 

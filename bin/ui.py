@@ -2214,8 +2214,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         y = 708
         card(cr, M, y, cw * 2 + M, 246, "TEMPÉRATURES")
         if d.get("fan_rpm") is not None:
-            text(cr, i18n.tf("Ventilateur {} tr/min", d["fan_rpm"]), M + 212, y + 30, 22, TXT, "l", False, max_w=240)
-        for label, right, color in (("processeur", M + cw * 2 + M - 190, accent), ("graphique", M + cw * 2 + M - 22, AMBER)):
+            speed, power = i18n.tf("Ventilateur {} tr/min", d["fan_rpm"]), d.get("fan_pct")
+            text(cr, speed if power is None else f"{speed} · {power} %", M + 212, y + 30, 22, TXT, "l", False, max_w=270)
+        for label, right, color in (("processeur", M + cw * 2 + M - 160, accent), ("graphique", M + cw * 2 + M - 22, AMBER)):
             text(cr, label, right, y + 30, 20, color, "r", False)  # pastille dessinée : la Thor n'a pas le caractère
             cr.new_sub_path()
             cr.arc(right - cr.text_extents(i18n.tr(label)).x_advance - 14, y + 30, 6, 0, math.tau)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bin"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "bin"), str(Path(__file__).resolve().parent)]
 
 import dash_stats as ds  # noqa: E402
 
@@ -81,3 +81,36 @@ def test_missing_measures_are_none(monkeypatch):
     stats.sample({"cpu_load": 10, "cpu_temp": 50, "gpu_temp": 40})
     assert stats.data["fps"] is None and stats.data["gpu_load"] is None and stats.data["fan_rpm"] is None
     assert list(stats.history["cpu_temp"]) == [50]
+
+
+def test_the_fan_gives_its_speed_and_its_power(tmp_path):
+    assert ds.fan(str(tmp_path)) == (None, None)
+    other, fan = tmp_path / "hwmon1", tmp_path / "hwmon4"
+    other.mkdir()
+    (other / "pwm1").write_text("200")  # une puissance sans moteur : ce n'est pas le ventilateur
+    assert ds.fan(str(tmp_path)) == (None, None)
+    fan.mkdir()
+    (fan / "fan1_input").write_text("3240\n")
+    assert ds.fan(str(tmp_path)) == (3240, None)  # puissance inconnue : rien d'inventé
+    for pwm, percent in (("0", 0), ("105", 41), ("255", 100), ("300", None), ("x", None)):
+        (fan / "pwm1").write_text(pwm)
+        assert ds.fan(str(tmp_path)) == (3240, percent)
+
+
+def test_the_stats_page_shows_the_fan_power_only_when_it_is_known(tmp_path, monkeypatch):
+    import types
+    from collections import deque
+
+    import cairo
+    import modern_app
+    app, drawn = modern_app.make(tmp_path, "dash"), []
+    monkeypatch.setattr(modern_app.ui, "text", lambda cr, s, *a, **k: drawn.append(s))
+    app.prefs["accent"] = "Cyan"
+    app.stats = types.SimpleNamespace(get_stats=lambda: {})
+    for data, expected in (({"fan_rpm": 3240, "fan_pct": 41}, "3240 tr/min · 41 %"), ({"fan_rpm": 3240, "fan_pct": None}, "3240 tr/min"), ({}, None)):
+        drawn.clear()
+        app.dash = types.SimpleNamespace(data=data, history={k: deque() for k in ("cpu_load", "gpu_load", "cpu_temp", "gpu_temp", "fps")})
+        monkeypatch.setattr(modern_app.ui.i18n, "current", "fr")
+        app._draw_dash(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 1240, 1080)))
+        found = [s for s in drawn if "tr/min" in s]
+        assert found == ([f"Ventilateur {expected}"] if expected else [])

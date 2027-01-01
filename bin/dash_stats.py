@@ -32,6 +32,16 @@ def _read_int(path: str) -> int | None:
         return None
 
 
+def fan(root: str = "/sys/class/hwmon") -> tuple[int | None, int | None]:
+    """(tours par minute, puissance du moteur en %). None pour ce que la console ne dit pas."""
+    for path in sorted(glob.glob(f"{root}/hwmon*/fan1_input")):
+        rpm = _read_int(path)
+        if rpm is not None:
+            pwm = _read_int(os.path.join(os.path.dirname(path), "pwm1"))
+            return rpm, pwm * 100 // 255 if pwm is not None and 0 <= pwm <= 255 else None  # comme la page Jeu
+    return None, None
+
+
 def parse_frame(data: bytes) -> tuple[int, float] | None:
     """(pid de l'application, images par seconde) d'un message de gamescope, après son type.
 
@@ -216,8 +226,7 @@ class DashStats:
             data["disk_free"], data["disk_total"] = disk.free, disk.total
         except OSError:
             data["disk_free"] = data["disk_total"] = None
-        fans = [_read_int(p) for p in glob.glob("/sys/class/hwmon/hwmon*/fan1_input")]
-        data["fan_rpm"] = next((f for f in fans if f is not None), None)
+        data["fan_rpm"], data["fan_pct"] = fan()
         now_c, full_c = _read_int(f"{BATTERY_PATH}/charge_now"), _read_int(f"{BATTERY_PATH}/charge_full")
         current = abs(_read_int(f"{BATTERY_PATH}/current_now") or 0)
         data["bat_hours"] = None
