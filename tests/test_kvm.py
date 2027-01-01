@@ -498,7 +498,7 @@ def test_switching_a_frozen_server_off_does_not_block_the_touch_screen(monkeypat
     monkeypatch.setattr(kvm_control, "FLAG", str(tmp_path / "flag"))
     monkeypatch.setattr(kvm_control, "PATIENCE_S", 0.6, raising=False)
     monkeypatch.setattr(kvm_control.capture_stall, "ask", lambda: asked.append(True))
-    monkeypatch.setattr(kvm_control.capture_stall, "hold", lambda: None)
+    monkeypatch.setattr(kvm_control.capture_stall, "hold", lambda bottom=True: None)
     monkeypatch.setattr(kvm_control.top_feed, "forget", lambda: None)
     control = kvm_control.KvmControl()
     control.start()

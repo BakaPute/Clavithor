@@ -181,7 +181,7 @@ def test_pictures_left_by_a_program_that_died_are_removed(tmp_path, monkeypatch)
 
 
 def test_a_long_first_download_is_not_mistaken_for_a_frozen_capture(tmp_path, monkeypatch):
-    monkeypatch.setattr(mirror.capture_stall, "hold", lambda: None)
+    monkeypatch.setattr(mirror.capture_stall, "hold", lambda bottom=True: None)
     script = tmp_path / "fake.py"
     script.write_text("import json, sys\nprint(json.dumps({'progress': 'téléchargement'}), flush=True)\nsys.stdin.read()\n")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
@@ -207,7 +207,7 @@ def test_a_long_first_download_is_not_mistaken_for_a_frozen_capture(tmp_path, mo
 
 
 def test_a_capture_frozen_before_its_first_word_is_replaced_soon(tmp_path, monkeypatch):
-    monkeypatch.setattr(mirror.capture_stall, "hold", lambda: None)
+    monkeypatch.setattr(mirror.capture_stall, "hold", lambda bottom=True: None)
     script = tmp_path / "fake.py"
     script.write_text("import sys\nsys.stdin.read()\n")
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
