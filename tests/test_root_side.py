@@ -92,6 +92,33 @@ def test_the_administrator_never_writes_through_a_link_left_in_the_home(tmp_path
     assert (bin_dir / "thor_app.py").stat().st_mode & 0o777 == 0o755
 
 
+def test_the_administrator_never_writes_in_a_folder_behind_a_link(tmp_path, module, monkeypatch):
+    """« ~/.config/systemd/user » made a link to « /etc/systemd/system » would hand a system service over to the user."""
+    from types import SimpleNamespace
+    system = tmp_path / "etc-systemd"
+    system.mkdir()
+    units = module.HOME / ".config/systemd"
+    units.mkdir(parents=True)
+    (units / "user").symlink_to(system)
+    mine, real = module.HOME.stat(), module.Path.stat
+    owner = SimpleNamespace(st_uid=mine.st_uid + 1, st_gid=mine.st_gid)        # ici, « root » est celui qui lance le test
+    monkeypatch.setattr(module.Path, "stat", lambda self, **how: owner if self == module.HOME else real(self, **how))
+    for name in ("chown", "fchown"):
+        monkeypatch.setattr(module.os, name, lambda *a, **how: None)
+    changed, done = module._sync_driver(), module._first_setup()
+    assert list(system.iterdir()) == [] and any("omnithor.service" in e for e in changed["errors"]) and any("reveil.conf" in e for e in done["errors"])
+    assert (module.APP_DIR / "bin/engine.py").is_file()                        # le reste est installé
+
+
+def test_a_home_folder_moved_elsewhere_by_its_user_still_works(tmp_path, module):
+    moved = tmp_path / "carte"
+    moved.mkdir()
+    (module.HOME / ".local").mkdir(exist_ok=True)
+    (module.HOME / ".local/share").symlink_to(moved)
+    assert module._sync_driver()["errors"] == []
+    assert (moved / "omnithor/bin/engine.py").is_file()
+
+
 def test_the_administrator_never_gives_away_a_file_behind_a_link(tmp_path, module, monkeypatch):
     from types import SimpleNamespace
     given, elsewhere = [], tmp_path / "etc"

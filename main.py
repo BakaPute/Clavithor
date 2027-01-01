@@ -123,19 +123,50 @@ def _legacy():
     return module
 
 
-def _write_for(dst: Path, data: bytes, mode: int, owner) -> None:
-    """Écrit un fichier de l'utilisateur en administrateur : un nom imprévisible, et tout se fait sur le fichier ouvert."""
-    fd, tmp = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=dst.parent)
+def _user_folder(folder: Path, owner) -> int:
+    """Ouvre un dossier de l'utilisateur, créé à son nom s'il manque. Refuse celui qu'un lien ferait tomber chez l'administrateur."""
+    def his(fd: int) -> bool:
+        return os.fstat(fd).st_uid == owner.st_uid or Path(os.readlink(f"/proc/self/fd/{fd}")).is_relative_to(HOME.resolve())
+
+    fd = os.open(HOME, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fchmod(f.fileno(), mode)
-            os.fchown(f.fileno(), owner.st_uid, owner.st_gid)
-        os.replace(tmp, dst)
+        for name in folder.relative_to(HOME).parts:
+            try:
+                inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+            except FileNotFoundError:
+                if not his(fd):
+                    raise PermissionError(f"{folder} : un lien mène hors des dossiers de l'utilisateur") from None
+                os.mkdir(name, 0o755, dir_fd=fd)
+                inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.fchown(inner, owner.st_uid, owner.st_gid)
+            os.close(fd)
+            fd = inner
+        if not his(fd):
+            raise PermissionError(f"{folder} : un lien mène hors des dossiers de l'utilisateur")
+        return fd
     except BaseException:
-        os.unlink(tmp)
+        os.close(fd)
         raise
+
+
+def _write_for(dst: Path, data: bytes, mode: int, owner) -> None:
+    """Écrit un fichier de l'utilisateur en administrateur : dans le dossier ouvert, sous un nom imprévisible."""
+    folder = _user_folder(dst.parent, owner)
+    try:
+        tmp = f".{dst.name}.{os.urandom(6).hex()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                f.flush()
+                os.fchmod(f.fileno(), mode)
+                os.fchown(f.fileno(), owner.st_uid, owner.st_gid)
+            os.replace(tmp, dst.name, src_dir_fd=folder, dst_dir_fd=folder)
+        except BaseException:
+            os.unlink(tmp, dir_fd=folder)
+            raise
+    finally:
+        os.close(folder)
 
 
 def _sync_driver() -> dict:
@@ -150,14 +181,6 @@ def _sync_driver() -> dict:
             data = src.read_bytes()
             if dst.is_file() and dst.read_bytes() == data:
                 continue
-            made = []
-            p = dst.parent
-            while not p.exists():
-                made.append(p)
-                p = p.parent
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            for d in made:
-                os.chown(d, st.st_uid, st.st_gid, follow_symlinks=False)
             _write_for(dst, data, mode, st)
             changed["any"] = True
             changed["bin" if APP_DIR in dst.parents else "unit" if dst.suffix == ".service" else "any"] = True
@@ -207,10 +230,7 @@ def _first_setup() -> dict:
         return done
     settings = CONFIG_PATH.parent
     try:  # créé ici par l'administrateur, ce dossier empêcherait l'écran du bas d'enregistrer ses réglages
-        for folder in (settings.parent, settings):
-            if not folder.exists():
-                folder.mkdir()
-                os.chown(folder, owner.st_uid, owner.st_gid, follow_symlinks=False)
+        os.close(_user_folder(settings, owner))
         _own_settings(settings, owner)
     except OSError as err:
         done["errors"].append(f"{settings}: {err}")
@@ -220,13 +240,6 @@ def _first_setup() -> dict:
         try:
             if path.exists() or path.is_symlink():
                 continue
-            made, folder = [], path.parent
-            while not folder.exists():
-                made.append(folder)
-                folder = folder.parent
-            path.parent.mkdir(parents=True, exist_ok=True)
-            for item in made:
-                os.chown(item, owner.st_uid, owner.st_gid, follow_symlinks=False)
             _write_for(path, text.encode(), 0o644, owner)
             done["unit"] = done["unit"] or unit
         except OSError as err:
