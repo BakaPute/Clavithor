@@ -82,6 +82,34 @@ def test_settings_are_put_back_all_together_or_not_at_all(tmp_path, monkeypatch)
     assert not (there / "maps.json").exists()
 
 
+def test_one_file_that_cannot_be_put_back_does_not_lose_the_others(tmp_path, monkeypatch):
+    here, there = tmp_path / "ici", tmp_path / "la"
+    here.mkdir(), there.mkdir()
+    names = ("config.json", "ui.json", "pads.json")
+    for name in names:
+        (here / name).write_text('{"a": "nouveau"}')
+        (there / name).write_text('{"a": "ancien"}')
+    path, real, stuck = sb.make(str(here), str(tmp_path / "copies"), 0), os.replace, []
+
+    def replace(src, dst, **how):
+        if str(src).endswith(".avant") and not stuck:
+            stuck.append(os.path.basename(str(dst)))
+            raise OSError("disque en panne")
+        real(src, dst, **how)
+
+    def put(found, settings):
+        for name in names:
+            (there / name).unlink()
+            (there / name).write_text('{"a": "nouveau"}')
+        raise OSError("disque plein")
+    monkeypatch.setattr(sb, "_put", put)
+    monkeypatch.setattr(sb.os, "replace", replace)
+    with pytest.raises(OSError, match="disque plein"):
+        sb.restore(path, str(there))
+    assert stuck and all("ancien" in (there / n).read_text() for n in names if n not in stuck)
+    assert "ancien" in (there / (stuck[0] + ".avant")).read_text()             # celui-là reste à côté, pas perdu
+
+
 def test_a_disk_still_full_while_putting_settings_back_loses_nothing(tmp_path, monkeypatch):
     """Nothing can be written any more, not even the old content: it must still be there, whole."""
     import builtins

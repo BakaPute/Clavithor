@@ -96,15 +96,17 @@ def restore(path: str, settings: str, lsfg=None) -> None:
     except OSError:  # disque plein : revenir à ce qu'il y avait, plutôt qu'un mélange
         for name in names:
             target = os.path.join(settings, name)
-            if os.path.exists(target + kept):
-                os.replace(target + kept, target)
-            elif os.path.exists(target):
-                os.unlink(target)
+            try:
+                if os.path.exists(target + kept):
+                    os.replace(target + kept, target)
+                elif os.path.exists(target):
+                    os.unlink(target)
+            except OSError:  # celui-là garde son « .avant » à côté ; les autres reviennent
+                continue
         raise
-    finally:
-        for name in names:
-            if os.path.exists(os.path.join(settings, name + kept)):
-                os.unlink(os.path.join(settings, name + kept))
+    for name in names:
+        if os.path.exists(os.path.join(settings, name + kept)):
+            os.unlink(os.path.join(settings, name + kept))
     if PROFILES in found and lsfg is not None:
         lsfg.adopt(found[PROFILES].decode("utf-8", "replace"))
 
