@@ -461,6 +461,31 @@ def test_the_server_leaves_only_once_its_capture_has_stopped(ended):
     assert kvm_server.leave(SimpleNamespace(session=None, input=None))
 
 
+def test_the_server_is_never_killed_while_it_still_has_time_to_stop():
+    """Killed while it films, it can take gamescope down, and the game with it."""
+    import kvm_control
+    import kvm_media
+    assert kvm_control.PATIENCE_S >= kvm_media.CLOSE_S + 0.3 + 0.5              # leave() attend 0,3 s de plus
+
+
+@pytest.mark.parametrize("closed,frozen", [(False, False), (False, True), (True, False)])
+def test_the_server_stops_filming_before_it_starts_again(monkeypatch, closed, frozen):
+    import time
+    import kvm_media
+    from types import SimpleNamespace
+    done = []
+    monkeypatch.setattr(kvm_media, "CLOSE_S", 0.1, raising=False)
+    monkeypatch.setattr(kvm_server.os, "_exit", lambda code: done.append(code))
+    session = SimpleNamespace(closed=closed, close=lambda wait=False: done.append(time.sleep(2) if frozen else "rendu"))
+    began = time.monotonic()
+    kvm_server.State.restart(SimpleNamespace(session=session), "image bloquée")
+    assert done == ([] if closed or frozen else ["rendu"]) + [kvm_server.RESTART]
+    assert time.monotonic() - began < 1.5
+    done.clear()
+    kvm_server.State.restart(SimpleNamespace(session=None), "image bloquée")
+    assert done == [kvm_server.RESTART]
+
+
 def test_switching_a_frozen_server_off_does_not_block_the_touch_screen(monkeypatch, tmp_path):
     import time
     import kvm_control

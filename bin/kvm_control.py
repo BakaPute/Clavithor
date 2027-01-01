@@ -19,7 +19,9 @@ def wanted() -> bool:
     return os.path.exists(FLAG)
 
 
-PATIENCE_S = 3.0  # le temps laissé au serveur pour rendre gamescope
+# Le temps laissé au serveur pour rendre gamescope, plus long que kvm_media.CLOSE_S : tué pendant qu'il filme, il peut faire
+# planter gamescope, et le jeu avec.
+PATIENCE_S = 5.0
 RESTART = 75  # le serveur s'est arrêté lui-même pour repartir de zéro (vidéo bloquée)
 CALM_S = 600.0
 
@@ -111,7 +113,7 @@ class KvmControl:
         with self._lock:
             self._queued = False
             proc, self.proc, self.info = self.proc, None, {}
-            if proc:  # dans son propre fil : figé, il bloquerait l'écran tactile trois secondes
+            if proc:  # dans son propre fil : figé, il bloquerait l'écran tactile plusieurs secondes
                 self._ending = threading.Thread(target=self._end, args=(proc,), daemon=True)
                 self._ending.start()
             ending = self._ending

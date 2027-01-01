@@ -26,6 +26,7 @@ import kvm_audio  # noqa: E402
 import rtp_delay  # noqa: E402
 import top_feed  # noqa: E402
 
+CLOSE_S = 4.0  # le temps laissé aux captures pour s'arrêter ; kvm_control attend un peu plus avant de tuer le serveur
 PLUGIN_ROOT = os.path.expanduser("~/.local/share/omnithor-gst")
 TOKEN_PATH = os.path.expanduser("~/.config/omnithor/kvm/portal-token")
 
@@ -1121,7 +1122,7 @@ class Session:
         if self.closed:
             stopping = self._stopping
             if wait and stopping:
-                stopping.join(5.0)
+                stopping.join(CLOSE_S)
             return not (wait and stopping and stopping.is_alive())
         self.closed = True
         self.sound.stop()
@@ -1143,6 +1144,6 @@ class Session:
         self._stopping = threading.Thread(target=stop, daemon=True)  # jamais depuis un fil de GStreamer
         self._stopping.start()
         if wait:
-            self._stopping.join(5.0)
+            self._stopping.join(CLOSE_S)
             return not self._stopping.is_alive()
         return True
