@@ -250,6 +250,33 @@ def test_the_level_set_before_the_sync_is_not_kept(console, monkeypatch):
     assert console.stats._bottom_kept() == 17
 
 
+def test_steam_s_number_is_shown_before_steam_answers(console, monkeypatch):
+    """Vu sur la console : au retour du bureau, 38 % (l'écran) pendant quelques secondes au lieu des 60 % de Steam."""
+    clock, kept = types.SimpleNamespace(now=5000.0), str(console.dir / "etat/steam-light.json")
+    monkeypatch.setattr(ss.time, "monotonic", lambda: clock.now)
+
+    def started():
+        console.stats.steam = steam_light.SteamLight(str(console.dir / "light.sock"), 0.4, kept)
+        console.stats._last_data = {}
+        return console.stats
+
+    def shown(raw):
+        (console.dir / "top/brightness").write_text(str(raw))
+        console.stats._refresh()
+        return console.stats.get_stats()["top_bright_pct"]
+    started().steam.heard(60)
+    assert shown(1750) == 60  # l'écran n'a pas encore suivi : ce couple-là ne vaut rien
+    clock.now += 10
+    shown(1574)
+    shown(112)                # Steam atténue une console laissée seule
+    started()
+    assert shown(1574) == 60  # le même réglage de l'écran : le même nombre que Steam
+    assert shown(1750) == 43  # un autre : ce que montre l'écran, comme avant
+    Path(kept).write_text("[abîmé")
+    started()
+    assert shown(1574) == 43
+
+
 # -- le canal du panneau Decky ------------------------------------------------------------------------------
 def test_the_panel_gets_the_last_brightness_asked(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SOCKET_PATH", str(tmp_path / "omnithor.sock"))

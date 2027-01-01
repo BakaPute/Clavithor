@@ -207,6 +207,7 @@ class HardwareStats:
         self.bottom_saved = True
         self.last_error = ""
         self._last_data: dict[str, Any] = {}
+        self._top_raw = 0
         self._lock = threading.Lock()
         self._sample_lock = threading.Lock()
         self._optimistic: dict[str, tuple[Any, float]] = {}
@@ -223,7 +224,7 @@ class HardwareStats:
         self._bottom_best: tuple | None = None  # (Steam's level and since when, when first seen here, bottom %)
         self.on_unsync = lambda: None  # the bottom screen was following the top one, and a hand has just changed that
         # In Game Mode the top brightness belongs to Steam; on the desktop, to Plasma
-        self.steam = None if os.environ.get("OMNITHOR_DESKTOP") == "1" else steam_light.SteamLight()
+        self.steam = None if os.environ.get("OMNITHOR_DESKTOP") == "1" else steam_light.SteamLight(kept=steam_light.KEPT)
 
         # Cache sensor paths
         self._cpu_policies = sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy*"))
@@ -248,8 +249,9 @@ class HardwareStats:
             self._refresh()
         with self._lock:
             data = dict(self._last_data)
-            if self.steam and self.steam.level is not None:  # the same number as Steam: the panel's own follows a curve
-                data["top_bright_pct"] = self.steam.level
+            top = self.steam.percent(self._top_raw) if self.steam else None
+            if top is not None:  # the same number as Steam: the panel's own follows a curve
+                data["top_bright_pct"] = top
             for key, (value, until) in list(self._optimistic.items()):
                 if until > now:
                     data[key] = value
@@ -260,6 +262,9 @@ class HardwareStats:
     def _refresh(self) -> None:
         with self._sample_lock:
             data = self._sample()
+            self._top_raw = _read_int(f"{TOP_BACKLIGHT_PATH}/brightness")
+            if self.steam:
+                self.steam.note(self._top_raw)
             self._note_bottom(data.get("bot_bright_pct", 0) if data.get("bot_sync") else None)
         with self._lock:
             self._last_data = data
