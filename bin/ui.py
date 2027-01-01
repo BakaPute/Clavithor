@@ -463,6 +463,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         if asleep and self.mode != "ps" and wake != "last" and wake in dict(WAKE_PAGES):
             self.mode = wake  # et ce premier toucher ouvre la page choisie (le tableau de bord, à défaut)
         self.dash.source = self.stats.get_stats
+        self.stats.on_unsync = lambda: GLib.idle_add(self._unsynced)
+        self._light_asked = 0.0
         self.finger_drag = None
         if not self.desktop:  # Steam ne défile qu'au doigt : le glissement du pavé en devient un
             try:
@@ -668,10 +670,18 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         try:
             super()._on_stats_tick()
             self._watch_dash()
+            self._ask_light(time.monotonic())
             self.own.notice(self._now_set(), time.monotonic())
         except Exception as err:  # une minuterie qui échoue une fois ne revient jamais : l'écran ne s'éteindrait plus
             self.logger.log(core.DebugCode.ERR_TOUCH_READ, f"clock error: {type(err).__name__}: {err}")
         return not self.touch_stop.is_set()
+
+    def _ask_light(self, now: float) -> None:
+        """Tant que Steam n'a pas dit sa luminosité (le module Decky démarre parfois après), on la lui redemande."""
+        light = self.stats.steam
+        if light and light.level is None and not self.screen_off and now - self._light_asked >= 10.0:
+            self._light_asked = now
+            light.hello()
 
     def _watch_dash(self) -> None:
         """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
@@ -834,6 +844,15 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         else:
             self.stats.request_bottom_brightness(max(1, pct))
 
+    def _flip_sync(self) -> None:
+        on = self.stats.request_bottom_sync(not self.stats.get_stats().get("bot_sync"))
+        self.say("Le bas suit la luminosité du haut" if on else "Le bas garde sa propre luminosité")
+
+    def _unsynced(self) -> bool:
+        self.say("Synchronisation coupée : le bas garde ton réglage", 4.0)
+        self._redraw_if_on()
+        return False
+
     # -- widgets ----------------------------------------------------------------------------------------
     def _open_tab(self, group: str) -> None:
         mode = self.prefs["input_page"] if group == "input" else group
@@ -885,14 +904,19 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             qw, qh = (W - M * 5) / 4, 116.0
             out += [Widget("q_" + n, M + (i % 4) * (qw + M), 96 + (i // 4) * (qh + M), qw, qh, "key", n,
                            lambda n=n: self.shortcut(n), icon=ICONS[n]) for i, (n, _) in enumerate(QUICK)]
+            synced = self.stats.get_stats().get("bot_sync")  # le réglage d'Armada ; None en mode bureau
             for i, (which, label, key, pic) in enumerate((("vol", "Volume", "vol_pct", "volume"),
                                                           ("top", "Luminosité haut", "top_bright_pct", "top"),
                                                           ("bot", "Luminosité bas", "bot_bright_pct", "bottom"))):
-                out.append(Widget("sl_" + which, M, 620 + i * 116, 1030 if which == "vol" else W - 2 * M, 104, "slider", label,
+                short = which == "vol" or which == "bot" and synced is not None
+                out.append(Widget("sl_" + which, M, 620 + i * 116, 1030 if short else W - 2 * M, 104, "slider", label,
                                   lambda f, which=which: self.set_level(which, f),
                                   lambda key=key: self.stats.get_stats().get(key, 0) / 100, pic))
             out.append(Widget("mute", 1058, 620, 168, 104, "toggle", "Muet", self.stats.toggle_mute,
                               lambda: bool(self.stats.get_stats().get("vol_muted"))))
+            if synced is not None:
+                out.append(Widget("sync", 1058, 852, 168, 104, "toggle", "Synchroniser", self._flip_sync,
+                                  lambda: bool(self.stats.get_stats().get("bot_sync"))))
         elif self.mode == "game":
             out += self._game_widgets()
         elif self.mode == "settings":

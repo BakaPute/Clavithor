@@ -38,21 +38,31 @@ def step(home: str, limiter) -> bool:
         os.close(fd)
 
 
+def _lend(path: str, owner: int, first) -> None:
+    """Donne ce fichier d'Armada à l'utilisateur, sans jamais suivre un lien. first() : ce qu'il contient s'il manque."""
+    if os.path.islink(path):
+        return
+    if not os.path.exists(path):
+        text = first()
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(f"{text}\n")
+    if os.stat(path).st_uid != owner:
+        os.chown(path, owner, -1, follow_symlinks=False)
+
+
 def lend_brightness(owner: int, path: str = "/etc/armada/bottom-screen-brightness", backlight: str = device.BOTTOM_BACKLIGHT) -> None:
-    """Le niveau que garde Armada pour l'écran du bas. Sur une console neuve le fichier n'existe pas encore, et Armada
-    Control le recrée à son nom : sans cela, le réglage fait en bas ne tient pas."""
+    """Le niveau que garde Armada pour l'écran du bas, et son réglage « Sync Brightness » (actif quand le fichier manque).
+    Sur une console neuve ils n'existent pas encore, et Armada Control les recrée à son nom : sans cela, le réglage fait en
+    bas ne tient pas."""
+    def level() -> int:
+        with open(os.path.join(backlight, "brightness"), encoding="ascii") as now, \
+                open(os.path.join(backlight, "max_brightness"), encoding="ascii") as most:
+            return max(1, min(100, round(100 * int(now.read()) / int(most.read()))))
+
     try:
-        if os.path.islink(path):
-            return
-        if not os.path.exists(path):
-            with open(os.path.join(backlight, "brightness"), encoding="ascii") as now, \
-                    open(os.path.join(backlight, "max_brightness"), encoding="ascii") as most:
-                level = max(1, min(100, round(100 * int(now.read()) / int(most.read()))))
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-            with os.fdopen(fd, "w", encoding="ascii") as f:
-                f.write(f"{level}\n")
-        if os.stat(path).st_uid != owner:
-            os.chown(path, owner, -1, follow_symlinks=False)
+        _lend(path, owner, level)
+        _lend(path + "-sync", owner, lambda: 1)
     except (OSError, ValueError, ZeroDivisionError):
         pass  # pas d'écran du bas réglable
 
@@ -80,8 +90,8 @@ def main(home: str, plugin: str) -> None:
         while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
             turn += 1
             try:
+                lend_brightness(os.stat(home).st_uid)
                 if turn % 10 == 1:
-                    lend_brightness(os.stat(home).st_uid)
                     limiter.resume()
             except Exception as error:  # le reste est servi quand même
                 print(f"omnithor: {error}", file=sys.stderr, flush=True)

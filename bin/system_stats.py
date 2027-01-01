@@ -14,9 +14,16 @@ import time
 from typing import Any
 
 import device
+import displays
+import steam_light
 
 TOP_BACKLIGHT_PATH, BOTTOM_BACKLIGHT_PATH = device.TOP_BACKLIGHT, device.BOTTOM_BACKLIGHT
 ARMADA_BOTTOM_BRIGHTNESS_FILE = "/etc/armada/bottom-screen-brightness"
+# While this is on (no file, or anything but 0), the bottom screen follows Steam's brightness and the file above is ignored.
+ARMADA_SYNC_FILE = "/etc/armada/bottom-screen-brightness-sync"
+STEAM_REQUEST = "armada-backlight-request"  # in the session's runtime folder: the last "backlight value" Steam asked for
+STEAM_HELPER = "/usr/bin/steamos-polkit-helpers/steamos-priv-write"
+LEND_S = 1.2  # Armada Control puts its files back under the administrator's name; root_service.py lends them again every second
 BATTERY_PATH = "/sys/class/power_supply/battery"
 GPU_PATH = "/sys/class/devfreq/3d00000.gpu"
 
@@ -105,6 +112,25 @@ def _desktop_brightness(output: str, pct: int) -> bool | None:
     return res.returncode == 0
 
 
+def read_sync() -> bool | None:
+    """Armada's "Sync Brightness". None where it does not apply: Desktop Mode, or an Armada without it."""
+    if os.environ.get("OMNITHOR_DESKTOP") == "1" or not os.path.isdir(os.path.dirname(ARMADA_SYNC_FILE)):
+        return None
+    return _read_str(ARMADA_SYNC_FILE, "1") != "0"
+
+
+def _replay_steam_request() -> None:
+    """Steam's last request again, so that the bottom screen follows at once: what Armada Control does too."""
+    name, _, value = _read_str(os.path.join(_wpctl_env()["XDG_RUNTIME_DIR"], STEAM_REQUEST)).partition(" ")
+    if not value.isdigit() or not name or "/" in name:
+        return
+    try:
+        subprocess.run([STEAM_HELPER, f"/sys/class/backlight/{name}/brightness", value], capture_output=True, timeout=5.0,
+                       env=dict(_wpctl_env(), DISPLAY=displays.top()))
+    except (OSError, subprocess.SubprocessError):
+        pass  # Steam's next change does it
+
+
 def _wpctl_env() -> dict[str, str]:
     env = os.environ.copy()
     if "XDG_RUNTIME_DIR" not in env:
@@ -189,10 +215,15 @@ class HardwareStats:
         self._sampler_stop = threading.Event()
         self._writers = {
             "top": _LatestWriter(self.set_top_brightness, "write-top-backlight"),
-            "bottom": _LatestWriter(self.set_bottom_brightness, "write-bottom-backlight"),
+            "bottom": _LatestWriter(self._bottom_by_hand, "write-bottom-backlight"),
+            "sync": _LatestWriter(self.set_bottom_sync, "write-bottom-sync"),
             "volume": _LatestWriter(self.set_volume, "write-volume"),
             "mute": _LatestWriter(self.set_mute, "write-mute"),
         }
+
+        self.on_unsync = lambda: None  # the bottom screen was following the top one, and a hand has just changed that
+        # In Game Mode the top brightness belongs to Steam; on the desktop, to Plasma
+        self.steam = None if os.environ.get("OMNITHOR_DESKTOP") == "1" else steam_light.SteamLight()
 
         # Cache sensor paths
         self._cpu_policies = sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy*"))
@@ -217,6 +248,8 @@ class HardwareStats:
             self._refresh()
         with self._lock:
             data = dict(self._last_data)
+            if self.steam and self.steam.level is not None:  # the same number as Steam: the panel's own follows a curve
+                data["top_bright_pct"] = self.steam.level
             for key, (value, until) in list(self._optimistic.items()):
                 if until > now:
                     data[key] = value
@@ -269,10 +302,19 @@ class HardwareStats:
         return target
 
     def request_bottom_brightness(self, pct: int) -> int:
+        """Asked by hand: the bottom screen then stops following the top one."""
         target = max(1, min(100, int(pct)))
         self._show("bot_bright_pct", target)
+        if self.get_stats().get("bot_sync"):
+            self._show("bot_sync", False)
+            self.on_unsync()
         self._writers["bottom"].submit(target)
         return target
+
+    def request_bottom_sync(self, on: bool) -> bool:
+        self._show("bot_sync", bool(on))
+        self._writers["sync"].submit(bool(on))
+        return bool(on)
 
     def wait_for_writes(self, timeout: float = 2.0) -> bool:
         return all(w.wait_idle(timeout) for w in self._writers.values())
@@ -386,6 +428,7 @@ class HardwareStats:
             "vol_muted": is_muted,
             "top_bright_pct": top_pct,
             "bot_bright_pct": bot_pct,
+            "bot_sync": read_sync(),
         }
 
     # Control Methods
@@ -437,7 +480,10 @@ class HardwareStats:
             self.last_write_ok, self.last_error = done, "" if done else "kscreen-doctor (haut)"
             self._last_sample_time = 0.0
             return target
-        max_b = _read_int(f"{TOP_BACKLIGHT_PATH}/max_brightness", 4096)
+        if self.steam and self.steam.ask(target):
+            self._last_sample_time = 0.0
+            return target
+        max_b = _read_int(f"{TOP_BACKLIGHT_PATH}/max_brightness", 4096)  # no Decky panel: until Steam's next change
         val = round(target * max_b / 100)
         _write_str(f"{TOP_BACKLIGHT_PATH}/brightness", str(val))
         self._last_sample_time = 0.0
@@ -465,6 +511,40 @@ class HardwareStats:
         self.last_error = "" if ok else LAST_WRITE_ERROR
         self._last_sample_time = 0.0
         return target
+
+    def _bottom_by_hand(self, pct: int) -> int:
+        target = self.set_bottom_brightness(pct)
+        if not self.bottom_saved:  # Armada Control has just written it: the file is the administrator's for a second
+            time.sleep(LEND_S)
+            self.bottom_saved = _write_str(ARMADA_BOTTOM_BRIGHTNESS_FILE, str(target))
+        if read_sync() and not self._write_sync(False):  # after the level: Armada puts the saved one back at once
+            self.bottom_saved = False
+        return target
+
+    @staticmethod
+    def _write_sync(on: bool) -> bool:
+        value = "1" if on else "0"
+        if _write_str(ARMADA_SYNC_FILE, value):
+            return True
+        time.sleep(LEND_S)
+        return _write_str(ARMADA_SYNC_FILE, value)
+
+    def set_bottom_sync(self, on: bool) -> bool:
+        """Armada's "Sync Brightness". Switched off, the bottom screen keeps the level it has now."""
+        if on == read_sync():
+            return on
+        if on:
+            self.bottom_saved = self._write_sync(True)
+            _replay_steam_request()
+        else:
+            self._bottom_by_hand(self._bottom_now())
+        self._last_sample_time = 0.0
+        return on
+
+    @staticmethod
+    def _bottom_now() -> int:
+        top = _read_int(f"{BOTTOM_BACKLIGHT_PATH}/max_brightness", 255)
+        return max(1, min(100, round(_read_int(f"{BOTTOM_BACKLIGHT_PATH}/brightness") * 100 / top))) if top > 0 else 100
 
     def adjust_bottom_brightness(self, delta: int) -> int:
         cur = self.get_stats().get("bot_bright_pct", 100)

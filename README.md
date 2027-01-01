@@ -392,7 +392,7 @@ ssh -t armada@192.168.1.42 passwd
 | « Decky est introuvable » | démarre une fois la Thor en mode jeu, puis recommence |
 | Decky n'installe rien | l'adresse est mal tapée : elle commence par `https://` et ne contient ni espace ni majuscule |
 | L'écran du bas affiche un bureau ou un téléphone | c'est l'écran d'origine d'Armada : **Decky → Armada Control → Settings**, désactive **Bottom Screen**, puis redémarre |
-| La luminosité du bas suit celle du haut | dans **Armada Control → Settings**, désactive **Sync Brightness** |
+| La luminosité du bas suit celle du haut | c'est la synchronisation d'Armada : **Accès → Raccourcis → Synchroniser** la coupe. Elle se coupe aussi dès que tu règles le bas |
 | Rien de tout ça | [ouvre un ticket](https://github.com/BakaPute/OmniThor/issues) avec une photo de l'écran |
 
 <details>
@@ -416,7 +416,7 @@ curl -fsSL https://raw.githubusercontent.com/BakaPute/OmniThor/main/install.sh |
 | Service | `~/.config/systemd/user/omnithor.service` (et `.d/reveil.conf`) |
 | Disposition du clavier | `~/.config/environment.d/90-clavier-fr.conf` (elle suit ta langue) |
 | Mode bureau | `~/.config/autostart/omnithor-bureau.desktop` |
-| Luminosité du bas | `/etc/armada/bottom-screen-brightness`, confié à l'utilisateur `armada` |
+| Luminosité du bas | `/etc/armada/bottom-screen-brightness` et `…-sync`, confiés à l'utilisateur `armada` |
 
 Le service `armada-bottom-screen` d'origine est désactivé tant qu'OmniThor est actif.
 </details>

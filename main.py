@@ -288,7 +288,7 @@ rm -f "$home/.config/systemd/user/omnithor.service" "$home/.config/autostart/omn
       "$home/.local/share/applications/omnithor.desktop" "$home/.local/share/applications/omnithor-stop.desktop" \
       "$home/.local/share/icons/hicolor/scalable/apps/omnithor.svg"
 [ -f "$(dirname "$0")/tuning.py" ] && /usr/bin/python3 -I -B -c "GIVE_BACK" "$(dirname "$0")"
-[ -e /etc/armada/bottom-screen-brightness ] && chown root /etc/armada/bottom-screen-brightness
+for file in /etc/armada/bottom-screen-brightness /etc/armada/bottom-screen-brightness-sync; do [ -e "$file" ] && chown root "$file"; done
 ctl daemon-reload
 ctl enable --now armada-bottom-screen.service
 """.replace("GIVE_BACK", GIVE_BACK)
@@ -483,6 +483,8 @@ class Plugin:
         self._watch = None
         self._menu_turn = 0
         self._menus: socket.socket | None = None  # demandes de menus venues de l'écran du bas
+        self._light: socket.socket | None = None  # et de luminosité
+        self._light_wait: asyncio.Future | None = None
         self._restorers = {}  # gardés ici : au moment du retrait, le dossier du module peut déjà avoir disparu
         for name in ("tuning.py", "atomic_json.py"):
             try:
@@ -494,13 +496,16 @@ class Plugin:
         if self._service:
             self._service.terminate()
             self._service = None
-        if self._menus:
-            self._menus.close()
-            self._menus = None
-            try:  # sans panneau pour l'écouter, l'écran du bas doit prendre un autre chemin
-                os.unlink(Path(SOCKET_PATH).with_name("omnithor-menu.sock"))
-            except OSError:
-                pass
+        if self._light_wait:
+            self._light_wait.cancel()
+        for box, name in ((self._menus, "omnithor-menu.sock"), (self._light, "omnithor-light.sock")):
+            if box:
+                box.close()
+                try:  # sans panneau pour l'écouter, l'écran du bas doit prendre un autre chemin
+                    os.unlink(Path(SOCKET_PATH).with_name(name))
+                except OSError:
+                    pass
+        self._menus = self._light = None
 
     async def _uninstall(self) -> None:
         """Module retiré depuis Decky : l'écran du bas est rendu à Armada une demi-minute plus tard. Les réglages restent."""
@@ -770,26 +775,57 @@ class Plugin:
 
         return await asyncio.to_thread(_get)
 
+    @staticmethod
+    def _mailbox(box: socket.socket | None, name: str) -> socket.socket:
+        """Où l'écran du bas dépose ses demandes. Recréée si son fichier a disparu."""
+        path = str(Path(SOCKET_PATH).with_name(name))
+        if box is not None and os.path.exists(path):
+            return box
+        if box:
+            box.close()
+        if os.path.lexists(path):
+            os.unlink(path)
+        box = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        box.setblocking(False)
+        mask = os.umask(0o177)  # à l'utilisateur seul dès sa création
+        try:
+            box.bind(path)
+        finally:
+            os.umask(mask)
+        owner = HOME.stat()
+        os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
+        return box
+
+    async def next_brightness(self) -> str:
+        """Le panneau attend ici ce que l'écran du bas demande à Steam : un pourcentage pour l'écran du haut, "?" pour
+        connaître celui de Steam, "" au bout d'un moment. Pendant un glissement, seul le dernier compte."""
+        if self._light_wait:  # l'interface de Steam a pu redémarrer : seul le dernier à attendre reçoit la demande
+            self._light_wait.cancel()
+        box = self._light = self._mailbox(self._light, "omnithor-light.sock")
+        wait = self._light_wait = asyncio.ensure_future(asyncio.get_running_loop().sock_recv(box, 64))
+        done, _ = await asyncio.wait({wait}, timeout=20)
+        if not done:
+            wait.cancel()
+        if not done or wait.cancelled() or wait.exception():
+            return ""
+        asked = wait.result()
+        try:
+            while True:
+                asked = box.recv(64)
+        except OSError:  # plus rien en attente
+            pass
+        asked = asked.decode("ascii", "replace")
+        return asked if asked == "?" or asked.isdecimal() and 0 < int(asked) <= 100 else ""
+
+    async def steam_brightness(self, percent: float) -> dict:
+        """Ce que Steam affiche, à chaque changement."""
+        return await asyncio.to_thread(_send_ipc, {"action": "steam_brightness", "brightness": float(percent)})
+
     async def next_menu(self) -> str:
         """Le panneau attend ici : "steam" ou "quick" quand l'écran du bas veut ouvrir un menu de Steam, "" au bout d'un moment."""
-        path = str(Path(SOCKET_PATH).with_name("omnithor-menu.sock"))
         self._menu_turn += 1  # l'interface de Steam a pu redémarrer : seul le dernier à attendre reçoit la demande
         turn = self._menu_turn
-        if self._menus is None or not os.path.exists(path):
-            if self._menus:
-                self._menus.close()
-            if os.path.lexists(path):
-                os.unlink(path)
-            box = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-            box.setblocking(False)
-            mask = os.umask(0o177)  # à l'utilisateur seul dès sa création
-            try:
-                box.bind(path)
-            finally:
-                os.umask(mask)
-            owner = HOME.stat()
-            os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
-            self._menus = box
+        self._menus = self._mailbox(self._menus, "omnithor-menu.sock")
         for _ in range(int(20 / 0.04)):
             if turn != self._menu_turn or self._menus is None:
                 break

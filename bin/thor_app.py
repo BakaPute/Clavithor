@@ -576,8 +576,14 @@ class ThorApp:
         self._update_screen_off(time.time())
         if not self.touch_stop.is_set():
             self._refresh_cursor_status()
-            self.drawing_area.queue_draw()
+            self._redraw_if_on()
             return True
+        return False
+
+    def _redraw_if_on(self) -> bool:
+        """A black screen is not drawn again."""
+        if not self.screen_off:
+            self.drawing_area.queue_draw()
         return False
 
     def on_destroy(self, *_) -> None:
@@ -1206,6 +1212,12 @@ class ThorApp:
                             res["bot_bright_pct"] = self.stats.request_bottom_brightness(msg.get("brightness", 100))
                             self.logger.log(DebugCode.BACKLIGHT_UPDATED, f"bottom={res['bot_bright_pct']}%")
                             GLib.idle_add(self.drawing_area.queue_draw)
+                        elif action == "steam_brightness":  # the Decky panel: what Steam shows now
+                            if self.stats.steam and self.stats.steam.heard(msg.get("brightness")) is not None:
+                                GLib.idle_add(self._redraw_if_on)
+                        elif action == "set_bottom_sync":
+                            res["bot_sync"] = self.stats.request_bottom_sync(msg.get("on") is True)
+                            GLib.idle_add(self._redraw_if_on)
                         elif action == "set_pen_mode":
                             res["pen_mode"] = self.set_pen_mode(msg.get("mode"))
                             res.update(self._cursor_status)

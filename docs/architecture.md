@@ -28,6 +28,7 @@
 - **`bin/gleipnir_view.py`** reads Gleipnir's `--status --json` and `systemctl is-active gleipnir` (both as the normal user) and turns them into the ribbon text and the Quick Controls line. It never writes.
 - Every touch is owned by the area it landed in (header, ribbon, Quick Controls, keyboard, trackpad or the PS pad) until it lifts, so a drag that crosses the split line stays a trackpad drag. One re-entrant lock (`input_lock`) keeps touch frames and IPC setting or mode changes from interleaving. After `SYN_DROPPED` the driver reads the slot table back (`EVIOCGMTSLOTS`) so fingers already down are not lost.
 - **`bin/system_stats.py`** reads battery, CPU, GPU, RAM, backlights and volume (PipeWire through `wpctl`), and writes volume and brightness. A background thread samples once a second, so drawing and IPC never wait on a sample (a sample took about 29 ms on the Thor, 2026-10-08). Slider writes go through `request_*`: the requested value is drawn at once and a writer thread per control writes only the newest value (each `sudo tee` write took about 25 ms, and the bottom slider needs two).
+- **`bin/steam_light.py`** asks Steam for the top screen's brightness in Game Mode, because Steam keeps that level through sleep and restarts and Armada applies a curve to it. The request goes to the Decky panel through the datagram socket `/run/user/<uid>/omnithor-light.sock` (`next_brightness` in `main.py`, `watchBrightness` in `dist/index.js`), and Steam's level comes back as the `steam_brightness` action. Without an answer within a second, the backlight is written directly. The bottom level is Armada's own file, `/etc/armada/bottom-screen-brightness`, which Armada ignores while `/etc/armada/bottom-screen-brightness-sync` is missing or is not `0`; `root_service.py` lends both files to the user.
 - **`bin/dim_mirror.py`** is the optional idle-dim follower ([dim-mirror.md](dim-mirror.md)).
 - **`bin/omnithor_manager.py`** is the standalone GTK window and CLI.
 - **`main.py`** is the Decky backend; **`dist/index.js`** is the panel (plain JavaScript written for Decky's `DFL` and `SP_REACT` globals, no build step).
@@ -52,7 +53,9 @@ One request per connection on the stream socket `/run/user/<uid>/omnithor.sock`:
 | `set_volume` | `volume` (0 to 100) | `vol_pct` |
 | `toggle_mute` | | `vol_muted` |
 | `set_top_brightness` | `brightness` (percent) | `top_bright_pct` |
-| `set_bottom_brightness` | `brightness` (percent) | `bot_bright_pct` |
+| `set_bottom_brightness` | `brightness` (percent) | `bot_bright_pct`; also turns off Armada's "Sync Brightness" |
+| `set_bottom_sync` | `on` (bool): Armada's "Sync Brightness" | `bot_sync` |
+| `steam_brightness` | `brightness` (percent): what Steam shows now, sent by the Decky panel | |
 | `wake` | | taps `KEY_F24` on the virtual keyboard (no default binding anywhere) and counts as input for the dim mirror. Steam and the compositor treat it as input: a Steam-dimmed top screen is restored within about a second and the idle and sleep timers restart (verified on the Thor 2026-10-08) |
 | `run_diagnostics` | | `diagnostics` |
 | `quit` | | |

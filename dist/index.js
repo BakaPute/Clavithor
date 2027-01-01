@@ -22,6 +22,8 @@ const checkUpdate = () => call("check_update");
 const applyUpdate = () => call("apply_update");
 const getDeadLsfg = () => call("get_dead_lsfg");
 const nextMenu = () => call("next_menu");
+const nextBrightness = () => call("next_brightness");
+const steamBrightness = (percent) => call("steam_brightness", percent);
 
 // Le panneau suit la langue de Steam ; il est écrit en français.
 const LANG = ["en", "es", "de", "it"].indexOf((navigator.language || "fr").slice(0, 2));
@@ -100,6 +102,22 @@ function withoutDead(options, dead) {
     return offset ? cleaned + prefix.slice(offset) + options.slice(command) : null;
 }
 
+// Links the bottom screen to Steam's brightness. "display" is SteamClient.System.Display: it takes and gives 0 to 1.
+// Steam's answer is always told, even when the level did not change: the bottom screen waits for it.
+function brightnessLink(display, tell) {
+    return {
+        listen: () => display.RegisterForBrightnessChanges((now) => {
+            if (now && Number.isFinite(now.flBrightness)) tell(Math.round(now.flBrightness * 100));
+        }),
+        serve: async (asked) => {
+            if (!asked || asked === "?") return;
+            const percent = Math.min(100, Math.max(1, Number(asked)));
+            await display.SetBrightness(percent / 100);
+            tell(percent);
+        }
+    };
+}
+
 // --- end panel logic ---
 
 // The bottom screen asks for Steam's menus here, so that no keyboard shortcut reaches the game. A second press closes it.
@@ -124,6 +142,37 @@ function watchMenus() {
         }
     })();
     return () => { stopped = true; };
+}
+
+// The top screen's brightness belongs to Steam, which keeps it through sleep and restarts: the bottom screen asks for it here.
+function watchBrightness() {
+    let stopped = false;
+    let handle = null;
+    const tell = (percent) => { Promise.resolve(steamBrightness(percent)).catch(() => {}); };
+    const link = brightnessLink(SteamClient.System.Display, tell);
+    const listen = () => {  // registering gives the present level at once
+        if (handle) handle.unregister();
+        handle = link.listen();
+    };
+    (async () => {
+        try {
+            listen();
+        } catch (e) {
+            console.error("[omnithor] brightness:", e);
+        }
+        while (!stopped) {
+            try {
+                const asked = await nextBrightness();
+                if (stopped) return;
+                if (asked === "?") listen();
+                else await link.serve(asked);
+            } catch (e) {
+                console.error("[omnithor] brightness:", e);
+                await new Promise((done) => setTimeout(done, 5000));
+            }
+        }
+    })();
+    return () => { stopped = true; if (handle) handle.unregister(); };
 }
 
 // Only the games that have an OmniThor LSFG profile, and only while such a dead word is there.
@@ -320,6 +369,7 @@ function Content() {
 const index = definePlugin((serverApi) => {
     const stopWatching = watchLaunchOptions();
     const stopMenus = watchMenus();
+    const stopBrightness = watchBrightness();
     return {
         name: "OmniThor",
         content: SP_JSX.jsx(Content, {}),
@@ -338,7 +388,7 @@ const index = definePlugin((serverApi) => {
                 SP_JSX.jsx("path", { d: "M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" })
             ]
         }),
-        onDismount() { stopWatching(); stopMenus(); }
+        onDismount() { stopWatching(); stopMenus(); stopBrightness(); }
     };
 });
 

@@ -60,7 +60,7 @@ main() {
           "$HOME/.local/share/icons/hicolor/scalable/apps/omnithor.svg"
     [ "${1:-}" = "--tout" ] && rm -rf "$HOME/.config/omnithor"
     old_versions "${1:-}"
-    [ -e "$brightness" ] && sudo chown root "$brightness"
+    for file in "$brightness" "$brightness-sync"; do [ -e "$file" ] && sudo chown root "$file"; done
 
     say "Retour à l'écran du bas d'origine d'Armada" "Back to Armada's own bottom screen"
     systemctl --user daemon-reload

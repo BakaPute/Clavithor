@@ -10,8 +10,8 @@ const start = src.indexOf("// --- panel logic");
 const end = src.indexOf("// --- end panel logic ---");
 assert(start >= 0 && end > start, "panel logic markers not found");
 const ctx = vm.createContext({});
-vm.runInContext(src.slice(start, end) + "\nthis.mergeStatus = mergeStatus; this.HOLD_MS = HOLD_MS; this.withoutDead = withoutDead;", ctx);
-const { mergeStatus, HOLD_MS, withoutDead } = ctx;
+vm.runInContext(src.slice(start, end) + "\nthis.mergeStatus = mergeStatus; this.HOLD_MS = HOLD_MS; this.withoutDead = withoutDead; this.brightnessLink = brightnessLink;", ctx);
+const { mergeStatus, HOLD_MS, withoutDead, brightnessLink } = ctx;
 
 let passed = 0;
 function test(name, fn) {
@@ -42,6 +42,20 @@ test("untouched values always follow the poll, and missing stats do not crash", 
     const out = mergeStatus({}, { hardware_stats: { vol_pct: 10 } }, { vol_pct: 4 }, 5);
     assert.strictEqual(out.hardware_stats.vol_pct, 10);            // nothing local to keep
     assert.strictEqual(mergeStatus({ a: 1 }, {}, {}, 5).a, 1);
+});
+
+test("Steam gets the brightness between 0 and 1, and what it shows comes back", () => {
+    const set = [], told = [];
+    let listener = null;
+    const display = { SetBrightness: (v) => { set.push(v); }, RegisterForBrightnessChanges: (f) => { listener = f; return { unregister() {} }; } };
+    const link = brightnessLink(display, (p) => told.push(p));
+    link.listen();
+    listener({ flBrightness: 0.6399999856948853 });
+    listener(null);
+    listener({});
+    assert.deepStrictEqual(told, [64]);
+    for (const asked of ["40", "", "?", "0"]) link.serve(asked);
+    assert.deepStrictEqual(set, [0.4, 0.01]);
 });
 
 test("a removed LSFG tool is taken out of the launch options, nothing else", () => {

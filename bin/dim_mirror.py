@@ -29,6 +29,7 @@ from typing import Callable
 
 from debug_codes import DebugCode
 from device import TOP_BACKLIGHT
+from system_stats import read_sync
 from top_follower import TopFollower
 
 # A fall of the top backlight only counts as Steam's idle dim after this long without input (a slider drag has input).
@@ -381,8 +382,9 @@ class DimMirror:
                 self._recover_pending = not self.recover()
                 self._next_recover = time.monotonic() + 5.0
             cfg = self._get_config()
-            if not cfg.get("mirror_dim", False):
-                self.restore("mirror off")
+            synced = read_sync()  # Armada then dims both screens itself, and its saved level is not the one shown
+            if synced or not cfg.get("mirror_dim", False):
+                self.restore("Armada keeps both screens together" if synced else "mirror off")
                 follower.reset()
                 continue
             level = self._read_top_level()
