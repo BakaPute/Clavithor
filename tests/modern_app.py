@@ -95,10 +95,10 @@ def make(tmp_path, mode="pads"):
     app.drawing_area = types.SimpleNamespace(queue_draw=lambda: None, queue_draw_area=lambda *a: None)
     app.save_config = lambda: None
     app.ps = ps_pad.PsPad(app.bridge, ps_pad.PsLayout(100, 1240, 1080))
-    app.prefs = {"input_page": "trackpad", "chips": [], "rec_shared": False, "dash_s": 0, "hide_s": 0, "blank_s": 30}
+    app.prefs = {"input_page": "trackpad", "chips": [], "rec_shared": False, "dash_s": 0, "hide_s": 0, "blank_s": 30, "stay_on": False}
     app.kvm = types.SimpleNamespace(running=False, info={})
     app.game = types.SimpleNamespace(data={"appid": None, "name": None, "power": None, "games": []}, show=lambda on: None)
-    app._fade = None
+    app._fade, app._veil = None, 0.0
     app.touch_fd, app._parser, app._lag_ms_max, app._last_contacts, app.touch_stop = -1, None, 0.0, (0, 0), threading.Event()
     app.notice, app.notice_until, app._confirm, app.lights = "", 0.0, ("", 0.0), {}
     app.dash = types.SimpleNamespace(set_active=lambda on: None)

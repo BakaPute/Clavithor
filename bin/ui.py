@@ -267,6 +267,11 @@ def icon(cr, name, cx, cy, color, size=30.0):
     elif name == "hide":
         path((3, 12), (7, 7), (12, 5.5), (17, 7), (21, 12), (17, 17), (12, 18.5), (7, 17), close=True)
         path((4, 21), (20, 3))
+    elif name == "awake":  # un soleil
+        circle(12, 12, 4.2)
+        for i in range(8):
+            a = i * math.pi / 4
+            path((12 + 7.6 * math.cos(a), 12 + 7.6 * math.sin(a)), (12 + 10 * math.cos(a), 12 + 10 * math.sin(a)))
     elif name == "steam":
         circle(12, 12, 9)
         circle(15, 9, 3)
@@ -409,7 +414,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
-                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list", "rec_shared": False,
+                      "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list", "rec_shared": False, "stay_on": False,
                       "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
@@ -421,6 +426,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._apply_language()
         apply_theme(self.prefs["theme"], self.prefs["corners"])
         self._fade: tuple | None = None           # (image de la page, début) pendant l'extinction
+        self._veil = 0.0                          # part de noir posée sur une page gardée allumée
         self._scroll, self._content_h = 0.0, 0.0  # page Réglages
         self._open: str | None = None             # liste déroulée
         self._reveal = False
@@ -635,13 +641,30 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         return ACCENTS.get(self.prefs["accent"], ACCENTS["Cyan"])
 
     def _update_screen_off(self, now: float) -> None:
-        page = "hide_s" if self.ui_hidden else "dash_s" if self.mode == "dash" else "blank_s"
-        limit = self.prefs[page]
-        if not self._update_screen_off_allowed():
+        limit = self._off_delay()
+        if self.prefs["stay_on"] or not self._update_screen_off_allowed():
             return  # le code doit rester lisible pendant qu'on le tape sur le PC
         if limit and not self.screen_off and not self._touch_owner and now - self.last_event_time >= limit:
             self.blank_now()
             GLib.idle_add(self.drawing_area.queue_draw)
+
+    def _off_delay(self) -> int:
+        return self.prefs["hide_s" if self.ui_hidden else "dash_s" if self.mode == "dash" else "blank_s"]
+
+    def _update_veil(self) -> None:
+        """Gardée allumée, une page s'assombrit au moment où elle se serait éteinte : la dalle OLED s'use moins. Jamais la
+        carte ni les cases pendant une partie, qui restaient déjà allumées."""
+        veil = 0.0
+        if self.prefs["stay_on"] and not self.screen_off and not self._touch_owner and self._update_screen_off_allowed():
+            late = max(0.0, (self._off_delay() or 300) - self.burn_in.idle_timeout)
+            veil = 1.0 - self.burn_in.get_luminance_scale(time.monotonic() - late)
+        if veil != self._veil:
+            self._veil = veil
+            self.drawing_area.queue_draw()
+
+    def _flip_stay(self) -> None:
+        self.pref("stay_on", not self.prefs["stay_on"])
+        self.say("L'écran du bas reste allumé" if self.prefs["stay_on"] else "L'écran du bas s'éteint tout seul")
 
     def blank_now(self) -> None:
         with self.input_lock:
@@ -705,6 +728,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         try:
             super()._on_stats_tick()
             self._watch_dash()
+            self._update_veil()
             self._ask_light(time.monotonic())
             self.own.notice(self._now_set(), time.monotonic())
         except Exception as err:  # une minuterie qui échoue une fois ne revient jamais : l'écran ne s'éteindrait plus
@@ -911,17 +935,18 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             pages, go, on = GAME_PAGES, self._open_game, lambda k: self.prefs["game_page"] == k
         else:
             return []
-        step = 500.0 / len(pages)
-        return [Widget("sub_" + key, 496 + i * step, 12, step - 8, 60, "segment", label,
+        step = 476.0 / len(pages)
+        return [Widget("sub_" + key, 476 + i * step, 12, step - 8, 60, "segment", label,
                        lambda key=key: go(key), lambda key=key: on(key)) for i, (key, label) in enumerate(pages)]
 
     def widgets(self) -> list[Widget]:
         if self.ui_hidden:
             return [Widget("show", *core.OPEN_BUTTON, "button", "Afficher", lambda: self.set_ui_hidden(False))]
-        out = [Widget("off", 1010, 12, 106, 60, "button", "", self.blank_now, icon="power"),
-               Widget("hide", 1124, 12, 102, 60, "button", "", lambda: self.set_ui_hidden(True), icon="hide")]
+        out = [Widget("stay", 958, 12, 84, 60, "toggle", "", self._flip_stay, lambda: self.prefs["stay_on"], "awake"),
+               Widget("off", 1050, 12, 84, 60, "button", "", self.blank_now, icon="power"),
+               Widget("hide", 1142, 12, 84, 60, "button", "", lambda: self.set_ui_hidden(True), icon="hide")]
         if self.mode == "ps":
-            return out + [Widget("leave_ps", 820, 12, 176, 60, "button", "Quitter PS", lambda: self.set_mode("trackpad"))]
+            return out + [Widget("leave_ps", 768, 12, 176, 60, "button", "Quitter PS", lambda: self.set_mode("trackpad"))]
         tw = (W - M * (len(TABS) + 1)) / len(TABS)
         for i, (group, label, pic) in enumerate(TABS):
             out.append(Widget("tab_" + group, M + i * (tw + M), NAV_Y + 8, tw, 96, "tab", label,
@@ -1662,7 +1687,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         return rows + self._r_note("layout_note", "Après un changement de clavier, redémarre la console.")
 
     def _page_screen(self) -> list:
-        rows = []
+        rows = self._r_switch("stay_on", "Garder l'écran du bas allumé", lambda: self.prefs["stay_on"], self._flip_stay)
         for wid, label, key, choices in (("blank", "Extinction auto", "blank_s", BLANK_CHOICES),
                                          ("hide", "Extinction si masqué", "hide_s", HIDE_CHOICES),
                                          ("dashoff", "Extinction des infos", "dash_s", DASH_CHOICES)):
@@ -1897,6 +1922,10 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         GLib.idle_add(self.drawing_area.queue_draw)
 
     def _handle_touch_down(self, tid: int, x: float, y: float, now: float) -> None:
+        self.burn_in.record_touch()
+        if self._veil:
+            self._veil = 0.0
+            GLib.idle_add(self.drawing_area.queue_draw)
         if not self.screen_off and self._shelf_on() and self.shelf.has(x, y):
             self._shelf_touch(x, y, tid, now)
             return
@@ -1983,6 +2012,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             cr.paint_with_alpha(max(0.0, 1.0 - (time.monotonic() - fade[1]) / FADE_S))
         elif not self.screen_off:
             self._draw_page(cr)
+            if self._veil:
+                cr.set_source_rgba(0, 0, 0, self._veil)
+                cr.paint()
         return True
 
     def _draw_page(self, cr: cairo.Context) -> None:
@@ -2397,7 +2429,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         fill = CARD_HI if down or (w.kind == "toggle" and on) else CARD
         if w.kind in ("switch", "choice") or (w.kind == "button" and w.clip) or (w.kind == "slider" and self.mode in ("settings", "game")):
             fill = CARD_HI if down else FIELD
-        if w.kind == "primary" or (w.kind == "segment" and on):
+        if w.kind == "primary" or ((w.kind == "segment" or w.wid == "stay") and on):
             fill = self.accent
         elif w.kind == "segment":
             fill = CARD_HI if down else FIELD
@@ -2448,6 +2480,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             text(cr, w.value(), w.x + w.w - 108, cy, 25, self.accent, max_w=150)
         elif w.kind == "segment":
             text(cr, w.label, cx, cy, 30 if w.h >= 72 else 24, (0.01, 0.10, 0.13) if on else TXT, max_w=w.w - 16)
+        elif w.wid == "stay":
+            icon(cr, w.icon, cx, cy, (0.01, 0.10, 0.13) if on else TXT, 34)
         elif w.kind == "toggle":
             text(cr, w.label, cx, cy - 18, 27, TXT, max_w=w.w - 24)
             text(cr, "Activé" if on else "Désactivé", cx, cy + 24, 22, self.accent if on else SUB)
