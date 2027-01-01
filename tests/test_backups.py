@@ -82,6 +82,33 @@ def test_settings_are_put_back_all_together_or_not_at_all(tmp_path, monkeypatch)
     assert not (there / "maps.json").exists()
 
 
+def test_a_disk_still_full_while_putting_settings_back_loses_nothing(tmp_path, monkeypatch):
+    """Nothing can be written any more, not even the old content: it must still be there, whole."""
+    import builtins
+    here, there = tmp_path / "ici", tmp_path / "la-bas"
+    for folder, accent in ((here, "Rose"), (there, "Vert")):
+        (folder / sb.BACKS).mkdir(parents=True)
+        (folder / "config.json").write_text(json.dumps({"mode": accent}))
+        (folder / sb.BACKS / "a.png").write_text(accent)
+    (here / sb.BACKS / "b.png").write_text("plus de place")
+    path, real = sb.make(str(here), str(tmp_path / "echange"), 0), builtins.open
+
+    def full(target, mode="r", *more, **how):
+        if full.now and "w" in mode:
+            raise OSError(28, "No space left on device")
+        full.now = full.now or "b.png" in str(target) and "w" in mode
+        if full.now:
+            raise OSError(28, "No space left on device")
+        return real(target, mode, *more, **how)
+    full.now = False
+    monkeypatch.setattr(builtins, "open", full)
+    with pytest.raises(OSError):
+        sb.restore(path, str(there))
+    monkeypatch.undo()
+    assert json.loads((there / "config.json").read_text()) == {"mode": "Vert"} and (there / sb.BACKS / "a.png").read_text() == "Vert"
+    assert sorted(p.name for p in there.rglob("*") if p.is_file()) == ["a.png", "config.json"]
+
+
 @pytest.mark.parametrize("harm", ["bits", "infini"])
 def test_a_damaged_backup_is_refused_in_plain_words(tmp_path, harm):
     path = tmp_path / "x.zip"

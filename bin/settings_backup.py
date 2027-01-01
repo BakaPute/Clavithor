@@ -84,32 +84,27 @@ def restore(path: str, settings: str, lsfg=None) -> None:
     """lsfg : le Framegen de la console, qui réécrit lui-même les profils avec les chemins d'ici."""
     found = read(path)
     os.makedirs(settings, exist_ok=True)
-    before: dict[str, bytes | None] = {}
-    for name in found:
-        if name != PROFILES:
-            try:
-                with open(os.path.join(settings, name), "rb") as f:
-                    before[name] = f.read()
-            except FileNotFoundError:
-                before[name] = None
+    names, kept = [name for name in found if name != PROFILES], ".avant"
+    for name in names:  # l'ancien fichier garde un deuxième nom : revenir en arrière ne demande aucune place sur le disque
+        target = os.path.join(settings, name)
+        if os.path.lexists(target + kept):
+            os.unlink(target + kept)
+        if os.path.exists(target):
+            os.link(target, target + kept)
     try:
         _put(found, settings)
     except OSError:  # disque plein : revenir à ce qu'il y avait, plutôt qu'un mélange
-        for name, data in before.items():
+        for name in names:
             target = os.path.join(settings, name)
-            try:
-                if data is None:
-                    if os.path.exists(target):
-                        os.unlink(target)
-                else:
-                    with open(target, "rb") as f:
-                        same = f.read() == data
-                    if not same:
-                        with open(target, "wb") as f:
-                            f.write(data)
-            except OSError:
-                continue
+            if os.path.exists(target + kept):
+                os.replace(target + kept, target)
+            elif os.path.exists(target):
+                os.unlink(target)
         raise
+    finally:
+        for name in names:
+            if os.path.exists(os.path.join(settings, name + kept)):
+                os.unlink(os.path.join(settings, name + kept))
     if PROFILES in found and lsfg is not None:
         lsfg.adopt(found[PROFILES].decode("utf-8", "replace"))
 
@@ -121,8 +116,13 @@ def _put(found: dict[str, bytes], settings: str) -> None:
         if name.startswith(BACKS + "/"):
             target = os.path.join(settings, name)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "wb") as f:
-                f.write(data)
+            try:
+                with open(target + ".part", "wb") as f:
+                    f.write(data)
+                os.replace(target + ".part", target)
+            finally:
+                if os.path.exists(target + ".part"):
+                    os.unlink(target + ".part")
             continue
         content = json.loads(data)
         if name == "per-game.json" and isinstance(content, dict):
