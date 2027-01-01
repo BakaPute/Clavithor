@@ -476,6 +476,7 @@ def test_the_server_stops_filming_before_it_starts_again(monkeypatch, closed, fr
     done = []
     monkeypatch.setattr(kvm_media, "CLOSE_S", 0.1, raising=False)
     monkeypatch.setattr(kvm_server.os, "_exit", lambda code: done.append(code))
+    monkeypatch.setattr(kvm_server.capture_stall, "hold", lambda: None)
     session = SimpleNamespace(closed=closed, close=lambda wait=False: done.append(time.sleep(2) if frozen else "rendu"))
     began = time.monotonic()
     kvm_server.State.restart(SimpleNamespace(session=session), "image bloquée")
@@ -496,6 +497,7 @@ def test_switching_a_frozen_server_off_does_not_block_the_touch_screen(monkeypat
     monkeypatch.setattr(kvm_control, "FLAG", str(tmp_path / "flag"))
     monkeypatch.setattr(kvm_control, "PATIENCE_S", 0.6, raising=False)
     monkeypatch.setattr(kvm_control.capture_stall, "ask", lambda: asked.append(True))
+    monkeypatch.setattr(kvm_control.capture_stall, "hold", lambda: None)
     monkeypatch.setattr(kvm_control.top_feed, "forget", lambda: None)
     control = kvm_control.KvmControl()
     control.start()

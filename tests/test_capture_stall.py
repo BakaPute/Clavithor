@@ -1,4 +1,5 @@
 """L'image de l'écran du haut bloquée : reconnue, et débloquée sans gêner un écran immobile."""
+import subprocess
 import sys
 from pathlib import Path
 
@@ -69,3 +70,58 @@ def test_everyone_leaves_together():
     a.run(1, 0.02)
     a.meetings = b.meetings = 1                                # l'autre programme donne rendez-vous
     assert len(a.run(0.5, 0.02)) == 1 and a.run(2, 0.02) == []
+
+
+DUMP = """[{"id": 102, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"node.name": "gamescope", "media.class": "Video/Source"}}},
+ {"id": 73, "type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {"node.name": "gamescope", "media.class": "Video/Source"}}},
+ {"id": 60, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"node.name": "haut-parleur", "media.class": "Audio/Sink"}}},
+ {"id": 9, "type": "PipeWire:Interface:Client", "info": null}]"""
+
+
+def fake_pipewire(tmp_path, monkeypatch, dump=DUMP):
+    """Les commandes de PipeWire, sans jamais lancer les vraies. dump=None : elles n'existent pas."""
+    told = []
+
+    def run(cmd, **_):
+        if dump is None:
+            raise FileNotFoundError(cmd[0])
+        if cmd[0] == "pw-dump":
+            return subprocess.CompletedProcess(cmd, 0, dump, "")
+        told.append(cmd)
+    monkeypatch.setattr(capture_stall.subprocess, "run", run)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    return told
+
+
+class Frozen:
+    def __init__(self, told):
+        self.told, self.killed = told, None
+
+    def kill(self):
+        self.killed = list(self.told)
+
+
+def test_gamescope_is_paused_before_a_frozen_capture_is_killed(tmp_path, monkeypatch):
+    """Killed while gamescope draws for it, a capture can take gamescope down, and the game with it."""
+    told = fake_pipewire(tmp_path, monkeypatch)
+    proc = Frozen(told)
+    capture_stall.kill(proc)
+    assert proc.killed == [["pw-cli", "send-command", "102", "Pause", "{}"]]      # avant, et seulement ce qui filme
+    assert capture_stall.asked_at()                                             # puis tout le monde repart
+
+
+def test_a_frozen_capture_is_killed_even_without_pipewire(tmp_path, monkeypatch):
+    for dump in (None, "", "pas du json", '{"a": 1}', "[1, null]"):
+        proc = Frozen(fake_pipewire(tmp_path, monkeypatch, dump))
+        capture_stall.kill(proc)
+        assert proc.killed == []
+
+
+def test_every_frozen_capture_is_killed_that_way():
+    import pathlib
+    import re
+    code = pathlib.Path(capture_stall.__file__).parent
+    for name in ("mirror.py", "kvm_control.py"):
+        assert not re.search(r"proc\.kill\(\)", (code / name).read_text()), name
+    server = (code / "kvm_server.py").read_text()
+    assert server.count("os._exit(") == server.count("capture_stall.hold()") == 2

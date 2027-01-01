@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
 import boost
+import capture_stall
 import finger
 import kvm_control
 import kvm_files
@@ -249,6 +250,8 @@ class State:
             ending = threading.Thread(target=session.close, kwargs={"wait": True}, daemon=True)
             ending.start()
             ending.join(kvm_media.CLOSE_S + 0.5)
+            if ending.is_alive():
+                capture_stall.hold()
         os._exit(RESTART)
 
     def watch_video(self) -> None:
@@ -655,6 +658,7 @@ def main() -> None:
             os.remove(kvm_control.FLAG)
         print(json.dumps({"fatal": "Arrêté depuis la page web"}), flush=True)
     if not leave(state):
+        capture_stall.hold()
         os._exit(1)  # parti sans rendre ses tampons : l'écran du bas demande alors à tout le monde de lâcher gamescope
 
 

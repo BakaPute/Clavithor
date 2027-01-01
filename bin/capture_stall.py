@@ -6,7 +6,9 @@ sort, pour personne, jusqu'à ce que tout le monde lâche la capture en même te
 """
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import time
 
 SILENCE_S = 0.5      # un jeu envoie une image bien plus souvent
@@ -14,6 +16,7 @@ POKE_S = 0.25
 FIRST_S = 6.0
 POKES = 3            # demandes de redessin sans réponse avant de conclure
 LATE_S = 0.15        # un écran immobile répond tout de suite ; plus tard, c'est une image rescapée
+HOLD_S = 0.3         # gamescope finit l'image en cours
 PAUSE_S = 0.8        # tout le monde a lâché
 CALM_S = (1.0, 2.0, 5.0, 10.0)           # écran vraiment immobile : le redemander de moins en moins souvent
 AGAIN_S = (4.0, 8.0, 16.0, 32.0, 60.0)   # ça n'a rien changé : ne pas insister
@@ -38,6 +41,32 @@ def ask() -> None:
         os.utime(path())
     except OSError:
         pass
+
+
+def hold() -> None:
+    """Met en pause les flux de gamescope avant de tuer un programme qui filme.
+
+    Tué pendant que gamescope dessine pour lui, il peut le faire planter, et le jeu avec. Mesuré sur une Thor : un plantage
+    au bout de quatre fois sans la pause, aucun en trente fois avec. Le flux repart quand on s'y branche de nouveau : voir ask()."""
+    try:
+        dump = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=3).stdout
+        found = [o for o in json.JSONDecoder().raw_decode(dump.lstrip())[0] if str(o.get("type")).endswith("Node")]
+        films = [str(o["id"]) for o in found if o["info"]["props"].get("node.name") == "gamescope" and o["info"]["state"] == "running"]
+        for ident in films:
+            subprocess.run(["pw-cli", "send-command", ident, "Pause", "{}"], capture_output=True, timeout=2)
+        if films:
+            time.sleep(HOLD_S)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+
+
+def kill(proc) -> None:
+    """Tue un programme qui filme et ne répond plus. Peut prendre quelques secondes : pas dans le fil de l'affichage."""
+    try:
+        hold()
+    finally:
+        proc.kill()
+    ask()  # il emporte des tampons de gamescope : tout le monde repart avec des neufs
 
 
 class Watch:

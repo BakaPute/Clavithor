@@ -118,15 +118,14 @@ class KvmControl:
                 self._ending.start()
             ending = self._ending
         if ending and not forget:
-            ending.join(PATIENCE_S + 1)
+            ending.join(PATIENCE_S + 2)
 
     def _end(self, proc) -> None:
         try:
             proc.stdin.close()
             proc.wait(timeout=PATIENCE_S)
         except (OSError, subprocess.TimeoutExpired):
-            proc.kill()
+            capture_stall.kill(proc)
             proc.wait()
-            capture_stall.ask()  # tué net, il emporte des tampons de gamescope
         top_feed.forget()
         self.changed()
