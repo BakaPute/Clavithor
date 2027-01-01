@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bin"))
 import capture_stall  # noqa: E402
 
@@ -73,6 +75,8 @@ def test_everyone_leaves_together():
 
 
 DUMP = """[{"id": 102, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"node.name": "gamescope", "media.class": "Video/Source"}}},
+ {"id": 88, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"node.name": "gamescope", "media.class": "Video/Source"},
+  "params": {"EnumFormat": [{"size": {"width": 1240, "height": 1080}}]}}},
  {"id": 73, "type": "PipeWire:Interface:Node", "info": {"state": "suspended", "props": {"node.name": "gamescope", "media.class": "Video/Source"}}},
  {"id": 60, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"node.name": "haut-parleur", "media.class": "Audio/Sink"}}},
  {"id": 9, "type": "PipeWire:Interface:Client", "info": null}]"""
@@ -101,12 +105,14 @@ class Frozen:
         self.killed = list(self.told)
 
 
-def test_gamescope_is_paused_before_a_frozen_capture_is_killed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bottom", [True, False])
+def test_gamescope_is_paused_before_a_frozen_capture_is_killed(tmp_path, monkeypatch, bottom):
     """Killed while gamescope draws for it, a capture can take gamescope down, and the game with it."""
     told = fake_pipewire(tmp_path, monkeypatch)
     proc = Frozen(told)
-    capture_stall.kill(proc)
-    assert proc.killed == [["pw-cli", "send-command", "102", "Pause", "{}"]]      # avant, et seulement ce qui filme
+    capture_stall.kill(proc, bottom)                                          # une case ne filme que l'écran du haut
+    wanted = ["102", "88"] if bottom else ["102"]
+    assert proc.killed == [["pw-cli", "send-command", i, "Pause", "{}"] for i in wanted]   # avant, et seulement ce qui filme
     assert capture_stall.asked_at()                                             # puis tout le monde repart
 
 
@@ -125,3 +131,5 @@ def test_every_frozen_capture_is_killed_that_way():
         assert not re.search(r"proc\.kill\(\)", (code / name).read_text()), name
     server = (code / "kvm_server.py").read_text()
     assert server.count("os._exit(") == server.count("capture_stall.hold()") == 2
+    assert (code / "mirror.py").read_text().count("capture_stall.kill, args=(self.proc, False)") == 1
+    assert (code / "mirror.py").read_text().count("capture_stall.kill(proc, False)") == 1

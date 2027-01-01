@@ -312,7 +312,7 @@ class Mirror:
             self.wanted, self.message, self._retry_at = wanted, "", 0.0
         if self.proc and time.monotonic() - max(self.frame_at, self.heard_at) > LOST_S:
             Mirror.log(f"mirror {self.proc.pid}: figé")
-            threading.Thread(target=capture_stall.kill, args=(self.proc,), daemon=True).start()
+            threading.Thread(target=capture_stall.kill, args=(self.proc, False), daemon=True).start()
             self.heard_at = time.monotonic()  # _read s'en aperçoit et fait place à un autre
         if wanted and self.proc is None and time.monotonic() >= self._retry_at:
             self._start()
@@ -409,7 +409,7 @@ class Mirror:
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            capture_stall.kill(proc)
+            capture_stall.kill(proc, False)
 
 
 if __name__ == "__main__":

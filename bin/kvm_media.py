@@ -144,7 +144,7 @@ def gamescope_sources(dump: str) -> dict:
     return _by_width(found)
 
 
-BOTTOM_WIDTH = 1240
+BOTTOM_WIDTH = capture_stall.BOTTOM_WIDTH
 
 
 def _by_width(found: list[tuple[int, int]]) -> dict:

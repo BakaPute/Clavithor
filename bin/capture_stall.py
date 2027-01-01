@@ -43,15 +43,23 @@ def ask() -> None:
         pass
 
 
-def hold() -> None:
-    """Met en pause les flux de gamescope avant de tuer un programme qui filme.
+BOTTOM_WIDTH = 1240   # la largeur de l'image de l'écran du bas
+
+
+def _width(info: dict) -> int:
+    return (((info.get("params") or {}).get("EnumFormat") or [{}])[0].get("size") or {}).get("width", 0)
+
+
+def hold(bottom: bool = True) -> None:
+    """Met en pause les flux de gamescope avant de tuer un programme qui filme. bottom : il filme aussi l'écran du bas.
 
     Tué pendant que gamescope dessine pour lui, il peut le faire planter, et le jeu avec. Mesuré sur une Thor : un plantage
     au bout de quatre fois sans la pause, aucun en trente fois avec. Le flux repart quand on s'y branche de nouveau : voir ask()."""
     try:
         dump = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=3).stdout
         found = [o for o in json.JSONDecoder().raw_decode(dump.lstrip())[0] if str(o.get("type")).endswith("Node")]
-        films = [str(o["id"]) for o in found if o["info"]["props"].get("node.name") == "gamescope" and o["info"]["state"] == "running"]
+        films = [str(o["id"]) for o in found if o["info"]["props"].get("node.name") == "gamescope" and o["info"]["state"] == "running"
+                 and (bottom or _width(o["info"]) != BOTTOM_WIDTH)]
         for ident in films:
             subprocess.run(["pw-cli", "send-command", ident, "Pause", "{}"], capture_output=True, timeout=2)
         if films:
@@ -60,10 +68,10 @@ def hold() -> None:
         pass
 
 
-def kill(proc) -> None:
+def kill(proc, bottom: bool = True) -> None:
     """Tue un programme qui filme et ne répond plus. Peut prendre quelques secondes : pas dans le fil de l'affichage."""
     try:
-        hold()
+        hold(bottom)
     finally:
         proc.kill()
     ask()  # il emporte des tampons de gamescope : tout le monde repart avec des neufs
