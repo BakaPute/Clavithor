@@ -2,10 +2,12 @@
 
 <img src="docs/images/banner.jpg" width="100%" alt="OmniThor : tout ce que ton AYN Thor sait faire, sur son deuxième écran">
 
-### Un seul module. Ton deuxième écran devient le poste de commande de la console.
+### Ton deuxième écran devient le poste de commande de la console.
 
-Clavier, tableau de bord, génération d'images, ventilateur, batterie, lumières, et ta Thor jouable depuis un PC.<br>
-Pour Armada OS, en mode jeu comme en mode bureau. Gratuit et open source.
+Clavier, tableau de bord, touches sur mesure, génération d'images, ventilateur, batterie, lumières,<br>
+et ta Thor jouable depuis un PC. Pour Armada OS, en mode jeu comme en mode bureau.
+
+[![Version](https://img.shields.io/github/v/release/BakaPute/OmniThor?label=version&color=8b5cff)](https://github.com/BakaPute/OmniThor/releases/latest) [![Licence MIT](https://img.shields.io/badge/licence-MIT-2fa37a)](LICENSE) [![Armada OS](https://img.shields.io/badge/AYN%20Thor-Armada%20OS-d14b8f)](#installer)
 
 **[⚡ Installer, pas à pas](#installer)** · [Mettre à jour](#mettre-à-jour) · [🇬🇧 English](README.en.md)
 
@@ -19,42 +21,54 @@ https://github.com/bakapute/omnithor/raw/decky/omnithor.zip
 
 <div align="center">
 
-| 📊 | 👆 | 🚀 | 🌀 | 💡 | 🎮 | 🔋 | 🎨 |
-|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [Tableau<br>de bord](#-tout-voir-dun-coup-dœil) | [Clavier<br>et pavé](#-un-vrai-clavier-sous-tes-pouces) | [LSFG<br>×2 ×3 ×4](#-plus-dimages-par-seconde) | [Profils et<br>ventilateur](#-silence-ou-pleine-puissance) | [16 effets<br>RGB](#-des-sticks-qui-te-ressemblent) | [Jouer<br>sur PC](#-ta-thor-dans-un-navigateur) | [Limite de<br>charge](#-une-batterie-qui-dure) | [Thèmes](#-à-tes-couleurs) |
+### ✨ Nouveau dans la 1.7.0
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><a href="#-un-écran-éteint-qui-donne-lheure"><img src="docs/images/vrai/carte-toujours.webp" width="260" alt="Sur une vraie Thor : l'heure, la date et la batterie en gris sur noir"></a><br><b>Écran toujours allumé</b><br>l'heure et la batterie, écran éteint</td>
+<td align="center" valign="top" width="33%"><a href="#-tes-touches-jeu-par-jeu"><img src="docs/images/vrai/cases-infos.webp" width="260" alt="Sur une vraie Thor : des cases qui montrent les FPS, les températures et la batterie"></a><br><b>Cases Infos</b><br>FPS, températures, batterie… où tu veux</td>
+<td align="center" valign="top" width="33%"><a href="#-la-même-luminosité-partout"><img src="docs/images/vrai/raccourcis.webp" width="260" alt="Sur une vraie Thor : le bouton soleil allumé et les réglages de luminosité"></a><br><b>Luminosité qui tient</b><br>et un bouton pour garder l'écran allumé</td>
+</tr>
+</table>
+
+<table>
+<tr><td align="center">🌙<br><a href="#-un-écran-éteint-qui-donne-lheure">Toujours<br>allumé</a></td><td align="center">📊<br><a href="#-tout-voir-dun-coup-dœil">Tableau<br>de bord</a></td><td align="center">🎯<br><a href="#-tes-touches-jeu-par-jeu">Touches et<br>macros</a></td><td align="center">🧭<br><a href="#-la-mini-carte-sur-lécran-du-bas">Carte<br>en direct</a></td><td align="center">👆<br><a href="#-un-vrai-clavier-sous-tes-pouces">Clavier<br>et pavé</a></td><td align="center">🔆<br><a href="#-la-même-luminosité-partout">Lumino-<br>sité</a></td></tr>
+<tr><td align="center">🚀<br><a href="#-plus-dimages-par-seconde">LSFG<br>×2 ×3 ×4</a></td><td align="center">🏆<br><a href="#-chaque-jeu-a-ses-réglages">Réglages<br>par jeu</a></td><td align="center">🌀<br><a href="#-silence-ou-pleine-puissance">Ventilo et<br>profils</a></td><td align="center">🔋<br><a href="#-une-batterie-qui-dure">Limite de<br>charge</a></td><td align="center">💡<br><a href="#-des-sticks-qui-te-ressemblent">16 effets<br>RGB</a></td><td align="center">🎮<br><a href="#-ta-thor-dans-un-navigateur">Jouer<br>sur PC</a></td></tr>
+</table>
 
 </div>
 
 ---
 
-## 💡 Des sticks qui te ressemblent
+## 🌙 Un écran éteint qui donne l'heure
 
-**Seize effets, quatre zones par stick, et chaque stick fait ce qu'il veut.** Arc-en-ciel à gauche, niveau de batterie à droite ? Deux touches et c'est réglé.
+<img src="docs/images/vrai/anim-toujours-allume.webp" width="430" align="right" vspace="8" alt="Captures d'une vraie Thor : la page Infos s'éteint en fondu, l'heure et la batterie apparaissent en gris sur noir, puis changent de place">
 
-<table>
-<tr><td align="center"><img src="docs/images/fx/rainbow.gif" width="200" alt="Arc-en-ciel"><br><b>Arc-en-ciel</b></td><td align="center"><img src="docs/images/fx/rotate.gif" width="200" alt="Rotation"><br><b>Rotation</b></td><td align="center"><img src="docs/images/fx/fire.gif" width="200" alt="Flamme"><br><b>Flamme</b></td><td align="center"><img src="docs/images/fx/blink.gif" width="200" alt="Clignotant"><br><b>Clignotant</b></td></tr>
-<tr><td align="center"><img src="docs/images/fx/gradient.gif" width="200" alt="Dégradé"><br><b>Dégradé</b></td><td align="center"><img src="docs/images/fx/duo.gif" width="200" alt="Deux couleurs"><br><b>Deux couleurs</b></td><td align="center"><img src="docs/images/fx/zones.gif" width="200" alt="Zone par zone"><br><b>Zone par zone</b></td><td align="center"><img src="docs/images/fx/sparkle.gif" width="200" alt="Étincelles"><br><b>Étincelles</b></td></tr>
-<tr><td align="center"><img src="docs/images/fx/breathe.gif" width="200" alt="Respiration"><br><b>Respiration</b></td><td align="center"><img src="docs/images/fx/heartbeat.gif" width="200" alt="Battement de cœur"><br><b>Battement de cœur</b></td><td align="center"><img src="docs/images/fx/fade.gif" width="200" alt="Fondu"><br><b>Fondu</b></td><td align="center"><img src="docs/images/fx/spectrum.gif" width="200" alt="Cycle de couleurs"><br><b>Cycle de couleurs</b></td></tr>
-<tr><td align="center"><img src="docs/images/fx/temperature.gif" width="200" alt="Selon la température"><br><b>Selon la température</b></td><td align="center"><img src="docs/images/fx/battery.gif" width="200" alt="Selon la batterie"><br><b>Selon la batterie</b></td><td align="center"><img src="docs/images/fx/gauge.gif" width="200" alt="Jauge de batterie"><br><b>Jauge de batterie</b></td><td align="center"><img src="docs/images/fx/static.gif" width="200" alt="Fixe"><br><b>Fixe</b></td></tr>
-</table>
+**L'écran du bas s'éteint, l'essentiel reste.** C'est l'écran toujours allumé (*always-on display*) : un coup d'œil suffit, sans rien toucher.
 
-<sub>Animations calculées par le code qui pilote les LED, appliquées à une photo des sticks.</sub>
+- **Tu choisis quoi afficher** : heure, date, batterie, températures, ventilateur, charges, FPS, jeu en cours, temps de jeu…
+- **Et sa luminosité**, pour qu'il reste discret la nuit
+- **La dalle OLED est ménagée** : un trait fin, peu de points allumés, et tout change de place chaque minute
+- **Presque rien sur la batterie** : environ 0,03 W de plus sur ma Thor, trop peu pour être mesuré avec certitude
+- **Le premier toucher rallume l'écran**, sans appuyer sur rien
 
-<img src="docs/images/anim-lights.gif" width="430" align="right" alt="Réglage des lumières">
+<br clear="both"><br>
 
-**Tout se règle au doigt**
-- une ou deux couleurs, ou une par zone
-- luminosité, vitesse, sens de rotation
-- tes propres paliers de température et de batterie
-- les deux sticks ensemble ou chacun le sien
+<img src="docs/images/vrai/reglages-ecran.webp" width="430" align="right" vspace="8" alt="Sur une vraie Thor : Réglages, Écran, avec l'aperçu, la luminosité et un interrupteur par information">
 
-Dans **Réglages → Lumières**, confie les lumières à OmniThor. Tu changes d'avis ? Armada les reprend, avec ton ancien réglage.
+**Pour l'activer : Réglages → Écran.** Il est désactivé au départ. Un aperçu montre le résultat pendant que tu choisis.
+
+Et pour allumer ou éteindre l'écran du bas :
+
+- **☀️ Garder allumé** : le soleil en haut de chaque page l'empêche de s'éteindre tout seul. Sans toucher, la page s'assombrit pour ménager la dalle
+- **Fondu au noir** : il s'éteint en douceur, en une demi-seconde. Un toucher pendant ce temps le garde allumé
+- éteint au démarrage, puis après 30 s sans toucher. Toutes les durées se règlent
 
 <br clear="both">
 
 ## 📊 Tout voir d'un coup d'œil
 
-<img src="docs/images/anim-dashboard.gif" width="430" align="right" alt="Tableau de bord en direct">
+<img src="docs/images/vrai/infos.webp" width="430" align="right" vspace="8" alt="Sur une vraie Thor, pendant un jeu : processeur, puce graphique, images par seconde, mémoire, batterie, stockage, températures">
 
 **Ce que fait ta console, sans superposition sur le jeu.**
 
@@ -67,23 +81,100 @@ C'est la première page au réveil de l'écran. Tu peux en choisir une autre.
 
 <br clear="both">
 
+## 🎯 Tes touches, jeu par jeu
+
+<img src="docs/images/vrai/anim-touches.webp" width="340" align="right" vspace="8" alt="Filmé sur une vraie Thor : le jeu en haut ; en bas, une case qui montre un morceau du jeu en direct et un bouton A">
+
+**Pose ce que tu veux sur l'écran du bas** : des boutons, un stick, une macro, ou un morceau du jeu en direct, comme ici dans Just Cause 2.
+
+**Accès → Touches → Modifier**, puis touche l'endroit où tu veux une case.
+
+- **fais-la glisser** pour la déplacer, **tire son coin** pour l'agrandir, renomme-la ou duplique-la
+- **tout se combine** : `Ctrl + A`, ou stick gauche vers le haut + X
+- **chaque jeu a ses cases** ; **Modifier → Reprendre d'un jeu** copie celles d'un autre
+- **la manette de la Thor elle-même répond** : le jeu ne voit pas de deuxième joueur
+- pendant une partie, la page reste allumée
+
+<br clear="both">
+
+<details>
+<summary><b>Tous les types de cases</b></summary>
+<br>
+
+- **Clavier, pavé numérique, souris**
+- **Manette** : boutons, croix, gâchettes, sticks
+- **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
+- **Carte** : la mini-carte déjà découpée dans **Accès → Carte** ; si elle n'existe pas encore, tu la découpes et elle est retenue aux deux endroits
+- **Écran du haut** : n'importe quel autre morceau du jeu, en direct, et touchable si tu veux
+- **Infos** : jusqu'à douze mesures de la console dans une case
+- **Macro** : enregistre ta suite **à l'écran** ou **avec les vrais boutons** de la Thor (le jeu ne les reçoit pas pendant ce temps, sauf si tu le demandes), puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
+- **Autre** : menu Steam, menu rapide, son, pages d'OmniThor
+</details>
+
+### Les cases Infos
+
+**Les mesures de la console à côté de tes boutons.** Vingt-quatre au choix, jusqu'à douze par case, écrites aussi grand que la case le permet.
+
+<p align="center"><img src="docs/images/vrai/cases-infos.webp" width="425" alt="Sur une vraie Thor : des cases Infos de toutes les tailles"> <img src="docs/images/vrai/choix-des-mesures.webp" width="425" alt="Sur une vraie Thor : le choix des mesures d'une case"></p>
+
+### Un fond derrière tes cases
+
+<img src="docs/images/vrai/fonds.webp" width="430" align="right" vspace="8" alt="Sur une vraie Thor : l'aspect des cases et le choix de l'image de fond">
+
+Ouvre l'inventaire du jeu, **Fond et aspect → Prendre l'écran du haut**, et pose tes cases dessus. Une capture Steam ou une image envoyée depuis la page web marchent aussi.
+
+Les cases peuvent être pleines, transparentes, en contours, ou réduites à leur texte.
+
+<br clear="both">
+
+## 🧭 La mini-carte sur l'écran du bas
+
+<p align="center"><img src="docs/images/map.jpg" width="860" alt="Sur une vraie Thor. À gauche, le choix de la zone sur l'image du jeu ; à droite, la mini-carte en grand"></p>
+
+**OmniThor recopie en direct un morceau de l'écran du haut** : la mini-carte, l'inventaire, la vie, ce que tu veux. Aucun réglage du jeu à toucher.
+
+1. Lance ton jeu, puis **Accès → Carte → Choisir la zone**.
+2. Choisis un coin : l'image zoome dessus. Déplace le cadre ou tire ses coins, **pince pour zoomer** jusqu'à 8 fois, et finis aux flèches, au pixel près. **Carte ronde** découpe un cercle. **Valider**.
+3. **Plein écran** lui donne tout l'écran du bas ; un toucher en sort.
+
+La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page est affichée, en mode jeu.
+
+## 👆 Un vrai clavier sous tes pouces
+
+<img src="docs/images/anim-keyboard.gif" width="430" align="right" vspace="8" alt="Frappe sur le clavier">
+
+**AZERTY, QWERTY ou QWERTZ, avec AltGr, accents et flèches**, dans tous les jeux et sur le bureau.
+
+- **pavé tactile** comme sur un portable : toucher, clic droit à deux doigts, défilement, glisser
+- **mixte** : clavier et pavé ensemble
+- les raccourcis que tu veux au-dessus du pavé
+- mode stylet, pavé PS avec Chiaki, vibrations
+
+<br clear="both">
+
+## 🔆 La même luminosité partout
+
+**OmniThor, Steam et Armada Control affichent la même chose**, et ton réglage reste après une veille ou un redémarrage.
+
+<p align="center"><img src="docs/images/vrai/luminosite.webp" width="720" alt="Sur une vraie Thor : le volume, la luminosité du haut à 74 %, celle du bas à 35 %, et l'interrupteur Synchroniser"></p>
+
+- un curseur pour chaque écran, dans **Accès → Raccourcis**, avec le volume et seize raccourcis
+- **Synchroniser** : le bas suit le haut. C'est le réglage d'Armada, dans les deux sens
+- tu règles le bas à part ? La synchronisation se coupe toute seule, avec un message
+
+---
+
 ## 🚀 Plus d'images par seconde
 
-<img src="docs/images/anim-lsfg.gif" width="430" align="right" alt="Réglage LSFG en direct">
+**La génération d'images de [Lossless Scaling](https://store.steampowered.com/app/993090/), intégrée.** ×2, ×3 ou ×4, réglée jeu par jeu, et changée **pendant la partie**. Aucun autre module à installer, aucune option de lancement à écrire.
 
-**La génération d'images de [Lossless Scaling](https://store.steampowered.com/app/993090/), intégrée.** ×2, ×3 ou ×4, réglée jeu par jeu, et changée **pendant la partie**.
-
-Aucun autre module à installer, aucune option de lancement à écrire.
+<p align="center"><img src="docs/images/games.jpg" width="860" alt="Sur une vraie Thor : la liste des jeux en liste, en carrousel et en grille, et les réglages LSFG de Just Cause 2"></p>
 
 1. Sur Steam, il faut posséder Lossless Scaling : Propriétés → Versions du jeu et bêtas → **lsfg-vk**.
 2. Sur l'écran du bas : **Jeu → LSFG → Installer le moteur**.
 3. Choisis un jeu → **Activer pour ce jeu**, puis lance-le.
 
-<br clear="both">
-
-**Ta liste de jeux, à ta façon**, avec les images de ta bibliothèque Steam : une liste, un carrousel, ou une grille sur 2 ou 3 lignes. Tout se fait glisser au doigt. Ça se choisit dans **Réglages → Apparence → Liste des jeux (LSFG)**.
-
-<div align="center"><img src="docs/images/games.jpg" width="860" alt="La liste des jeux en liste, en carrousel et en grille, sur une vraie Thor"></div>
+**Ta liste de jeux, à ta façon**, avec les images de ta bibliothèque Steam : une liste, un carrousel, ou une grille sur 2 ou 3 lignes. Ça se choisit dans **Réglages → Apparence → Liste des jeux (LSFG)**.
 
 <details>
 <summary>Bon à savoir sur LSFG</summary>
@@ -95,52 +186,25 @@ Aucun autre module à installer, aucune option de lancement à écrire.
 - Tu avais Decky LSFG-VK ? Installe d'abord le moteur dans OmniThor (tes profils sont repris), puis désinstalle le module.
 </details>
 
-## 🗺️ La mini-carte sur l'écran du bas
+## 🏆 Chaque jeu a ses réglages
 
-<div align="center"><img src="docs/images/map.jpg" width="860" alt="Sur une vraie Thor. À gauche, le choix de la zone sur l'image du jeu ; à droite, la mini-carte en grand"></div>
+<img src="docs/images/history.jpg" width="380" align="right" vspace="8" alt="Sur une vraie Thor : Distance en haut ; en bas, son temps de jeu, ses FPS et ses températures">
 
-**OmniThor recopie en direct un morceau de l'écran du haut** : la mini-carte, l'inventaire, la vie, ce que tu veux. Aucun réglage du jeu à toucher.
+**Mode d'énergie, ventilateur, lumières et page affichée** sont retenus pour chaque jeu, repris à son lancement, et tes réglages habituels reviennent quand tu le fermes.
 
-1. Lance ton jeu, puis **Accès → Carte → Choisir la zone**.
-2. Choisis un coin : l'image zoome dessus. Déplace le cadre ou tire ses coins, **pince pour zoomer** jusqu'à 8 fois, et finis aux flèches, au pixel près. **Carte ronde** découpe un cercle. **Valider**.
-3. **Plein écran** lui donne tout l'écran du bas ; un toucher en sort.
-
-La zone est retenue pour chaque jeu. La capture ne tourne que lorsque la page est affichée, en mode jeu.
-
-## 🎛️ Tes boutons, tes réglages, jeu par jeu
-
-<div align="center"><img src="docs/images/pads.png" width="860" alt="Des boutons placés sur une grille, et le choix de leurs touches"></div>
-
-**Accès → Touches → Modifier**, puis touche l'endroit où tu veux une case. Tu choisis d'abord **le type**, et seulement ensuite ses touches :
-
-- **Clavier, pavé numérique, souris**
-- **Manette** : boutons, croix, gâchettes, sticks. C'est la manette de la Thor elle-même qui répond, le jeu ne voit pas de deuxième joueur
-- **Tactile** : un mini pavé, un point ou une zone de l'écran du haut
-- **Carte** : la mini-carte déjà découpée dans **Accès → Carte** ; si elle n'existe pas encore, tu la découpes et elle est retenue aux deux endroits
-- **Écran du haut** : n'importe quel autre morceau du jeu, en direct, et touchable si tu veux
-- **Infos** 🆕 : jusqu'à douze mesures de la console dans une case (températures, FPS, batterie, ventilateur, heure…), aussi grandes que la case le permet
-- **Macro** : enregistre ta suite **à l'écran** ou **avec les vrais boutons** de la Thor (le jeu ne les reçoit pas pendant ce temps, sauf si tu le demandes), puis retouche chaque étape et chaque délai. Une fois, tant que tu tiens, ou en boucle
-- **Autre** : menu Steam, menu rapide, son, pages d'OmniThor
-
-Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **fais glisser une case pour la déplacer, tire son coin pour l'agrandir**, renomme-la ou duplique-la. **Chaque jeu a ses cases** ; **Modifier → Reprendre d'un jeu** copie celles d'un autre. Pendant une partie, la page reste allumée.
-
-<div align="center"><img src="docs/images/stats-tiles.png" width="600" alt="Sur une vraie Thor : des cases Infos de toutes les tailles, avec températures, ventilateur, FPS, batterie et heure"></div>
-
-<div align="center"><img src="docs/images/pads-back.png" width="860" alt="Le choix du fond, et des cases posées sur une image d'inventaire"></div>
-
-**Un fond derrière tes cases** : ouvre l'inventaire du jeu, **Fond et aspect → Prendre l'écran du haut**, et pose tes cases dessus. Une capture Steam ou une image envoyée depuis la page web marchent aussi.
-
-<img src="docs/images/history.jpg" width="430" align="right" alt="Temps de jeu, FPS, températures et batterie par jeu">
-
-**Des réglages propres à chaque jeu** : pendant une partie, **Jeu → Profils → Réglages propres à ce jeu**. Mode d'énergie, ventilateur, lumières et page affichée sont retenus pour lui, repris à son lancement, et tes réglages habituels reviennent quand tu le fermes.
+Pendant une partie : **Jeu → Profils → Réglages propres à ce jeu**.
 
 **L'historique de tes parties** (**Jeu → Parties**) : temps de jeu, FPS, températures et batterie par heure, jeu par jeu.
+
+**Après chaque partie, le bilan** : durée, FPS moyens et bas, températures maximales, batterie consommée, puissance.
+
+Des **alertes** te préviennent si la batterie est faible ou si la console chauffe.
 
 <br clear="both">
 
 ## 🌀 Silence ou pleine puissance
 
-<img src="docs/images/anim-fan.gif" width="430" align="right" alt="Courbe de ventilateur tirée au doigt">
+<img src="docs/images/anim-fan.gif" width="430" align="right" vspace="8" alt="Courbe de ventilateur tirée au doigt">
 
 **Dessine ta courbe de ventilateur avec le doigt.** Elle est à toi, sans limite : une alerte s'affiche si tu passes sous les vitesses conseillées.
 
@@ -150,21 +214,65 @@ Tout se combine : `Ctrl + A`, ou stick gauche vers le haut + X. Sur la page, **f
 
 <br clear="both">
 
-<img src="docs/images/game.png" width="430" align="right" alt="Profils et bilan de partie">
+## 🔋 Une batterie qui dure
 
-**Et après la partie, le bilan** : durée, FPS moyens et bas, températures maximales, batterie consommée, puissance.
+<img src="docs/images/charge.png" width="430" align="right" vspace="8" alt="Limite de charge">
 
-Des **alertes** te préviennent si la batterie est faible ou si la console chauffe.
+**Arrête la charge où tu veux, entre 60 et 100 %.** Une batterie qui ne reste pas pleine s'use moins vite.
+
+1. **Jeu → Batterie → Installer la limite**
+2. Chargeur branché, batterie entre 10 et 90 % : **Lancer le test (5 min)**
+
+Rien n'est limité tant que le test n'a pas réussi sur ta console. Après une mise à jour d'Armada, refais-le.
 
 <br clear="both">
 
+---
+
+## 💡 Des sticks qui te ressemblent
+
+<p align="center"><img src="docs/images/photo-rainbow.jpg" width="47%" alt="Photo : OmniThor sur une AYN Thor Max, sticks en arc-en-ciel"> <img src="docs/images/photo-violet.jpg" width="50%" alt="Photo : OmniThor sur une AYN Thor Max, sticks violets"></p>
+
+**Seize effets, quatre zones par stick, et chaque stick fait ce qu'il veut.** Arc-en-ciel à gauche, niveau de batterie à droite ? Deux touches et c'est réglé.
+
+- une ou deux couleurs, ou une par zone ; luminosité, vitesse, sens de rotation
+- tes propres paliers de température et de batterie
+- dans **Réglages → Lumières**, confie les lumières à OmniThor. Tu changes d'avis ? Armada les reprend, avec ton ancien réglage
+
+<details>
+<summary><b>Voir les seize effets en mouvement</b></summary>
+<br>
+
+<table>
+<tr><td align="center"><img src="docs/images/fx/rainbow.gif" width="200" alt="Arc-en-ciel"><br><b>Arc-en-ciel</b></td><td align="center"><img src="docs/images/fx/rotate.gif" width="200" alt="Rotation"><br><b>Rotation</b></td><td align="center"><img src="docs/images/fx/fire.gif" width="200" alt="Flamme"><br><b>Flamme</b></td><td align="center"><img src="docs/images/fx/blink.gif" width="200" alt="Clignotant"><br><b>Clignotant</b></td></tr>
+<tr><td align="center"><img src="docs/images/fx/gradient.gif" width="200" alt="Dégradé"><br><b>Dégradé</b></td><td align="center"><img src="docs/images/fx/duo.gif" width="200" alt="Deux couleurs"><br><b>Deux couleurs</b></td><td align="center"><img src="docs/images/fx/zones.gif" width="200" alt="Zone par zone"><br><b>Zone par zone</b></td><td align="center"><img src="docs/images/fx/sparkle.gif" width="200" alt="Étincelles"><br><b>Étincelles</b></td></tr>
+<tr><td align="center"><img src="docs/images/fx/breathe.gif" width="200" alt="Respiration"><br><b>Respiration</b></td><td align="center"><img src="docs/images/fx/heartbeat.gif" width="200" alt="Battement de cœur"><br><b>Battement de cœur</b></td><td align="center"><img src="docs/images/fx/fade.gif" width="200" alt="Fondu"><br><b>Fondu</b></td><td align="center"><img src="docs/images/fx/spectrum.gif" width="200" alt="Cycle de couleurs"><br><b>Cycle de couleurs</b></td></tr>
+<tr><td align="center"><img src="docs/images/fx/temperature.gif" width="200" alt="Selon la température"><br><b>Selon la température</b></td><td align="center"><img src="docs/images/fx/battery.gif" width="200" alt="Selon la batterie"><br><b>Selon la batterie</b></td><td align="center"><img src="docs/images/fx/gauge.gif" width="200" alt="Jauge de batterie"><br><b>Jauge de batterie</b></td><td align="center"><img src="docs/images/fx/static.gif" width="200" alt="Fixe"><br><b>Fixe</b></td></tr>
+</table>
+
+<sub>Animations calculées par le code qui pilote les LED, appliquées à une photo des sticks.</sub>
+</details>
+
+## 🎨 À tes couleurs
+
+<img src="docs/images/anim-look.gif" width="430" align="right" vspace="8" alt="Changement de couleur et de thème en direct">
+
+**Dix couleurs, sept thèmes, des coins droits ou très ronds.** Tout change sous tes yeux.
+
+- cinq langues : français, anglais, espagnol, allemand, italien, choisies d'après Steam
+- la page qui s'ouvre au premier toucher, à choisir
+
+<br clear="both">
+
+---
+
 ## 🎮 Ta Thor dans un navigateur
 
-<div align="center"><img src="docs/images/web-game.jpg" width="860" alt="La page de contrôle à distance, avec les réglages du mode jeu"></div>
+<p align="center"><img src="docs/images/web-game.jpg" width="860" alt="Sur un PC, la page de contrôle d'une vraie Thor : Distance en haut, le tableau de bord en bas, et les réglages du mode jeu"></p>
 
 **Ouvre une adresse sur ton PC, tape un code, et la console est là** : les deux écrans, le son, ton clavier, ta souris. Rien à installer sur le PC.
 
-### Mode jeu : joue au clavier et à la souris 🆕
+### Mode jeu : joue au clavier et à la souris
 
 Le bouton **Jouer** passe la page sur une liaison réglée pour le retard le plus court, dans la fenêtre ou en plein écran :
 
@@ -186,8 +294,6 @@ Le bouton **Jouer** passe la page sur une liaison réglée pour le retard le plu
 
 ### Contrôle à distance (IPKVM)
 
-<img src="docs/images/ipkvm.png" width="300" align="right" alt="Adresse et code sur la Thor">
-
 1. Sur la Thor : **Accès → IPKVM → Activer le contrôle à distance**. La première fois, un petit module de capture est téléchargé (internet requis).
 2. Sur un PC du même réseau, ouvre l'adresse affichée. Le navigateur signale un certificat inconnu, fabriqué par ta Thor : accepte-le.
 3. Tape le code à 6 chiffres.
@@ -208,70 +314,19 @@ En mode bureau, KDE demande sur la Thor l'autorisation de partager l'écran : **
 
 > **Sécurité.** Éteint par défaut. Réseau local uniquement, connexion chiffrée, un nouveau code à chaque activation, une seule personne à la fois. Blocage après 5 codes faux, arrêt après 20, ou après 5 minutes sans personne. Qui entre contrôle toute la console : ne l'active pas sur un Wi-Fi public, et ne redirige pas le port sur ta box.
 
-### Tes sauvegardes de jeux 🆕
+### Tes sauvegardes de jeux
 
 Sur la page, **Partage → Parties** : copie les sauvegardes d'un jeu, garde-les sur ton PC, et **reviens en arrière** quand tu veux. Avant chaque retour, l'état actuel est copié à part.
 
 Les jeux Windows qui enregistrent dans Documents, Saved Games ou AppData sont couverts, ainsi que le dossier du cloud de Steam. Un jeu qui enregistre à côté de son programme ne l'est pas. Si un jeu utilise le cloud de Steam, celui-ci peut proposer de choisir une version au lancement : prends la locale.
 
-### Entre deux Thor 🆕
+### Entre deux Thor
 
 **Réglages → Partage** : **Recevoir** sur l'une, **Envoyer** sur l'autre, un code à 6 chiffres, et tes réglages, une capture d'écran, un fichier ou ton presse-papiers passent directement par le Wi-Fi.
 
 Au même endroit, **Enregistrer tous mes réglages** les met dans un seul fichier, à remettre plus tard.
 
-## 👆 Un vrai clavier sous tes pouces
-
-<img src="docs/images/anim-keyboard.gif" width="430" align="right" alt="Frappe sur le clavier">
-
-**AZERTY, QWERTY ou QWERTZ, avec AltGr, accents et flèches**, dans tous les jeux et sur le bureau.
-
-- **pavé tactile** comme sur un portable : toucher, clic droit à deux doigts, défilement, glisser
-- **mixte** : clavier et pavé ensemble
-- mode stylet, pavé PS avec Chiaki, vibrations
-
-<br clear="both">
-
-| Pavé tactile | Pavé et clavier | Raccourcis, volume, luminosité |
-|:---:|:---:|:---:|
-| <img src="docs/images/trackpad.png" width="270" alt="Pavé tactile"> | <img src="docs/images/split.png" width="270" alt="Pavé et clavier"> | <img src="docs/images/quick.png" width="270" alt="Accès rapide"> |
-
-## 🎨 À tes couleurs
-
-<img src="docs/images/anim-look.gif" width="430" align="right" alt="Changement de thème en direct">
-
-**Dix couleurs, sept thèmes, des coins droits ou très ronds.** Et les raccourcis que tu veux au-dessus du pavé.
-
-- cinq langues : français, anglais, espagnol, allemand, italien, choisies d'après Steam
-- écran éteint au démarrage et après 30 s sans toucher, en fondu, rallumé d'un doigt (durées réglables)
-- **garder allumé** 🆕 : le soleil en haut de chaque page empêche l'écran du bas de s'éteindre tout seul. Sans toucher, la page s'assombrit pour ménager la dalle
-- **écran toujours allumé** 🆕 (**Réglages → Écran**) : heure, batterie, températures, FPS, jeu en cours… en gris sur fond noir quand l'écran est éteint. Désactivé au départ
-- luminosité des deux écrans, la même que dans Steam et Armada Control 🆕
-
-<br clear="both">
-
-<div align="center"><img src="docs/images/always-on.png" width="600" alt="Sur une vraie Thor : l'écran toujours allumé, avec l'heure, la date et la batterie en gris sur fond noir"></div>
-
-<br clear="both">
-
-## 🔋 Une batterie qui dure
-
-<img src="docs/images/charge.png" width="430" align="right" alt="Limite de charge">
-
-**Arrête la charge où tu veux, entre 60 et 100 %.** Une batterie qui ne reste pas pleine s'use moins vite.
-
-1. **Jeu → Batterie → Installer la limite**
-2. Chargeur branché, batterie entre 10 et 90 % : **Lancer le test (5 min)**
-
-Rien n'est limité tant que le test n'a pas réussi sur ta console. Après une mise à jour d'Armada, refais-le.
-
-<br clear="both">
-
-<div align="center">
-<img src="docs/images/photo-rainbow.jpg" width="47%" alt="OmniThor sur une AYN Thor Max, sticks en arc-en-ciel"> <img src="docs/images/photo-violet.jpg" width="50%" alt="OmniThor sur une AYN Thor Max, sticks violets">
-
-<sub>En vrai, sur une AYN Thor Max. Les captures d'interface sont générées par le programme, avec des valeurs d'exemple.</sub>
-</div>
+<div align="center"><sub>Photos et captures prises sur de vraies AYN Thor ; l'adresse réseau y est remplacée par un exemple.<br>Le clavier, la courbe de ventilateur, la limite de charge et les thèmes sont dessinés par le programme.</sub></div>
 
 ---
 
