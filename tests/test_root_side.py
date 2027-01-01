@@ -147,6 +147,24 @@ def test_a_charge_test_cut_short_is_finished_at_the_next_start(tmp_path, was_on)
     assert calls == []
 
 
+@pytest.mark.parametrize("mark", [None, "", "0"])
+def test_a_working_charge_limit_is_not_lifted_by_an_old_test(tmp_path, mark):
+    """Cut under an older version, which left no mark: the service already holds the limit, nothing may lift it behind its back."""
+    import charge
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(" ".join(map(str, cmd)))
+        return subprocess.CompletedProcess(cmd, 0, "active\n" if "is-active" in cmd else "", "")
+    one = charge.Charge(ROOT / "gleipnir", run=run, binary=tmp_path / "g", units=tmp_path, state=tmp_path)
+    one.binary.touch()
+    one.out.write_text("-- baseline\n")
+    if mark is not None:
+        one.mark.write_text(mark)
+    one.resume()
+    assert not any("--restore" in c for c in calls) and charge.verdict(one.out) == "aborted" and not one.mark.exists()
+
+
 def test_a_charge_test_still_running_is_left_alone(tmp_path):
     import charge
     calls = []

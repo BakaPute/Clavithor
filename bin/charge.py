@@ -103,12 +103,15 @@ class Charge:
         finally:
             os.close(fd)
 
+    def _active(self) -> bool:
+        return self._call("systemctl", "is-active", SERVICE).strip() == "active"
+
     def _start(self) -> None:
         self._call("systemctl", "start", SERVICE)
 
     def _test(self) -> None:
         """Le démon est arrêté pendant le test, pour que les deux ne touchent pas la limite en même temps."""
-        was = self._call("systemctl", "is-active", SERVICE).strip() == "active"
+        was = self._active()
         self.mark.write_text("1" if was else "0", encoding="utf-8")
         try:
             if was:
@@ -141,7 +144,7 @@ class Charge:
                 out.write("\nABORTED: interrupted\n")
         if marked and self.mark.read_text(encoding="utf-8") == "1":
             self._start()
-        elif self.binary.exists():
+        elif self.binary.exists() and not self._active():  # en marche, il tient la limite : ne pas la lever dans son dos
             self._call(str(self.binary), "--restore", timeout=200)
         self.mark.unlink(missing_ok=True)
 
