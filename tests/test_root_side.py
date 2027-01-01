@@ -214,6 +214,28 @@ def test_the_administrator_part_leaves_when_decky_died_during_its_start(tmp_path
     root_service.main(str(tmp_path), str(tmp_path))
 
 
+def test_the_screen_is_still_served_when_an_old_charge_test_cannot_be_cleaned(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import root_service
+    served, turns, tried = [], [], []
+
+    class Part:
+        def __init__(self, *a): pass
+        def resume(self):
+            tried.append(1)
+            raise subprocess.TimeoutExpired("gleipnir", 200)
+        refresh = do = start = stop = step = close = lambda self, *a: None
+    monkeypatch.setattr(root_service, "os", SimpleNamespace(getppid=lambda: 1 if len(turns) >= 15 else 100, path=os.path, stat=os.stat))
+    for module, name in ((root_service.charge, "Charge"), (root_service.rgb, "Lights"), (root_service.boost, "Boost"), (root_service.gamepad, "Relay")):
+        monkeypatch.setattr(module, name, Part)
+    monkeypatch.setattr(root_service, "lend_brightness", lambda *a: None)
+    monkeypatch.setattr(root_service.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(root_service, "step", lambda *a: served.append(1))
+    monkeypatch.setattr(root_service.time, "sleep", lambda _: turns.append(1))
+    root_service.main(str(tmp_path), str(tmp_path))
+    assert len(served) == 15 and len(tried) == 2
+
+
 def test_the_administrator_part_is_started_again_when_it_dies(tmp_path, module, monkeypatch):
     import asyncio
     (module.PLUGIN_DIR / "plugin.json").write_text("{}")

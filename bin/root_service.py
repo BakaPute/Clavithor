@@ -72,11 +72,14 @@ def main(home: str, plugin: str) -> None:
         print(f"omnithor: {error}", file=sys.stderr, flush=True)
     try:
         while os.getppid() == parent:  # Decky arrêté : on s'arrête aussi
+            turn += 1
             try:
-                if turn % 10 == 0:
+                if turn % 10 == 1:
                     lend_brightness(os.stat(home).st_uid)
                     limiter.resume()
-                turn += 1
+            except Exception as error:  # le reste est servi quand même
+                print(f"omnithor: {error}", file=sys.stderr, flush=True)
+            try:
                 step(home, limiter)
                 if remote:
                     remote.step()
