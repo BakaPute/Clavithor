@@ -23,6 +23,7 @@ PLACES = ("Documents", "Saved Games", "AppData/Roaming", "AppData/Local", "AppDa
 # Rien d'utile là-dedans, et parfois des gigaoctets
 SKIPPED = re.compile(r"(^|/)(Temp|Microsoft|CrashDumps|Crashes|D3DSCache|NVIDIA|CEF|EBWebView|Cache|Caches|GPUCache|ShaderCache|Shader ?Cache"
                      r"|DerivedDataCache|webcache[^/]*|Logs?|CrashReportClient|INetCache|Package Cache)(/|$)", re.IGNORECASE)
+LOGS = re.compile(r"(\.log|/output_log\.txt)$", re.IGNORECASE)  # un jeu y écrit sans arrêt : pas une partie
 STAMP = re.compile(r"\d{8}-\d{6}(-avant)?(-pc)?")
 _lock = threading.Lock()
 
@@ -118,11 +119,22 @@ def _pack(found: dict[str, str], path: str) -> bool:
             try:
                 before = state(source)
                 z.write(source, name)
-                if state(source) != before:
+                if state(source) != before and not LOGS.search(name):
                     return False
             except FileNotFoundError:  # remplacé à cet instant
-                return False
-    return True
+                if not LOGS.search(name):
+                    return False
+    return bool(found)
+
+
+def _weight(found: dict[str, str]) -> int:
+    total = 0
+    for path in found.values():
+        try:
+            total += os.path.getsize(path)
+        except OSError:  # remplacé à cet instant : _pack s'en apercevra
+            continue
+    return total
 
 
 def make(appid: str, home: str, now: float | None = None, before: bool = False, spare: str = "") -> str:
@@ -133,7 +145,7 @@ def make(appid: str, home: str, now: float | None = None, before: bool = False, 
         found = files(appid, home)
         if not found:
             raise SavesError("Aucune sauvegarde trouvée pour ce jeu")
-        if sum(os.path.getsize(p) for p in found.values()) > MAX_TOTAL:
+        if _weight(found) > MAX_TOTAL:
             raise SavesError("Les fichiers de ce jeu dépassent 2 Go : ce ne sont pas que des sauvegardes")
         folder = _store(home, appid)
         os.makedirs(folder, exist_ok=True)
@@ -143,7 +155,11 @@ def make(appid: str, home: str, now: float | None = None, before: bool = False, 
                 if _pack(found, path + ".part"):
                     break
                 time.sleep(AGAIN_S)
-                found = files(appid, home)
+                fresh = files(appid, home)
+                if found.keys() - fresh.keys():  # effacé pour de bon, ou le jeu est en train de le remplacer : regarder encore
+                    time.sleep(AGAIN_S)
+                    fresh = files(appid, home)
+                found = fresh
             else:
                 raise SavesError("Le jeu est en train d'enregistrer : recommence dans un instant")
             os.replace(path + ".part", path)

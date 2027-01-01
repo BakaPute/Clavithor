@@ -271,6 +271,53 @@ def test_a_save_being_written_is_copied_again(console, monkeypatch):
 
 
 # -- entre deux Thor ----------------------------------------------------------------------------------------
+def test_a_log_written_all_the_time_does_not_prevent_the_copy(console, monkeypatch):
+    """Unity games write « Player.log » next to their saves for as long as they run."""
+    home, user = console
+    log, real = user / "AppData/LocalLow/Studio/Jeu/Player.log", zipfile.ZipFile.write
+    log.parent.mkdir(parents=True)
+    log.write_text("x")
+
+    def busy(self, source, name):
+        real(self, source, name)
+        if source == str(log):
+            log.write_text(log.read_text() + "x")
+    monkeypatch.setattr(zipfile.ZipFile, "write", busy)
+    monkeypatch.setattr(saves, "AGAIN_S", 0)
+    ident = saves.make("42", str(home))
+    with zipfile.ZipFile(saves.path_of("42", ident, str(home))) as z:
+        assert any(n.endswith("partie1.sav") for n in z.namelist())
+
+
+@pytest.mark.parametrize("back", [True, False])
+def test_a_save_being_replaced_is_never_missing_from_a_copy(console, monkeypatch, back):
+    """The game deletes its save, then writes the new one: a copy made in between must wait for it, or refuse."""
+    home, user = console
+    save, real = user / "Documents/Jeu/partie1.sav", saves.files
+    for other in list(real("42", str(home)).values()):
+        if other != str(save):
+            os.unlink(other)
+    looks = []
+
+    def files(appid, where):
+        found = real(appid, where)
+        looks.append(1)
+        if len(looks) == 1:
+            save.unlink()
+        elif len(looks) == 2 and back:
+            save.write_text("neuve")                                           # revenue juste après qu'on a regardé
+        return found
+    monkeypatch.setattr(saves, "files", files)
+    monkeypatch.setattr(saves, "AGAIN_S", 0)
+    if not back:
+        with pytest.raises(saves.SavesError):
+            saves.make("42", str(home))
+        assert saves.copies("42", str(home)) == []
+        return
+    with zipfile.ZipFile(saves.path_of("42", saves.make("42", str(home)), str(home))) as z:
+        assert [z.read(n) for n in z.namelist()] == [b"neuve"]
+
+
 @pytest.fixture
 def receiver(tmp_path):
     cert, key, folder = tmp_path / "c.pem", tmp_path / "k.pem", tmp_path / "recus"
