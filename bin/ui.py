@@ -28,6 +28,7 @@ import kvm_gamescope
 import measures
 import history
 import kvm_control
+import page_aod
 import page_map
 import page_pads
 import page_share
@@ -411,11 +412,12 @@ def heat(temp):
 AWAKE_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "omnithor-awake")
 
 
-class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core.ThorApp):
+class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, page_aod.AodPage, core.ThorApp):
     def __init__(self) -> None:
         self.prefs = {"accent": "Cyan", "blank_s": 30, "hide_s": 10, "dash_s": 300, "natural_scroll": False, "drag_finger": True, "alerts": True,
                       "input_page": "trackpad", "game_page": "profiles", "lang": "auto", "keyboard": "auto", "charge_target": 80,
                       "theme": "Noir", "corners": "normal", "wake_page": "dash", "settings_page": "pointer", "game_view": "list", "rec_shared": False, "stay_on": False,
+                      "aod": False, "aod_show": list(page_aod.USUAL), "aod_light": 40,
                       "chips": list(CHIPS)}
         self.system_lang = i18n.system_language()
         self.dash = dash_stats.DashStats()
@@ -447,6 +449,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._map_init()
         self._pads_init()
         self._share_init()
+        self._aod_init()
         self._flow: float | None = None  # glissière LSFG en cours de réglage
         self.tune = tuning.Store(os.path.dirname(core.CONFIG_PATH))
         self.tune.renew()
@@ -488,7 +491,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._started = True
 
     def _wake_screen(self) -> None:
-        self._fade = None  # un fondu en cours s'arrête là
+        self._fade = self._aod = None  # un fondu en cours s'arrête là
+        self._aod_at = 0.0
         super()._wake_screen()
         if self._started:
             try:
@@ -704,6 +708,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
 
     def _faded(self) -> None:
         """L'écran vient de devenir noir."""
+        self._aod, self._aod_at = None, 0.0
+        self._watch_dash()
+        self._tick_aod(time.monotonic())
 
     def update_mode_bounds(self) -> None:
         if self.mode == "split" or self.mode == "pads" and self._sheet:
@@ -730,6 +737,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             super()._on_stats_tick()
             self._watch_dash()
             self._update_veil()
+            self._tick_aod(time.monotonic())
             self._ask_light(time.monotonic())
             self.own.notice(self._now_set(), time.monotonic())
         except Exception as err:  # une minuterie qui échoue une fois ne revient jamais : l'écran ne s'éteindrait plus
@@ -746,8 +754,11 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
     def _watch_dash(self) -> None:
         """Les mesures du tableau de bord ne tournent que lorsqu'il est à l'écran."""
         parts = measures.parts(self._info_keys() or ())  # pour les cases « Infos » à l'écran
+        spaced = self._aod_parts()  # et pour l'écran toujours allumé, de loin en loin
         if parts:
             self.dash.set_active(True, parts)
+        elif spaced:
+            self.dash.set_active(True, spaced, page_aod.EVERY_S)
         else:
             self.dash.set_active(self.mode == "dash" and not self.screen_off and not self.ui_hidden)
         self.game.show(self.mode == "game" and not self.screen_off and not self.ui_hidden)
@@ -1701,7 +1712,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         rows += self._r_switch("mirror", "Suivre l'atténuation du haut", lambda: self.mirror_cfg["mirror_dim"], self._flip_mirror)
         rows += self._r_select("wake", "Page au premier toucher", list(WAKE_PAGES),
                                lambda: self.prefs["wake_page"], lambda v: self.pref("wake_page", v))
-        return rows
+        return rows + self._aod_rows()
 
     def _page_look(self) -> list:
         rows = self._r_note("accent_title", "Couleur principale")
@@ -1890,7 +1901,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         self._touch_owner[tid] = "list"
         w = next((w for w in self.widgets() if w.clip and w.has(x, y)), None)
         self._list_touch[tid] = [x, y, self._scroll, w, None]
-        if w and w.kind != "note":
+        if w and w.kind not in ("note", "aod"):
             self._pressed[tid] = w.wid
         GLib.idle_add(self.drawing_area.queue_draw)
 
@@ -1915,7 +1926,7 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
         x, y, _, w, gesture = self._list_touch.pop(tid)
         self._touch_owner.pop(tid, None)
         self._pressed.pop(tid, None)
-        if w and gesture in (None, "slide") and w.kind != "note":
+        if w and gesture in (None, "slide") and w.kind not in ("note", "aod"):
             if gesture is None:
                 self._haptic()
                 if w.kind in ("slider", "hue"):
@@ -1924,6 +1935,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
                     w.action()
             if w.wid in ("sens", "scroll"):
                 self.save_config()  # once per drag, not once per touch event
+            if w.wid == "aod_light":
+                self.pref("aod_light", self.prefs["aod_light"])
         GLib.idle_add(self.drawing_area.queue_draw)
 
     def _handle_touch_down(self, tid: int, x: float, y: float, now: float) -> None:
@@ -2020,6 +2033,9 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
             if self._veil:
                 cr.set_source_rgba(0, 0, 0, self._veil)
                 cr.paint()
+        elif self._aod:
+            said, _, x, y, width, _ = self._aod
+            self._draw_aod(cr, said, x, y, width)
         return True
 
     def _draw_page(self, cr: cairo.Context) -> None:
@@ -2097,6 +2113,8 @@ class ModernApp(page_map.MapPage, page_pads.PadsPage, page_share.SharePage, core
                 cr.fill()
             icon(cr, w.icon, w.x + 44, cy, self.accent if on else SUB, 38)
             text(cr, w.label, w.x + 84, cy, 29, TXT if on else SUB, "l", max_w=w.w - 96)
+        elif w.kind == "aod":
+            self._draw_aod_preview(cr, w)
         elif w.kind == "note":
             text(cr, w.label, w.x + 10, cy + 6, 22, SUB, "l", max_w=w.w - 20)
         elif w.kind in ("select", "option"):

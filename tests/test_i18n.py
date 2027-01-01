@@ -25,7 +25,7 @@ def test_every_line_has_all_languages_and_keeps_its_blanks():
 def test_texts_drawn_on_the_bottom_screen_are_translated():
     """Toute phrase française avec accent ou de plusieurs mots passée à l'écran doit être dans la table."""
     missing = []
-    for name in ("ui", "page_map", "page_pads", "page_share", "zonepick"):
+    for name in ("ui", "page_map", "page_pads", "page_share", "page_aod", "zonepick"):
         for node in ast.walk(ast.parse((ROOT / f"bin/{name}.py").read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in (
                     "text", "say", "tf", "Widget", "card", "_sure", "_r_note", "_r_select", "_r_switch", "_r_button", "_r_shown"):

@@ -95,7 +95,8 @@ def make(tmp_path, mode="pads"):
     app.drawing_area = types.SimpleNamespace(queue_draw=lambda: None, queue_draw_area=lambda *a: None)
     app.save_config = lambda: None
     app.ps = ps_pad.PsPad(app.bridge, ps_pad.PsLayout(100, 1240, 1080))
-    app.prefs = {"input_page": "trackpad", "chips": [], "rec_shared": False, "dash_s": 0, "hide_s": 0, "blank_s": 30, "stay_on": False}
+    app.prefs = {"input_page": "trackpad", "chips": [], "rec_shared": False, "dash_s": 0, "hide_s": 0, "blank_s": 30, "stay_on": False, "aod": False,
+                 "aod_show": ["time"], "aod_light": 40, "settings_page": "pointer"}
     app.kvm = types.SimpleNamespace(running=False, info={})
     app.game = types.SimpleNamespace(data={"appid": None, "name": None, "power": None, "games": []}, show=lambda on: None)
     app._fade, app._veil = None, 0.0
@@ -107,6 +108,7 @@ def make(tmp_path, mode="pads"):
     core.CONFIG_PATH = os.path.join(str(tmp_path), "config.json")
     app._map_init()
     app._pads_init()
+    app._aod_init()
     app._watch_map = app._watch_tiles = lambda: None  # no capture
     app.gamepad = app.hands.gamepad = gamepad.Gamepad(Bus())
     app.finger_drag = types.SimpleNamespace(finger=Finger())
